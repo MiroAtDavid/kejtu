@@ -15,11 +15,11 @@
       "sha256": "409583b77b411d32bca7ad1d57f4118a9328be9570f63be66273c17d82b5171f"
     },
     "CHANGELOG.md": {
-      "bytes": 1052,
+      "bytes": 2046,
       "mode": "100644",
-      "sha256": "64bfd2adf3d8abfcb5812c489430cae602038532145796a6ba38b414bb7ddc28",
+      "sha256": "d57b5188db64548d2d7936782c920def2a11b31af1715b49ef75a429309ee27c",
       "source": "CHANGELOG.md",
-      "source_sha256": "64bfd2adf3d8abfcb5812c489430cae602038532145796a6ba38b414bb7ddc28"
+      "source_sha256": "d57b5188db64548d2d7936782c920def2a11b31af1715b49ef75a429309ee27c"
     },
     "CREDITS.md": {
       "bytes": 2845,
@@ -4960,9 +4960,9 @@
   "inclusion_manifest_sha256": "022ce6630349793285ced62786acabf0a44bb8b834176c7699a4246c293d5ed7",
   "kind": "linux-source-x86_64",
   "schema": 1,
-  "source_commit": "bd2c66a48cc7a379b7f03cf77ed536e2eb886c27",
-  "source_date_epoch": 1796248752,
-  "source_tree": "b3bef5b1523c59b4a7a560da85039efcc5d0bb26",
+  "source_commit": "0d35f8fe68ce7dc0328199891c0407319c0ba6ad",
+  "source_date_epoch": 1796255925,
+  "source_tree": "d4e1a2b25f1a51f94d97e309cc9b48f443540ff2",
   "transformations": {
     "desktop/package-lock.json": {
       "unreachable_package_entries_removed": 84

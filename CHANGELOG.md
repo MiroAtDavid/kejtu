@@ -2,12 +2,24 @@
 
 ## 0.1.5
 
-Changes since the November 22 public preview:
+This release covers changes since the November 22 public preview.
 
-- Shelf opens with 11 offline listings. In Browse, **Refresh** downloads the signed catalogue when Web access is enabled. Search and paging use your saved list. Installing or updating a particular package is a separate choice.
-- Home includes a daybook. Calendar settings open from the gear above the calendar. Projects can preview HTML documents and patches, and resizing the workspace is smoother.
-- Settings has a dedicated About page with the running version, homepage, source and credits.
+### Research and web reading
+
+- Scheduled searches can run in the background while Kejtu is open, even while you chat. Your reply gets priority if both need the local model. Searches use the model selected for new chats unless you choose one under **Research → Research model**.
+- When you compare sources in chat, the page reader can open up to three independent links in parallel. Each page keeps its own source reference.
+
+### Around the workspace
+
+- Home’s daybook puts today’s conversations, completed tasks and research findings above **Now**, with upcoming plans below.
+- You can open an interactive HTML preview or read a Git patch beside your project chat. During a reply, recent tool actions stay on the chat status line long enough to read.
+- The sidebar stays steady when lists refresh, and the reading margins adjust smoothly as you resize the window.
+- **Models**, **Web** and **Privacy & access** open directly from the Settings sidebar. The gear in Calendar opens time zone and external calendar settings in place. **Settings → About** shows the running version, homepage, source and credits.
+
+### Shelf and Linux packages
+
+- Shelf opens with 11 offline listings. With Web access enabled, clicking **Shelf → Browse → Refresh** downloads the signed catalogue. Search and paging use your saved list. You choose which packages to install or update.
+- Fedora now has an x86-64 RPM alongside the Debian and Arch packages. All three include desktop software catalogue metadata. The bundled browser runtime works on Ubuntu 24.04.
 - Linux upgrades back up and verify an older supported archive on first reopen. Chats, notes and permissions carry forward.
-- Kejtu is available as a Fedora RPM alongside the Debian and Arch Linux packages. The Linux packages include desktop software catalogue metadata and a compatible browser runtime for Ubuntu 24.04.
 
-[Installation and upgrades](docs/install.md) · [Report a bug](https://github.com/MiroAtDavid/kejtu/issues) · [Report a security issue privately](SECURITY.md)
+[Downloads and install commands](https://github.com/MiroAtDavid/kejtu/releases/tag/v0.1.5-preview.1#downloads) · [Installation and upgrades](docs/install.md) · [Report a bug](https://github.com/MiroAtDavid/kejtu/issues) · [Report a security issue privately](SECURITY.md)
