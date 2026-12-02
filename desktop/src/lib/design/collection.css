@@ -47,6 +47,12 @@
     opacity: 0.5;
   }
 }
+/* Refreshing a retained page briefly holds its controls while the new data
+   arrives. Keep its contents at their reading contrast through the page fade. */
+.collection-page.refreshing :where(button:disabled, input.cp-tick:disabled) {
+  opacity: 1;
+  animation: none;
+}
 /* The same for a progress note: it shows only when the wait is noticeable. */
 .collection-page .cp-late {
   animation: cp-late 120ms ease 250ms both;
@@ -266,6 +272,21 @@
   font-weight: 500;
 }
 
+/* Opt-in filter groups share the sidebar's sliding background. */
+.collection-page :is(.cp-chips, .cp-chip-group).has-nav-indicator {
+  position: relative;
+  isolation: isolate;
+}
+.collection-page :is(.cp-chips, .cp-chip-group).has-nav-indicator > .cp-chip {
+  position: relative;
+  z-index: 1;
+}
+.collection-page
+  :is(.cp-chips, .cp-chip-group).has-nav-indicator
+  > .cp-chip[aria-pressed="true"] {
+  background: transparent;
+}
+
 /* Lists: a small caption per group, then slim one-line cards. */
 .collection-page .cp-cap {
   margin: 0;
@@ -288,7 +309,9 @@
   border: 1px solid var(--ke-border);
   border-radius: var(--ke-radius-lg);
   background: var(--ke-surface-raised);
-  box-shadow: var(--ke-shadow-raised);
+  /* Software WebKit repaints every card during the shared page fade.
+     A one-pixel shadow gives the row depth without blurring each frame. */
+  box-shadow: 0 1px 0 var(--ke-shadow-raised-color);
 }
 /* The Shelf's card grid: packages, skills and connections alike. */
 .collection-page .cp-cards {
@@ -443,6 +466,19 @@
 }
 .collection-page .cp-section {
   min-width: 0;
+}
+.collection-page .cp-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: var(--ke-control-height);
+  margin: 0 0 8px;
+}
+.collection-page .cp-section-head > h2 {
+  margin: 0;
+  color: var(--ke-text-primary);
+  font: 500 var(--ke-text-sm)/1.5 var(--ke-font-ui);
 }
 .collection-page .cp-main > .cp-section + .cp-section {
   padding-top: 16px;

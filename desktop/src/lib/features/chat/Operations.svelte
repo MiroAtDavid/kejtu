@@ -1,6 +1,10 @@
 <script lang="ts">
+  import { tick } from "svelte";
+  import { getVersion } from "@tauri-apps/api/app";
   import Help from "../help/Help.svelte";
-  import Icon from "$lib/design/Icon.svelte";
+  import SourceLink from "./SourceLink.svelte";
+  import type { HelpDestination } from "../help/guide";
+  import type { Workspace } from "../workspace/workspace";
   import { choiceSelect } from "$lib/design/choice-select";
   import { pageFade } from "$lib/design/page-fade";
   import { navIndicator } from "$lib/design/nav-indicator";
@@ -15,32 +19,13 @@
   import Execution from "$lib/features/settings/Execution.svelte";
   import type { Inspection, Profile } from "$lib/api/wire.generated";
 
-  /**
-   * Secondary view: operational controls and diagnostics.
-   *
-   * The frame is adapted from the old settings surface
-   * (`features/settings/SettingsPage.svelte` markup ~172-190 and
-   * `settings.css` 1-60): a left navigation column and a scrolling content
-   * column. Only the chrome is reused — none of the old settings feature panels.
-   *
-   * Each panel owns its settings and recovery. This component decides where
-   * they live; it grants nothing by rendering them. Privacy & access is the
-   * single ordinary editor for People, Reminders and task permissions.
-   *
-   * Two rules are load-bearing:
-   *
-   * 1. A panel's controller is mounted only once the reader has actually opened
-   *    that panel, so entering Operations does not by itself read task, job or
-   *    reminder state.
-   * 2. Once mounted, a panel stays mounted (hidden, never destroyed) and the
-   *    navigation refuses to switch while either permission or note-removal lock is set. ReminderAccess
-   *    clears its own lock in `onDestroy`, so unmounting it mid-change would
-   *    silently unlock sending and take the recovery controls off screen.
-   */
+  // Retain opened controllers so switching pages preserves drafts and pending recovery.
   export let stateId = "";
   export let active = true;
   export let personalTaskLock = false;
-  export let showWorkspace = 0;
+  export let workspace: Workspace | undefined = undefined;
+  export let onOpenCalendar: () => void = () => {};
+  export let showAppearance = 0;
   export let workspaceLocked = false;
   export let researchLock = false;
   export let backgroundLock = false;
@@ -48,7 +33,6 @@
   export let showHelp = 0;
   export let showModels = 0;
   export let showFiles = 0;
-  export let onOpenShelf: (filter: "Skills" | "Connections") => void = () => {};
   export let canAskHelp = false;
   export let onAskHelp: (text: string) => void = () => {};
   export let selected = "";
@@ -69,6 +53,7 @@
   export let notebookLock = false;
   export let showNotes = false;
   export let inspectTurnId = "";
+  export let showInspection = 0;
   export let inspection: {
     items: Inspection[];
     next_cursor: string | null;
@@ -83,255 +68,136 @@
   export let onRefresh: () => void = () => {};
   export let onEarlier: () => void = () => {};
 
-  type Panel =
-    | "overview"
-    | "help"
-    | "workspace"
-    | "skills"
-    | "appearance"
-    | "notes"
-    | "conversation"
-    | "models"
-    | "execution"
-    | "files"
-    | "connections"
-    | "web"
-    | "diagnostics"
-    | "access"
-    | "inspection"
-    | "background";
-
-  let panel: Panel = recoverWeb ? "web" : recoverAccess ? "access" : "overview";
-  /** Panels the reader has opened at least once; these stay mounted. */
+  const sections = [
+    { id: "appearance", label: "Appearance" },
+    { id: "models", label: "Models" },
+    { id: "web", label: "Web" },
+    { id: "background", label: "Background work" },
+    { id: "conversation", label: "This conversation" },
+    { id: "access", label: "Privacy & access" },
+    { id: "files", label: "Files" },
+    { id: "help", label: "Help" },
+    { id: "about", label: "About" },
+  ] as const;
+  type Panel = (typeof sections)[number]["id"];
+  type Section = "notes" | "inspection" | "diagnostics";
+  let panel: Panel = recoverWeb
+    ? "web"
+    : recoverAccess
+      ? "access"
+      : "appearance";
   let visited = new Set<Panel>([panel]);
-  let expandedGroup = "";
-  let revealedPanel: Panel | undefined;
-  $: if (showFiles) select("files");
-
-  // Explicit diagnostic inspection opens its panel, away from the chat.
-  $: if (inspectTurnId) select("inspection");
-  $: if (recoverAccess && !webLock && !visited.has("access")) select("access");
-  $: if (showHelp) select("help");
-  $: if (showModels) select("models");
-  $: if (showNotes) select("notes");
-  $: if (showAccess) select("access");
-  $: if (showWorkspace) select("workspace");
-  $: locked =
+  let scrollArea: HTMLDivElement;
+  let viewedConversation = "";
+  let target: Section | undefined;
+  let notesSection: HTMLDivElement;
+  let inspectSection: HTMLElement;
+  let diagnosticSection: HTMLElement;
+  let profileBusy = false,
+    limitsBusy = false,
+    filesBusy = false;
+  // Profile and limit reads start together. Each editor releases only its own lock.
+  $: modelsBusy = profileBusy || limitsBusy || filesBusy;
+  $: otherLocks =
     reminderLock ||
     notebookLock ||
     accessLock ||
     peopleLock ||
-    webLock ||
     modelsBusy ||
     researchLock ||
     backgroundLock ||
     personalTaskLock ||
     workspaceLocked;
+  $: locked = otherLocks || webLock;
+  $: pages = sections.filter((item) => item.id !== "conversation" || selected);
 
-  function select(next: Panel) {
-    // The guard lives in the handler as well as on `disabled`: a disabled control
-    // still delivers a dispatched click to its listener, and this must hold for
-    // real input and for programme-driven clicks alike.
-    if (
-      (reminderLock ||
-        notebookLock ||
-        accessLock ||
-        peopleLock ||
-        webLock ||
-        modelsBusy ||
-        researchLock ||
-        backgroundLock ||
-        personalTaskLock ||
-        workspaceLocked) &&
-      next !== panel
-    )
+  // About reads the running program's own version the first time it is opened.
+  const repository = "https://github.com/MiroAtDavid/kejtu";
+  let version = "";
+  let versionRead = false;
+  function readVersion() {
+    if (versionRead) return;
+    versionRead = true;
+    getVersion()
+      .then((value) => (version = value))
+      .catch(() => {});
+  }
+
+  function select(next: Panel, section?: Section) {
+    if ((locked && next !== panel) || (next === "conversation" && !selected))
       return;
-    if (next === "skills" || next === "connections") {
-      onOpenShelf(next === "skills" ? "Skills" : "Connections");
-      return;
-    }
+    visit(next, section);
+  }
+
+  function visit(next: Panel, section?: Section) {
+    if (panel !== next && scrollArea) scrollArea.scrollTop = 0;
     visited.add(next);
     visited = visited;
     panel = next;
+    target = section;
+    if (next === "about") readVersion();
   }
 
-  $: groups = [
-    {
-      title: "Everyday",
-      icon: "home",
-      items: [
-        {
-          id: "appearance" as const,
-          label: "Appearance",
-          hint: "Theme and reading comfort",
-        },
-        {
-          id: "models" as const,
-          label: "Models",
-          hint: "Choose and connect an AI model",
-        },
-        {
-          id: "web" as const,
-          label: "Web",
-          hint: "Search providers and web access",
-        },
-      ],
-    },
-    {
-      title: "Skills & connections",
-      icon: "book",
-      items: [
-        {
-          id: "execution" as const,
-          label: "Tools and time",
-          hint: "How much work a message can do",
-        },
-        {
-          id: "skills" as const,
-          label: "Skills",
-          hint: "Reusable instructions and resources",
-        },
-        {
-          id: "connections" as const,
-          label: "Connections",
-          hint: "Browser and other connected tools",
-        },
-      ],
-    },
-    {
-      title: "Planning",
-      icon: "calendar",
-      items: [
-        {
-          id: "workspace" as const,
-          label: "Workspace",
-          hint: "Projects, calendar and widgets",
-        },
-        ...(launchProfile
-          ? [
-              {
-                id: "background" as const,
-                label: "Background work",
-                hint: "Notebook tidy, reflection and advanced jobs",
-              },
-            ]
-          : []),
-      ],
-    },
-    ...(selected
-      ? [
-          {
-            title: "This conversation",
-            icon: "comment",
-            items: [
-              {
-                id: "notes" as const,
-                label: "Notes",
-                hint: "Review and manage saved notes",
-              },
-              {
-                id: "conversation" as const,
-                label: "Conversation",
-                hint: "Earlier messages and reading controls",
-              },
-            ],
-          },
-        ]
-      : []),
-    {
-      title: "Privacy & access",
-      icon: "folder",
-      items: [
-        {
-          id: "access" as const,
-          label: "Permissions & recall",
-          hint: "People, reminders, tasks and preference recall",
-        },
-        {
-          id: "files" as const,
-          label: "Files",
-          hint: "Working folder and shared file access",
-        },
-      ],
-    },
-    {
-      title: "Help",
-      icon: "book",
-      items: [
-        {
-          id: "help" as const,
-          label: "Guide",
-          hint: "Start here, explore and find answers",
-        },
-        {
-          id: "diagnostics" as const,
-          label: "Diagnostics",
-          hint: "App and profile information",
-        },
-        ...(inspection
-          ? [
-              {
-                id: "inspection" as const,
-                label: "Turn inspection",
-                hint: "Inspect a saved reply’s accounting",
-              },
-            ]
-          : []),
-      ],
-    },
-  ];
-  $: activeGroup =
-    groups.find((group) => group.items.some((item) => item.id === panel))
-      ?.title ?? "Preferences and tools";
-  // Direct entry (for example recovery or inspection) reveals its location.
-  // Folding navigation never mounts/unmounts a controller or changes its lock.
-  $: if (panel !== revealedPanel) {
-    revealedPanel = panel;
-    expandedGroup = panel === "overview" ? "" : activeGroup;
+  function helpDestination(destination: HelpDestination) {
+    if (locked) return;
+    if (destination === "calendar") onOpenCalendar();
+    else if (destination === "diagnostics") select("help", "diagnostics");
+    else select(destination);
+  }
+
+  $: if (showAppearance) select("appearance");
+  $: if (showFiles) select("files");
+  $: if (showHelp) select("help");
+  $: if (showModels) select("models");
+  $: if (showNotes) select("conversation", "notes");
+  $: if (showAccess) select("access");
+  $: if (inspectTurnId) select("conversation", "inspection");
+  $: if (showInspection) select("conversation", "inspection");
+  $: if (active && panel === "conversation" && selected)
+    viewedConversation = selected;
+  // Startup learns the archive after this shell mounts and takes the web lock
+  // before its recovery editor is on screen. Allow entry to that lock's owner.
+  let webRecoveryStarted = false;
+  $: if (recoverWeb && !otherLocks && !visited.has("web")) visit("web");
+  $: if (recoverWeb && webLock) webRecoveryStarted = true;
+  $: if (
+    recoverAccess &&
+    (!recoverWeb || webRecoveryStarted) &&
+    !locked &&
+    !visited.has("access")
+  )
+    select("access");
+  $: if (!selected && panel === "conversation" && !locked) select("appearance");
+  $: anchor =
+    target === "notes"
+      ? notesSection
+      : target === "inspection"
+        ? inspectSection
+        : target === "diagnostics"
+          ? diagnosticSection
+          : undefined;
+  $: if (active && target && anchor) void revealSection(target, anchor);
+
+  async function revealSection(section: Section, node: HTMLElement) {
+    await tick();
+    if (active && target === section && node.isConnected) {
+      node.scrollIntoView?.({ block: "start" });
+      target = undefined;
+    }
   }
 </script>
 
 <div class="operations">
   <aside class="operations-nav" use:navIndicator={"nav button.selected"}>
-    <p class="nav-caption">Preferences and tools</p>
     <nav aria-label="Operations sections">
-      <button
-        type="button"
-        class:selected={panel === "overview"}
-        aria-current={panel === "overview" ? "page" : undefined}
-        disabled={locked && panel !== "overview"}
-        on:click={() => select("overview")}>Overview</button
-      >
-      {#each groups as group, index (group.title)}
-        <div class="nav-group">
-          <button
-            type="button"
-            class="group-toggle"
-            aria-expanded={expandedGroup === group.title}
-            aria-controls={`settings-group-${index}`}
-            on:click={() =>
-              (expandedGroup =
-                expandedGroup === group.title ? "" : group.title)}
-            >{group.title}<span aria-hidden="true"
-              >{expandedGroup === group.title ? "⌄" : "›"}</span
-            ></button
-          >
-          <div
-            class="group-items"
-            id={`settings-group-${index}`}
-            hidden={expandedGroup !== group.title}
-          >
-            {#each group.items as item (item.id)}
-              <button
-                type="button"
-                class:selected={panel === item.id}
-                aria-current={panel === item.id ? "page" : undefined}
-                disabled={locked && item.id !== panel}
-                on:click={() => select(item.id)}>{item.label}</button
-              >
-            {/each}
-          </div>
-        </div>
+      {#each pages as item (item.id)}
+        <button
+          type="button"
+          class:selected={panel === item.id}
+          aria-current={panel === item.id ? "page" : undefined}
+          disabled={locked && item.id !== panel}
+          on:click={() => select(item.id)}>{item.label}</button
+        >
       {/each}
     </nav>
     <label class="mobile-sections"
@@ -345,70 +211,84 @@
           event.currentTarget.value = panel;
         }}
       >
-        <option value="overview">Overview</option>
-        {#each groups as group (group.title)}<optgroup label={group.title}
-            >{#each group.items as item (item.id)}<option value={item.id}
-                >{item.label}</option
-              >{/each}</optgroup
+        {#each pages as item (item.id)}<option value={item.id}
+            >{item.label}</option
           >{/each}
       </select></label
     >
   </aside>
 
-  <div class="operations-content">
+  <div class="operations-content" bind:this={scrollArea}>
     <div class="operations-inner" use:pageFade={active ? panel : null}>
-      <p class="section-context">{activeGroup}</p>
-      <div
-        class="settings-page settings-overview"
-        hidden={panel !== "overview"}
-      >
-        <h2 class="settings-title">Your Kejtu</h2>
-        <p class="overview-intro">
-          Choose how Kejtu looks, works and uses your information.
-        </p>
-        <div class="overview-grid">
-          {#each groups as group (group.title)}
-            <section
-              class="overview-group"
-              aria-label={`${group.title} settings`}
-            >
-              <h3>
-                <span class="group-icon"
-                  ><Icon name={group.icon} size={18} /></span
-                >{group.title}
-              </h3>
-              {#each group.items as item (item.id)}
-                <button
-                  type="button"
-                  aria-label={`Open ${item.label}`}
-                  disabled={locked}
-                  on:click={() => select(item.id)}
-                  ><span
-                    ><strong>{item.label}</strong><small>{item.hint}</small
-                    ></span
-                  ><span aria-hidden="true">›</span></button
-                >
-              {/each}
-            </section>
-          {/each}
-        </div>
-      </div>
       {#if visited.has("help")}
         <div class="settings-page" hidden={panel !== "help"}>
           <Help
             canAsk={canAskHelp && !locked}
             onAsk={onAskHelp}
-            onSettings={select}
+            onSettings={helpDestination}
             disabled={locked}
           />
+          <section
+            class="subsection"
+            bind:this={diagnosticSection}
+            aria-label="Diagnostics"
+          >
+            <h3>Diagnostics</h3>
+            <p class="mono">{identityLine}</p>
+            <p class="mono">{capabilities}</p>
+          </section>
         </div>
       {/if}
-      {#if visited.has("workspace")}<div
-          class="settings-page"
-          hidden={panel !== "workspace"}
-        >
-          <slot name="workspace-settings" />
-        </div>{/if}
+      {#if visited.has("about")}
+        <div class="settings-page" hidden={panel !== "about"}>
+          <h2 class="settings-title">About</h2>
+          <p>
+            A personal AI workspace that remembers what matters and can show you
+            why.
+          </p>
+          <dl class="about">
+            {#if version}<div>
+                <dt>Version</dt>
+                <dd>{version}</dd>
+              </div>{/if}
+            <div>
+              <dt>Licence</dt>
+              <dd>MIT, free and open source</dd>
+            </div>
+            <div>
+              <dt>Homepage</dt>
+              <dd>
+                <SourceLink href="https://kejtu.com">kejtu.com</SourceLink>
+              </dd>
+            </div>
+            <div>
+              <dt>Source code</dt>
+              <dd>
+                <SourceLink href={repository}
+                  >github.com/MiroAtDavid/kejtu</SourceLink
+                >
+              </dd>
+            </div>
+            <div>
+              <dt>Problems</dt>
+              <dd>
+                <SourceLink href={`${repository}/issues`}
+                  >Report one on GitHub</SourceLink
+                >
+              </dd>
+            </div>
+            <div>
+              <dt>Credits</dt>
+              <dd>
+                <SourceLink href={`${repository}/blob/main/CREDITS.md`}
+                  >Open-source work Kejtu builds on</SourceLink
+                >
+              </dd>
+            </div>
+          </dl>
+          <p class="hint">© 2026 MiroAtDavid and Kejtu contributors</p>
+        </div>
+      {/if}
       {#if visited.has("appearance")}
         <div class="settings-page" hidden={panel !== "appearance"}>
           <Appearance />
@@ -416,12 +296,7 @@
       {/if}
       {#if visited.has("files")}
         <div class="settings-page" hidden={panel !== "files"}>
-          <Files {ownerBusy} bind:busy={modelsBusy} />
-        </div>
-      {/if}
-      {#if visited.has("execution")}
-        <div class="settings-page" hidden={panel !== "execution"}>
-          <Execution {ownerBusy} bind:busy={modelsBusy} />
+          <Files {ownerBusy} bind:busy={filesBusy} />
         </div>
       {/if}
       {#if reminderLock}
@@ -432,43 +307,70 @@
         </p>
       {/if}
 
-      {#if selected && visited.has("notes")}
-        <!-- A pending removal owns this mounted panel until its outcome resolves. -->
-        <div class="settings-page" hidden={panel !== "notes"}>
-          <slot name="notes" openAccess={() => select("access")} />
+      {#if selected && selected === viewedConversation}
+        <div class="settings-page" hidden={panel !== "conversation"}>
+          <h2 class="settings-title">This conversation</h2>
+          <div class="actions">
+            <button
+              type="button"
+              disabled={!canRefresh || locked}
+              on:click={onRefresh}>Refresh conversation</button
+            >
+            <button
+              type="button"
+              disabled={!canEarlier || earlierLoading || locked}
+              on:click={onEarlier}>Earlier turns</button
+            >
+            <button
+              type="button"
+              disabled={!canInspect || locked}
+              on:click={onInspectLatest}>Inspect latest turn</button
+            >
+          </div>
+          {#if inspection}
+            <section
+              class="subsection"
+              bind:this={inspectSection}
+              aria-label="Recorded turn"
+            >
+              <h3>Turn inspection</h3>
+              <p class="hint">
+                Recorded details for turn {inspectTurnId.slice(0, 8)}.
+              </p>
+              <ContextAccounting
+                items={inspection.items}
+                complete={!inspection.next_cursor}
+              />
+              <pre aria-label="Turn inspection">{JSON.stringify(
+                  inspection.items,
+                  null,
+                  2,
+                )}</pre>
+              {#if inspection.next_cursor}
+                <button type="button" class="plain" on:click={onMoreInspect}
+                  >More inspection</button
+                >
+              {/if}
+            </section>
+          {/if}
+          <div class="subsection" bind:this={notesSection}>
+            <slot name="notes" openAccess={() => select("access")} />
+          </div>
         </div>
       {/if}
-
-      <div class="settings-page" hidden={panel !== "conversation"}>
-        <h2 class="settings-title">Conversation</h2>
-        <p class="hint">
-          Refresh this conversation, load earlier messages, or inspect the last
-          reply.
-        </p>
-        <div class="actions">
-          <button type="button" disabled={!canRefresh} on:click={onRefresh}
-            >Refresh conversation</button
-          >
-          <button
-            type="button"
-            disabled={!canEarlier || earlierLoading}
-            on:click={onEarlier}>Earlier turns</button
-          >
-          <button
-            type="button"
-            disabled={!canInspect || locked}
-            on:click={onInspectLatest}>Inspect latest turn</button
-          >
-        </div>
-      </div>
-
       {#if visited.has("models")}
         <div class="settings-page" hidden={panel !== "models"}>
           <Models
-            {ownerBusy}
-            bind:busy={modelsBusy}
+            ownerBusy={ownerBusy || limitsBusy}
+            bind:busy={profileBusy}
             onChanged={onModelsChanged}
           />
+          <div class="subsection">
+            <Execution
+              ownerBusy={ownerBusy || profileBusy}
+              bind:busy={limitsBusy}
+            />
+          </div>
         </div>
       {/if}
 
@@ -485,16 +387,6 @@
       {#if webLock}<p role="status">
           Resolve the web setting change before leaving Settings or sending.
         </p>{/if}
-      <div class="settings-page" hidden={panel !== "diagnostics"}>
-        <h2 class="settings-title">Diagnostics</h2>
-        <p class="mono">{identityLine}</p>
-        <p class="mono">{capabilities}</p>
-        <p class="hint">
-          Build and profile identity for this session. Nothing here changes a
-          saved profile.
-        </p>
-      </div>
-
       {#if visited.has("access")}
         <div class="settings-page" hidden={panel !== "access"}>
           {#key stateId}<PrivacyAccess
@@ -502,44 +394,26 @@
               busy={accessBusy}
               bind:locked={accessLock}
               hasConversation={!!selected}
-              onOpen={(next) => select(next)}
+              {workspace}
+              onOpenNotes={() => select("conversation", "notes")}
             />{/key}
         </div>
       {/if}
 
-      {#if inspection && visited.has("inspection")}
-        <div class="settings-page" hidden={panel !== "inspection"}>
-          <h2 class="settings-title">Turn inspection</h2>
-          <p class="hint">
-            Recorded accounting for turn {inspectTurnId.slice(0, 8)}. This reads
-            what was already stored; it does not run anything.
-          </p>
-          <ContextAccounting
-            items={inspection.items}
-            complete={!inspection.next_cursor}
-          />
-          <pre aria-label="Turn inspection">{JSON.stringify(
-              inspection.items,
-              null,
-              2,
-            )}</pre>
-          {#if inspection.next_cursor}
-            <button type="button" class="plain" on:click={onMoreInspect}
-              >More inspection</button
-            >
-          {/if}
-        </div>
-      {/if}
-
-      {#if launchProfile && visited.has("background")}
+      {#if visited.has("background")}
         <div hidden={panel !== "background"}>
-          <Background
-            {stateId}
-            conversationId={selected}
-            profile={launchProfile}
-            busy={ownerBusy}
-            bind:navigationLocked={backgroundLock}
-          />
+          {#if launchProfile}<Background
+              {stateId}
+              conversationId={selected}
+              profile={launchProfile}
+              busy={ownerBusy}
+              bind:navigationLocked={backgroundLock}
+            />{:else}
+            <div class="settings-page">
+              <h2 class="settings-title">Background work</h2>
+              <p>Select a model in Models to use background work.</p>
+            </div>
+          {/if}
         </div>
       {/if}
     </div>
@@ -608,6 +482,14 @@
     max-width: 46rem;
     margin: 0;
   }
+  .operations-inner .settings-page > .subsection {
+    border-top: 1px solid var(--ke-border);
+    margin-top: 2rem;
+    padding-top: 1.25rem;
+  }
+  .subsection > h3:first-child {
+    margin-top: 0;
+  }
   .lock-note {
     margin: 0 0 var(--ke-space-4);
     padding: var(--ke-space-3);
@@ -616,6 +498,23 @@
     background: var(--ke-surface-inset);
     color: var(--ke-text-primary);
     font-size: var(--ke-text-sm);
+  }
+  .about {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: var(--ke-space-2) var(--ke-space-5);
+    margin: 0 0 var(--ke-space-4);
+  }
+  .about > div {
+    display: contents;
+  }
+  .about dt {
+    color: var(--ke-text-secondary);
+  }
+  .about dd {
+    margin: 0;
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
   .mono {
     margin: 0 0 var(--ke-space-1);
@@ -644,120 +543,8 @@
   .plain {
     margin-top: var(--ke-space-2);
   }
-  .nav-caption {
-    margin: 0 0.85rem 1.8rem;
-    font-size: var(--ke-text-xs);
-    color: var(--ke-text-secondary);
-  }
-  .nav-group {
-    margin-top: 0.35rem;
-  }
-  .group-toggle {
-    display: flex;
-    width: 100%;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.5rem;
-  }
-  .group-toggle span {
-    color: var(--ke-text-tertiary);
-  }
-  .group-items {
-    display: grid;
-    gap: 0.15rem;
-    margin: 0.15rem 0 0.65rem 0.75rem;
-    border-left: 1px solid var(--ke-border);
-    padding-left: 0.35rem;
-    color: var(--ke-text-secondary);
-  }
-  .group-items[hidden] {
-    display: none;
-  }
-  .section-context {
-    margin: 0 0 0.85rem;
-    color: var(--ke-text-secondary);
-    font-size: var(--ke-text-xs);
-  }
-  .overview-intro {
-    color: var(--ke-text-secondary);
-    margin-bottom: 2.1rem;
-  }
-  .overview-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 1.25rem;
-    align-items: start;
-  }
-  .overview-group {
-    padding: 1.25rem 0.75rem 0.65rem;
-    border: 0;
-    border-radius: var(--ke-radius-lg);
-    background: var(--ke-surface-inset);
-    min-width: 0;
-  }
-  .settings-overview .overview-group h3 {
-    display: flex;
-    align-items: center;
-    gap: 0.7rem;
-    margin: 0 0.65rem 0.7rem;
-    font-size: var(--ke-text-base);
-    font-weight: 600;
-  }
-  .group-icon {
-    color: var(--ke-text-secondary);
-    display: inline-flex;
-  }
-  .settings-overview .overview-group button {
-    width: 100%;
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 1rem;
-    text-align: left;
-    border: 0;
-    border-radius: var(--ke-radius-md);
-    padding: 0.8rem 0.65rem;
-    background: transparent;
-    color: var(--ke-text-primary);
-    cursor: pointer;
-  }
-  .overview-group button span:first-child {
-    display: grid;
-    gap: 0.3rem;
-    min-width: 0;
-  }
-  .overview-group button strong {
-    font-size: var(--ke-text-sm);
-    font-weight: 500;
-  }
-  .overview-group button small {
-    font-size: var(--ke-text-xs);
-    color: var(--ke-text-secondary);
-  }
-  .settings-overview .overview-group button:hover:not(:disabled),
-  .settings-overview .overview-group button:focus-visible {
-    background: var(--ke-surface-inset);
-    background: color-mix(
-      in srgb,
-      var(--ke-surface-inset) 94%,
-      var(--ke-text-primary)
-    );
-  }
-  .settings-overview .overview-group button:focus-visible {
-    outline: none;
-    box-shadow: inset 3px 0 var(--ke-focus-ring);
-  }
-  .overview-group button:focus-visible strong {
-    text-decoration: underline;
-    text-underline-offset: 0.2em;
-  }
   .mobile-sections {
     display: none;
-  }
-  @media (max-width: 1000px) {
-    .overview-grid {
-      grid-template-columns: minmax(0, 1fr);
-    }
   }
   @media (max-width: 760px) {
     .operations {
@@ -770,8 +557,7 @@
       border-bottom: 1px solid var(--ke-border);
       overflow: visible;
     }
-    .operations-nav nav,
-    .nav-caption {
+    .operations-nav nav {
       display: none;
     }
     .mobile-sections {
@@ -795,9 +581,6 @@
     }
     .operations-content {
       padding: 1.5rem 1.25rem 3rem;
-    }
-    .overview-group {
-      padding: 1rem;
     }
   }
 </style>

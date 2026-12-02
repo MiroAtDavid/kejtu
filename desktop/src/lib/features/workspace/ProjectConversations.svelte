@@ -11,6 +11,19 @@
     title: string | null;
     created_at: string;
   };
+  const dateFormat = new Intl.DateTimeFormat(undefined, {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+  function startedOn(stamp: string) {
+    if (!stamp) return "";
+    // Some imports keep only a calendar date. Preserve that day in every timezone.
+    const date = new Date(
+      /^\d{4}-\d{2}-\d{2}$/.test(stamp) ? stamp + "T12:00:00" : stamp,
+    );
+    return Number.isNaN(date.getTime()) ? "" : dateFormat.format(date);
+  }
   let items: Row[] = [];
   let next: number | null = null;
   let loading = false;
@@ -55,75 +68,77 @@
   }
 </script>
 
-<section class="project-conversations" aria-label="Project conversations">
-  <div class="heading">
+<section class="cp-section" aria-label="Project conversations">
+  <div class="cp-section-head">
     <h2>Conversations</h2>
-    <button
-      class="workspace-action"
-      {disabled}
-      on:click={() => onCreate(projectId)}>New conversation</button
+    <button {disabled} on:click={() => onCreate(projectId)}
+      >New conversation</button
     >
   </div>
-  {#each items as item (item.conversation_id)}
-    <button
-      class="conversation-row"
-      {disabled}
-      on:click={() => onOpen(item.conversation_id)}
-      >{item.title || "Untitled conversation"}</button
-    >
-  {:else}{#if !loading && !error}<p>
-        Conversations attached to this project will appear here.
-      </p>{/if}{/each}
-  {#if loading}<p role="status">Loading conversations…</p>{/if}
+  {#if items.length}
+    <ul class="cp-lines">
+      {#each items as item (item.conversation_id)}
+        {@const title = item.title || "Untitled conversation"}
+        {@const date = startedOn(item.created_at)}
+        {@const dateId = `conversation-start-${item.conversation_id}`}
+        <li>
+          <button
+            class="cp-line conversation-row"
+            aria-label={title}
+            aria-describedby={date ? dateId : undefined}
+            {disabled}
+            on:click={() => onOpen(item.conversation_id)}
+          >
+            <span class="conversation-title" dir="auto">{title}</span>
+            {#if date}
+              <time
+                id={dateId}
+                datetime={item.created_at}
+                title={`Started ${date}`}
+                ><span class="cp-sr">Started </span>{date}</time
+              >
+            {/if}
+          </button>
+        </li>
+      {/each}
+    </ul>
+  {:else if !loading && !error}
+    <p class="cp-hint">No conversations in this project yet.</p>
+  {/if}
+  {#if loading}<p class="cp-hint cp-late" role="status">
+      Loading conversations…
+    </p>{/if}
   {#if error}<p role="alert">{error}</p>
     <button disabled={loading} on:click={() => load()}>Try again</button>{/if}
   {#if next !== null}<button
+      class="more"
       disabled={loading || disabled}
       on:click={() => load(next!)}>More conversations</button
     >{/if}
 </section>
 
 <style>
-  /* Sits in a card on the project's page; the card is the frame. */
-  .project-conversations {
-    min-width: 0;
-  }
-  .heading {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 16px;
-  }
-  .project-conversations h2 {
-    margin: 0;
-    color: var(--ke-text-tertiary);
-    font: 500 11.5px/1.6 var(--ke-font-ui);
-  }
-  p {
-    color: var(--ke-text-secondary);
-    font-size: var(--ke-text-xs);
-  }
   .conversation-row {
-    display: block;
     width: 100%;
-    text-align: left;
-    margin-top: 8px;
-    padding: 10px 0;
+    justify-content: space-between;
+    text-align: start;
+  }
+  .conversation-title {
+    min-width: 0;
+    padding-block: 7px;
+    overflow-wrap: anywhere;
     color: var(--ke-text-primary);
-    font: inherit;
-    border: 0;
-    border-radius: 6px;
-    background: transparent;
-    cursor: pointer;
+    font-size: var(--ke-text-sm);
+    font-weight: 500;
   }
-  .conversation-row:hover:not(:disabled) {
-    background: var(--ke-surface-inset);
+  time {
+    flex: none;
+    color: var(--ke-text-tertiary);
+    font-size: var(--ke-label-size);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
   }
-  .conversation-row:disabled {
-    opacity: 0.5;
-  }
-  .conversation-row:focus-visible {
-    outline: 2px solid var(--ke-text-secondary);
-    outline-offset: 2px;
+  .more {
+    margin-top: 10px;
   }
 </style>

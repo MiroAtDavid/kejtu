@@ -12,6 +12,9 @@ from ...core.mcp import MAX_RESULT, encode, parse
 from ...core.records import Failure
 
 
+DISCOVERY_FAILED = "Kejtu could not read the server’s tool list. Check the connection setup. No tool was called."
+
+
 class Connection:
     def __init__(self, row, *, runtime=None, secrets=None, authorize=None):
         self.row = row
@@ -47,6 +50,7 @@ class Connection:
         from .windows_runtime import is_builtin
         if sys.platform == 'win32' and not is_builtin(self.row):
             raise Failure('mcp_not_executed', 'Local connected tools are not available in this Windows test build yet. No tool was started.')
+        listing = payload.get('action') == 'tools'
         check()
         try:
             async with asyncio.timeout_at(deadline):
@@ -122,13 +126,15 @@ class Connection:
                     await asyncio.gather(read, return_exceptions=True)
                 check()
                 if not raw or len(raw) > MAX_RESULT+1:
-                    raise Failure('mcp_disconnected', 'The MCP connection ended or exceeded its result limit. Effects may have occurred; check before repeating an action.')
+                    raise Failure('mcp_disconnected', DISCOVERY_FAILED if listing else 'The MCP connection ended or exceeded its result limit. Effects may have occurred; check before repeating an action.')
                 value = parse(raw)
                 if not isinstance(value, dict) or type(value.get('ok')) is not bool:
                     raise ValueError()
                 if not value['ok']:
                     if value.get('fatal'):
                         await self.close()
+                    if listing:
+                        raise Failure('mcp_request_failed', DISCOVERY_FAILED)
                     if value.get('not_executed'):
                         raise Failure('mcp_not_executed', 'No tool action ran. Discover its current schema with mcp_tools and correct the arguments before trying again.')
                     # Server exceptions can echo arbitrary private input. Keep
@@ -149,7 +155,7 @@ class Connection:
             raise
         except (OSError, ValueError, TypeError, UnicodeError):
             await self.close()
-            raise Failure('mcp_unavailable', 'MCP could not complete this request. No automatic retry was sent; external completion is unknown.') from None
+            raise Failure('mcp_unavailable', DISCOVERY_FAILED if listing else 'MCP could not complete this request. No automatic retry was sent; external completion is unknown.') from None
 
     async def close(self):
         process = self.process

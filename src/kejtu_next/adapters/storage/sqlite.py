@@ -19,7 +19,7 @@ from ...core.memory import MEMORY_ARGUMENT_REASONS
 from ...core.tools import HISTORY_ARGUMENT_REASONS
 from ...core.notes import NotePolicy
 from ...core.providers import provider
-from ...core.records import Conversation, Failure, Message, Profile, Reply, ToolCall, Turn
+from ...core.records import Conversation, Failure, Message, Profile, Reply, ToolCall, Turn, WORKER_REPORT_REASONS
 from ...core.reference import ReferencePage, exact_page
 from .access_settings import AccessSettings
 from .onboarding import Onboarding
@@ -34,6 +34,7 @@ from .note_metadata import SCHEMA as NOTE_METADATA_SCHEMA
 from .tasks import TASK_SCHEMA, TASK_ACCESS_SCHEMA, TaskStore
 from .jobs import JOB_SCHEMA, JobStore
 from .research import RESEARCH_SCHEMA, ResearchStore
+from .daybook import Daybook
 from .reminders import REMINDER_SCHEMA, ReminderStore
 from .reminder_access import REMINDER_ACCESS_SCHEMA
 from .reminder_chat import REMINDER_CHAT_SCHEMA, ReminderChat
@@ -56,8 +57,14 @@ from .conversation_import import IMPORT_SCHEMA, imported, require_writable
 from .historical_notes import HISTORICAL_NOTES_SCHEMA, HistoricalNotes
 
 APPLICATION_ID = 0x4B4A5232
-SCHEMA_VERSION = 44
+SCHEMA_VERSION = 45
 BODY_CHUNK_BYTES = 32768
+
+ATTEMPT_CACHE_SCHEMA = '''
+CREATE TABLE model_attempt_cache(turn_id TEXT NOT NULL, ordinal INTEGER NOT NULL,
+ cached_input_tokens INTEGER NOT NULL CHECK(cached_input_tokens >= 0), PRIMARY KEY(turn_id,ordinal),
+ FOREIGN KEY(turn_id,ordinal) REFERENCES model_attempts(turn_id,ordinal) ON DELETE CASCADE);
+'''
 
 SCHEMA = '''
 CREATE TABLE artifacts(id TEXT PRIMARY KEY, kind TEXT NOT NULL, sha256 TEXT NOT NULL, bytes INTEGER NOT NULL, created_at TEXT NOT NULL);
@@ -95,7 +102,7 @@ CREATE TABLE provider_states(turn_id TEXT PRIMARY KEY REFERENCES turns(id),
  format TEXT NOT NULL, binding_sha256 TEXT NOT NULL);
 CREATE INDEX unfinished_attempts ON model_attempts(state) WHERE state='reserved';
 CREATE INDEX unfinished_reference_reads ON reference_reads(state) WHERE state='started';
-''' + HISTORY_SCHEMA + MEMORY_SCHEMA + NOTES_SCHEMA + REMOVAL_SCHEMA + RECALL_SCHEMA + NOTE_METADATA_SCHEMA + TASK_SCHEMA + TASK_ACCESS_SCHEMA + JOB_SCHEMA + REMINDER_SCHEMA + REMINDER_ACCESS_SCHEMA + DELIVERY_SCHEMA + PEOPLE_SCHEMA + TITLE_SCHEMA + EXCHANGE_SCHEMA + WEB_SCHEMA + WEB_USAGE_SCHEMA + IMPORT_SCHEMA + EXECUTION_SCHEMA + HISTORICAL_NOTES_SCHEMA + MCP_SCHEMA + SKILL_SCHEMA + CARE_SCHEMA + RESEARCH_SCHEMA + BACKGROUND_MCP_SCHEMA + PLANNER_SCHEMA + INTEREST_SCHEMA + REMINDER_CHAT_SCHEMA + REMINDER_ATTENTION_SCHEMA + SKILL_REMOVAL_SCHEMA + SHELF_SCHEMA
+''' + HISTORY_SCHEMA + MEMORY_SCHEMA + NOTES_SCHEMA + REMOVAL_SCHEMA + RECALL_SCHEMA + NOTE_METADATA_SCHEMA + TASK_SCHEMA + TASK_ACCESS_SCHEMA + JOB_SCHEMA + REMINDER_SCHEMA + REMINDER_ACCESS_SCHEMA + DELIVERY_SCHEMA + PEOPLE_SCHEMA + TITLE_SCHEMA + EXCHANGE_SCHEMA + WEB_SCHEMA + WEB_USAGE_SCHEMA + IMPORT_SCHEMA + EXECUTION_SCHEMA + HISTORICAL_NOTES_SCHEMA + MCP_SCHEMA + SKILL_SCHEMA + CARE_SCHEMA + RESEARCH_SCHEMA + BACKGROUND_MCP_SCHEMA + PLANNER_SCHEMA + INTEREST_SCHEMA + REMINDER_CHAT_SCHEMA + REMINDER_ATTENTION_SCHEMA + SKILL_REMOVAL_SCHEMA + SHELF_SCHEMA + ATTEMPT_CACHE_SCHEMA
 
 
 def stamp() -> str:
@@ -186,6 +193,7 @@ class SqliteStore:
             self.execution = ExecutionStore(self)
             self.jobs = JobStore(self)
             self.research = ResearchStore(self)
+            self.daybook = Daybook(self)
             self.care = CareStore(self)
             self.interests = InterestStore(self)
             self.reminders = ReminderStore(self)
@@ -487,12 +495,14 @@ class SqliteStore:
             people = access.resolve('people', people) if available else 'off'
         return Conversation(conversation_id, Profile(**config['profile']), config['system_prompt'],
                             config.get('reference_id'), enabled, policy, bank, notes, writable,hybrid,tasks,
-                            reminders, people)
+                            reminders, people, config.get('codex_handoff') is True)
 
     def start(self, conversation_id: str, user: str, *, mutation_key: str | None = None,
               intent_sha256: str | None = None, expected_previous_turn_id: str | None = None, selected_skill=None) -> str:
         require_writable(self, conversation_id)
         conversation = self.conversation(conversation_id)
+        if conversation.archived_worker_chat:
+            raise Failure('archived_conversation', 'This saved worker conversation is read-only. Start a new chat to continue.')
         if mutation_key is not None:
             prior = self._mutation('turn.submit', mutation_key)
             if prior is not None:
@@ -549,7 +559,8 @@ class SqliteStore:
         messages, admitted_ids = [], []
         for row in rows:
             admitted_ids.append(row['id'])
-            additions = [Message('user', self._body(row['user_id']))]
+            role = 'system' if row['reason'] in WORKER_REPORT_REASONS else 'user'
+            additions = [Message(role, self._body(row['user_id']))]
             if row['status'] == 'completed':
                 answer = self._body(row['answer_id'])
                 reasoning = None
@@ -641,6 +652,9 @@ class SqliteStore:
                 (reply.input_tokens, reply.output_tokens, reply.finish_reason, turn_id, call_number)).rowcount
             if changed != 1:
                 raise Failure('turn_state', 'Provider receipt has no matching reserved attempt.')
+            if reply.cached_input_tokens is not None:
+                self.db.execute('INSERT INTO model_attempt_cache(turn_id,ordinal,cached_input_tokens) VALUES(?,?,?)',
+                    (turn_id, call_number, reply.cached_input_tokens))
 
     def context_event(self, turn_id: str, record: dict) -> None:
         with self.db:
@@ -803,8 +817,9 @@ class SqliteStore:
             return self._history.reference(snapshot, args, ledger, maximum)
         raise Failure('unsupported_tool', 'No such history operation exists.')
 
-    def start_operation(self, snapshot, ordinal, call, *, preflight_rejected=False):
-        self._history.start_operation(snapshot, ordinal, call, preflight_rejected=preflight_rejected)
+    def start_operation(self, snapshot, ordinal, call, *, preflight_rejected=False, following_web_reads=()):
+        self._history.start_operation(snapshot, ordinal, call, preflight_rejected=preflight_rejected,
+                                      following_web_reads=following_web_reads)
 
     def prepare_operation(self, snapshot, ordinal, result):
         self._history.prepared(snapshot, ordinal, result)
@@ -945,9 +960,11 @@ class SqliteStore:
                 omitted_turns=admission.get('omitted_count', admission['earlier_turns'] - admitted))
         attempts = [dict(kind='model_attempt', ordinal=row['ordinal'], state=row['state'],
                          input_estimate=row['input_estimate'], input_tokens=row['input_tokens'],
-                         output_tokens=row['output_tokens'], finish_reason=row['finish_reason'])
+                         cached_input_tokens=row['cached_input_tokens'], output_tokens=row['output_tokens'],
+                         finish_reason=row['finish_reason'])
                     for row in self.db.execute('''SELECT ordinal,input_estimate,input_tokens,output_tokens,
-                        finish_reason,state FROM model_attempts WHERE turn_id=? ORDER BY ordinal''', (turn_id,))]
+                        finish_reason,state,cached_input_tokens FROM model_attempts LEFT JOIN model_attempt_cache
+                        USING(turn_id,ordinal) WHERE turn_id=? ORDER BY ordinal''', (turn_id,))]
         operations = [dict(kind='tool_delivery', ordinal=row['ordinal'], call_id=row['call_id'], name=row['name'], state=row['state'])
                       for row in self.db.execute('''SELECT ordinal,call_id,name,state FROM history_operations
                           WHERE turn_id=? ORDER BY ordinal''', (turn_id,))]

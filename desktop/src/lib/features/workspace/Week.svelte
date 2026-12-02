@@ -1,6 +1,7 @@
 <script lang="ts">
   import "$lib/design/collection.css";
-  import { onMount } from "svelte";
+  import { detailPageFade } from "$lib/design/page-fade";
+  import { onMount, tick } from "svelte";
   import { request } from "$lib/api/client";
   import type { TaskRecord } from "$lib/api/wire.generated";
   import TaskRows from "$lib/features/tasks/TaskRows.svelte";
@@ -13,6 +14,8 @@
     type RecordRow,
     type Source,
   } from "./workspace";
+  import CalendarSettings from "./CalendarSettings.svelte";
+  import Icon from "$lib/design/Icon.svelte";
   import WeekCalendar from "./WeekCalendar.svelte";
   import MonthCalendar from "./MonthCalendar.svelte";
   import {
@@ -30,6 +33,21 @@
   export let workspace: Workspace;
   export let busy = false;
   export let active = true;
+  let settingsOpen = false,
+    settingsVisited = false;
+  let settingsAnchor: HTMLDivElement;
+  let settingsButton: HTMLButtonElement;
+  let settingsPanel: HTMLDivElement;
+  export async function openCalendarSettings() {
+    settingsOpen = settingsVisited = true;
+    await tick();
+    if (settingsOpen) {
+      const first =
+        settingsPanel.querySelector<HTMLInputElement>("input:enabled");
+      (first ?? settingsPanel).focus({ preventScroll: true });
+    }
+  }
+  $: if (!active) settingsOpen = false;
   let expanded = false;
   let selectedDay = "",
     planningOpen = false,
@@ -43,8 +61,22 @@
   }
   let mounted = false,
     wasActive = false;
-  $: if (mounted && active && !wasActive) {
+  $: effectiveZone = $workspace.snapshot?.settings.availability.timezone;
+  $: if (
+    mounted &&
+    active &&
+    (!wasActive || (effectiveZone && effectiveZone !== zone))
+  ) {
     wasActive = true;
+    if (effectiveZone && zone !== effectiveZone) {
+      const previousToday = dayInZone(new Date(), zone);
+      zone = effectiveZone;
+      if (selectedDay === previousToday) {
+        selectedDay = dayInZone(new Date(), zone);
+        start = firstMonday(selectedDay);
+        month = selectedDay.slice(0, 7);
+      }
+    }
     void refresh();
   }
   $: if (!active) wasActive = false;
@@ -454,7 +486,7 @@
   ];
   // The line under the title, as on the other pages: the week, what it holds,
   // and the zone only when it is not this computer's.
-  const localZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+
   $: classes = timed.filter((item) => item.kind === "class").length;
   $: status = [
     mode === "month"
@@ -470,7 +502,9 @@
           `${Math.round(studyMinutes / 6) / 10} h reserved`,
         ]
       : []),
-    ...(zone !== localZone ? [zone] : []),
+    ...(zone !== Intl.DateTimeFormat().resolvedOptions().timeZone
+      ? [zone]
+      : []),
   ].join(" · ");
   // A task's place, as the task rows name it elsewhere: its module, else its project.
   function placeOf(task: TaskRecord) {
@@ -484,25 +518,37 @@
       ""
     );
   }
-  // The "···" options close on a click outside them, or on Escape.
   let calendarMenu: HTMLDetailsElement | undefined;
-  function dismissMenu(event: PointerEvent | KeyboardEvent) {
-    if (!calendarMenu?.open) return;
+  function dismissOverlay(
+    event: PointerEvent | KeyboardEvent | FocusEvent,
+    anchor: HTMLElement,
+    trigger: HTMLElement | null,
+  ) {
     if (event instanceof KeyboardEvent) {
-      if (event.key !== "Escape") return;
+      if (event.key !== "Escape" || event.defaultPrevented) return false;
       event.preventDefault();
-      if (calendarMenu.contains(document.activeElement))
-        calendarMenu.querySelector("summary")?.focus({ preventScroll: true });
-    } else if (
-      event.target instanceof Node &&
-      calendarMenu.contains(event.target)
+      if (anchor.contains(document.activeElement))
+        trigger?.focus({ preventScroll: true });
+      return true;
+    }
+    return event.target instanceof Node && !anchor.contains(event.target);
+  }
+  function dismissOverlays(event: PointerEvent | KeyboardEvent | FocusEvent) {
+    if (settingsOpen && dismissOverlay(event, settingsAnchor, settingsButton))
+      settingsOpen = false;
+    if (
+      calendarMenu?.open &&
+      dismissOverlay(event, calendarMenu, calendarMenu.querySelector("summary"))
     )
-      return;
-    calendarMenu.open = false;
+      calendarMenu.open = false;
   }
 </script>
 
-<svelte:window on:pointerdown={dismissMenu} on:keydown={dismissMenu} />
+<svelte:window
+  on:pointerdown={dismissOverlays}
+  on:keydown={dismissOverlays}
+  on:focusin={dismissOverlays}
+/>
 
 {#snippet pencil()}
   <svg
@@ -546,6 +592,31 @@
       <div>
         <h1 class="cp-title">Calendar</h1>
         <p class="cp-status">{status}</p>
+      </div>
+      <div class="calendar-settings-anchor" bind:this={settingsAnchor}>
+        <button
+          type="button"
+          class="calendar-settings-button"
+          aria-label="Calendar settings"
+          title="Calendar settings"
+          aria-expanded={settingsOpen}
+          aria-haspopup="dialog"
+          aria-controls="calendar-settings-panel"
+          bind:this={settingsButton}
+          on:click={() =>
+            settingsOpen ? (settingsOpen = false) : openCalendarSettings()}
+          ><Icon name="settings" size={16} /></button
+        >
+        <div
+          id="calendar-settings-panel"
+          role="dialog"
+          aria-label="Calendar settings"
+          tabindex="-1"
+          hidden={!settingsOpen}
+          bind:this={settingsPanel}
+        >
+          {#if settingsVisited}<CalendarSettings {workspace} {busy} />{/if}
+        </div>
       </div>
     </div>
     <div class="cp-bar calendar-bar">
@@ -613,9 +684,7 @@
               >{loading ? "Loading…" : "Refresh"}</button
             >
             <p class="muted">
-              This view holds your Kejtu schedule. Selected desktop calendars
-              are shown separately in the Upcoming widget and do not block work
-              suggestions.{#if calendar}{" "}
+              Work suggestions use your Kejtu schedule.{#if calendar}{" "}
                 {calendar.reminder_notice} A calendar block creates no reminder automatically.{/if}
             </p>
           </div>
@@ -624,7 +693,14 @@
     </div>
   </div>
   {#if error}<p class="error" role="alert">{error}</p>{/if}
-  <div id="study-week-calendar">
+  <div
+    id="study-week-calendar"
+    use:detailPageFade={mounted && active
+      ? mode === "month"
+        ? `month:${month}`
+        : `week:${start}`
+      : null}
+  >
     {#if mode === "month"}
       <MonthCalendar
         {days}
@@ -847,6 +923,39 @@
   /* The width of the other pages: the shared 800px column, head to tasks. */
   .study-week {
     max-width: 800px;
+  }
+  .calendar-head .cp-head {
+    position: relative;
+    flex-wrap: nowrap;
+    align-items: flex-start;
+  }
+  .calendar-settings-anchor {
+    flex: none;
+  }
+  .calendar-settings-button {
+    display: grid;
+    place-items: center;
+  }
+  #calendar-settings-panel {
+    position: absolute;
+    z-index: 7;
+    inset-inline-end: 0;
+    margin-block-start: 6px;
+    box-sizing: border-box;
+    width: min(360px, 100%);
+    max-height: min(32rem, 65dvh);
+    overflow: auto;
+    padding: 16px;
+    border: 1px solid var(--ke-border);
+    border-radius: var(--ke-radius-md);
+    background: var(--ke-surface-raised);
+    box-shadow: var(--ke-overlay-shadow);
+    transform-origin: top right;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    #calendar-settings-panel:not([hidden]) {
+      animation: ke-menu-in var(--ke-motion-base) var(--ke-motion-ease);
+    }
   }
   .view-switch {
     display: inline-flex;

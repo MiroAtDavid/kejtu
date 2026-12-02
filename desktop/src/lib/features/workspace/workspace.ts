@@ -55,6 +55,7 @@ export type Widget = {
 };
 export type Availability = {
   timezone: string;
+  timezone_mode?: "computer" | "manual";
   buffer_minutes: number;
   windows: { weekday: number; start: string; end: string }[];
 };
@@ -98,6 +99,9 @@ export type Receipt = {
   replayed?: boolean;
   reason?: string;
 };
+/** The project overview and task row used to enter the task detail page. */
+export type ProjectTaskOrigin = { projectId: string; taskId: string };
+
 export type View =
   | "home"
   | "journal"
@@ -189,8 +193,12 @@ export function createWorkspace() {
     }
     state.update((s) => ({ ...s, ...value }));
   };
+  let snapshotRead = 0;
   async function refresh() {
+    const read = ++snapshotRead;
     const snapshot = await workspaceRequest<Snapshot>("snapshot");
+    // A return-to-app read can overlap the read after a confirmed save.
+    if (read !== snapshotRead) return;
     update({
       snapshot: { ...snapshot, settings: normalizeSettings(snapshot.settings) },
     });

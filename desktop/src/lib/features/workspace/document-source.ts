@@ -43,7 +43,7 @@ export async function prepareDocumentSource(
   check();
   if (!access.settings.university_enabled || !access.settings.model_read)
     throw new Error(
-      "Allow Kejtu to read Study in Settings → Privacy & access → Study & workspace, or turn off the PDF source for this edit.",
+      "Allow Kejtu to read projects and calendar in Settings → Privacy & access, or turn off the PDF source for this edit.",
     );
   const read = async (view: "text" | "image") => {
     const value = await send<MaterialPage>("materials.read", {

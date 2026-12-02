@@ -4,7 +4,7 @@
  * find the title again. Only a changed destination animates; controllers,
  * focus and the scroll owner are kept.
  */
-const TITLES = "h1, .settings-title, .cp-title";
+const TITLES = "h1, .settings-title, .cp-title, [data-page-title]";
 const RISE = 6;
 /** The page motion's timing, shared by everything that arrives with a page. */
 export const PAGE_TIMING: KeyframeAnimationOptions = {
@@ -24,7 +24,16 @@ export function revealContent(node: HTMLElement): Animation | null {
   return node.animate([{ opacity: 0 }, { opacity: 1 }], PAGE_TIMING);
 }
 
-export function pageFade(node: HTMLElement, destination: string | null) {
+/** The outer page already animates when a nested view becomes visible. */
+export function detailPageFade(node: HTMLElement, destination: string | null) {
+  return pageFade(node, destination, false);
+}
+
+export function pageFade(
+  node: HTMLElement,
+  destination: string | null,
+  animateOnShow = true,
+) {
   const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)");
   let running: Animation[] = [];
   function cancel() {
@@ -36,11 +45,18 @@ export function pageFade(node: HTMLElement, destination: string | null) {
   return {
     update(next: string | null) {
       if (next === destination) return;
+      const entering = destination === null;
       destination = next;
       cancel();
       // Hidden surfaces and first mount stay quiet. Navigation never waits for
       // an outro, remounts children, or disables input while the fade runs.
-      if (next === null || reducedMotion?.matches || !node.animate) return;
+      if (
+        next === null ||
+        (entering && !animateOnShow) ||
+        reducedMotion?.matches ||
+        !node.animate
+      )
+        return;
       const timing = PAGE_TIMING;
       running.push(
         node.animate(

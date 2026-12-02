@@ -109,19 +109,23 @@ pub fn create_main(app: &mut tauri::App) -> tauri::Result<()> {
         .find(|w| w.label == "main")
         .expect("main window configuration");
     let builder = WebviewWindowBuilder::from_config(app, config)?;
-    // Kejtu draws its own frame. Where the desktop composites windows, the
-    // corners outside the page's rounded surface show through (chat.css owns
-    // the shape); without a compositor they would be black, so the frame stays
-    // square. The mark is set before the page's first script.
     #[cfg(target_os = "linux")]
-    let builder = if gtk::gdk::Screen::default().is_some_and(|screen| screen.is_composited()) {
+    let transparent_frame = {
+        use webkit2gtk::{HardwareAccelerationPolicy, Settings, SettingsExt};
+
+        // A transparent WebKit surface can lose its untouched pixels on a software repaint.
+        gtk::gdk::Screen::default().is_some_and(|screen| screen.is_composited())
+            && Settings::new().hardware_acceleration_policy() != HardwareAccelerationPolicy::Never
+    };
+    #[cfg(target_os = "linux")]
+    let builder = if transparent_frame {
         builder
             .transparent(true)
             .initialization_script("document.documentElement.dataset.windowFrame = \"rounded\";")
     } else {
         builder
     };
-    builder
+    let _main = builder
         .on_new_window(move |url, features| {
             if !chat_url(&url, &origin)
                 || handle
@@ -162,6 +166,10 @@ pub fn create_main(app: &mut tauri::App) -> tauri::Result<()> {
             }
         })
         .build()?;
+    #[cfg(target_os = "linux")]
+    if !transparent_frame {
+        crate::window_frame::round_opaque(&_main.gtk_window()?);
+    }
     Ok(())
 }
 

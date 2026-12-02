@@ -62,6 +62,10 @@ class TaskStore:
     def epoch(self):
         return self._query('SELECT epoch FROM personal_task_state WHERE singleton=1').fetchone()[0] + self.store.access_settings.value['revision']
 
+    def next_due(self):
+        """Earliest open due date across the same tasks shown in the local Tasks menu."""
+        return self._query("SELECT min(due) FROM personal_tasks WHERE outcome='open'").fetchone()[0]
+
     def lookup(self, key):
         with self.transaction():
             row = self._query('SELECT * FROM personal_task_operations WHERE operation_key=?', (key,)).fetchone()
@@ -304,8 +308,7 @@ class TaskStore:
                 old = dict(old, **self._details(old))
             placement_changed = False
             if 'placement' in args:
-                settings = self.store.planner.settings()['settings']
-                if not settings['university_enabled'] or not manual and not settings['model_write']:
+                if not manual and not self.store.planner.settings()['settings']['model_write']:
                     raise Failure('task_placement_forbidden','Project placement needs the existing workspace permission.')
                 placement_changed = self.store.planner.placement_changed(old['id'] if old else None,args['placement'])
             if old is not None and not manual:

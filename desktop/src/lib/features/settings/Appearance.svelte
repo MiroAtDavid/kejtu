@@ -78,7 +78,7 @@
 <section aria-label="Appearance">
   <h2 class="settings-title">Appearance</h2>
   <p>Choose how Kejtu looks on this computer.</p>
-  <h3>Appearance</h3>
+  <h3>Theme</h3>
   <div class="choices" role="group" aria-label="Theme">
     {#each themes as value}<button
         type="button"

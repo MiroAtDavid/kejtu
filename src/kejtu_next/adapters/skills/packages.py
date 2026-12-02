@@ -127,9 +127,9 @@ class PackageImporter:
         """What a package folder holds (bundles.read), from the same disposable reader."""
         return (await self._ask(dict(kind='describe',source=directory),check))['description']
 
-    async def catalogue(self, identity, digest, check):
+    async def catalogue(self, identity, digest, check, *, preview=None):
         import base64
-        result = await self._ask(dict(kind='catalogue', identity=identity, digest=digest), check)
+        result = await self._ask(dict(kind='catalogue', identity=identity, digest=digest, preview=preview), check)
         for package in result['packages'].values():
             package['files'] = {p: base64.b64decode(b, validate=True) for p, b in package['files'].items()}
         return result

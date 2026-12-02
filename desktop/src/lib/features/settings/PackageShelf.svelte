@@ -1,12 +1,17 @@
 <script lang="ts">
   import Icon from "$lib/design/Icon.svelte";
+  import { navIndicator } from "$lib/design/nav-indicator";
+  import { detailPageFade } from "$lib/design/page-fade";
   import type {
+    ShelfCatalogue,
     ShelfCatalogueEntry,
     ShelfInstallation,
   } from "$lib/api/wire.generated";
+  import { request } from "$lib/api/client";
   import PackageIcon from "./PackageIcon.svelte";
-  export let entries: ShelfCatalogueEntry[] = [];
+  export let catalogue: ShelfCatalogue;
   export let installed: ShelfInstallation[] = [];
+  export let active = true;
   export let busy = false;
   /** Installing waits for the current reply; looking never does. */
   export let ownerBusy = false;
@@ -17,28 +22,94 @@
   export let onInstalled: (item: ShelfInstallation) => void = () => {};
   /** Kept by the page, so it survives a visit to a package's own page. */
   export let category = "All";
-  $: categories = ["All", ...new Set(entries.map((e) => e.category))];
-  $: visible = entries.filter(
-    (e) =>
-      (category === "All" || e.category === category) &&
-      `${e.title} ${e.summary} ${e.publisher}`
-        .toLowerCase()
-        .includes(query.toLowerCase().trim()),
-  );
+  $: categories = [
+    "All",
+    ...(catalogue.categories ??
+      new Set(catalogue.entries.map((e) => e.category))),
+  ];
+  let page = 0;
+  let previousFilter = "";
+  let requestNumber = 0;
+  let shown: ShelfCatalogueEntry[] = [];
+  let total = 0;
+  let pageError = "";
+  let loading = false;
+  $: filter = JSON.stringify([catalogue.revision, query, category]);
+  $: if (filter !== previousFilter) {
+    previousFilter = filter;
+    page = 0;
+  }
+  $: pageSize = catalogue.next_offset ?? Math.max(1, catalogue.entries.length);
+  $: void showPage(catalogue, query, category, page * pageSize, active);
+  $: pages = Math.ceil(total / pageSize);
+
+  async function showPage(
+    first: ShelfCatalogue,
+    search: string,
+    group: string,
+    offset: number,
+    visible: boolean,
+  ) {
+    const number = ++requestNumber;
+    if (!visible) return;
+    pageError = "";
+    loading = false;
+    const term = search.trim().toLowerCase();
+    if (!first.next_offset) {
+      shown = first.entries.filter(
+        (e) =>
+          (group === "All" || group === e.category) &&
+          `${e.title} ${e.summary} ${e.publisher}`.toLowerCase().includes(term),
+      );
+      total = shown.length;
+      return;
+    }
+    if (!term && group === "All" && !offset) {
+      shown = first.entries;
+      total = first.total ?? first.entries.length;
+      return;
+    }
+    loading = true;
+    try {
+      const result = await request("shelf.catalogue", {
+        revision: first.revision,
+        offset,
+        query: search,
+        ...(group === "All" ? {} : { category: group }),
+      });
+      if (number === requestNumber) {
+        shown = result.entries;
+        total = result.total ?? result.entries.length;
+      }
+    } catch {
+      if (number === requestNumber) {
+        shown = [];
+        total = 0;
+        pageError = "This saved Shelf page could not be read.";
+      }
+    } finally {
+      if (number === requestNumber) loading = false;
+    }
+  }
   function existing(entry: ShelfCatalogueEntry, items: ShelfInstallation[]) {
     return items.find((item) => item.origin.catalogue_id === entry.id);
   }
 </script>
 
-<div class="cp-chips" role="group" aria-label="Package categories">
+<div
+  class="cp-chips"
+  role="group"
+  aria-label="Package categories"
+  use:navIndicator={'.cp-chip[aria-pressed="true"]'}
+>
   {#each categories as value}<button
       class="cp-chip"
       aria-pressed={category === value}
       on:click={() => (category = value)}>{value}</button
     >{/each}
 </div>
-<div class="shelf-grid cp-cards">
-  {#each visible as entry (entry.id)}
+<div class="shelf-grid cp-cards" use:detailPageFade={active ? category : null}>
+  {#each shown as entry (entry.id)}
     <!-- Keep the asynchronously loaded installed record an explicit dependency. -->
     {@const held = existing(entry, installed)}
     {@const skills = entry.package.components.filter(
@@ -49,7 +120,7 @@
       <!-- The card opens the package's own page; Install starts from here too. -->
       <button
         class="open"
-        disabled={busy}
+        disabled={busy || loading}
         on:click={() => (held ? onInstalled(held) : onChoose(entry))}
         aria-label={`${held ? "Open installed" : "View"} ${entry.title}`}
       >
@@ -75,24 +146,49 @@
             ><Icon name="check" size={11} />Installed</span
           >{:else}<button
             class="cp-mini"
-            disabled={busy || ownerBusy}
+            disabled={busy || loading || ownerBusy}
             aria-label={`Install ${entry.title}`}
             on:click={() => onInstall(entry)}>Install</button
           >{/if}
       </div>
     </article>
   {/each}
+  {#if pageError}<p class="cp-empty" role="alert">{pageError}</p>
+  {:else if !loading && !shown.length}<p class="cp-empty">
+      No packages match. Try another word or category.
+    </p>{/if}
 </div>
-{#if !visible.length}<p class="cp-empty">
-    No packages match. Try another word or category.
-  </p>{/if}
+{#if pages > 1}
+  <nav class="shelf-pages" aria-label="Shelf pages">
+    <button class="cp-mini" disabled={page === 0} on:click={() => (page -= 1)}
+      >Previous</button
+    >
+    <span aria-live="polite">Page {page + 1} of {pages}</span>
+    <button
+      class="cp-mini"
+      disabled={page + 1 === pages}
+      on:click={() => (page += 1)}>Next</button
+    >
+  </nav>
+{/if}
 <p class="cp-hint shelf-note">
   Choose a package, then install and enable it in one place. Sign in if needed;
   individual skill and tool choices are available under Advanced. Packages are
-  optional and come from their original publishers.
+  optional and include original publisher packages and a bundled Kejtu
+  adaptation.
 </p>
 
 <style>
+  .shelf-pages {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    margin-top: 16px;
+  }
+  .shelf-grid > .cp-empty {
+    grid-column: 1 / -1;
+  }
   .shelf-card {
     display: flex;
     flex-direction: column;

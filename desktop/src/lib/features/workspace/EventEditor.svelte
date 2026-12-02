@@ -1,11 +1,11 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { request } from "$lib/api/client";
+  import { dayInZone } from "./calendar-view";
   import { drawerFocus } from "./drawer";
   import {
     civilInstant,
     civilValue,
-    localDate,
     workspaceRequest,
     type Workspace,
     type Event,
@@ -20,8 +20,8 @@
   export let onDone: () => void = () => {};
   export let onCancel: () => void = () => {};
   let title = "",
-    start = localDate() + "T09:00",
-    end = localDate() + "T10:00",
+    start = "",
+    end = "",
     timezone = "UTC",
     kind: Event["kind"] = "appointment",
     recurrence = "none",
@@ -67,8 +67,13 @@
       "UTC";
     title = value.title || "";
     kind = value.kind || "appointment";
-    start = value.starts_at ? civilValue(value.starts_at, timezone) : start;
-    end = value.ends_at ? civilValue(value.ends_at, timezone) : end;
+    const today = dayInZone(new Date(), timezone);
+    start = value.starts_at
+      ? civilValue(value.starts_at, timezone)
+      : today + "T09:00";
+    end = value.ends_at
+      ? civilValue(value.ends_at, timezone)
+      : today + "T10:00";
     if (
       value.starts_at &&
       Date.parse(civilInstant(start, timezone)) !== Date.parse(value.starts_at)

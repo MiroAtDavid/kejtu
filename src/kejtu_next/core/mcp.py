@@ -45,7 +45,7 @@ confinement root does not grant access to its parent or unshared folders.
 Use web_search for finding sources and web_read for ordinary reading. Use the
 browser for clicks, forms or multi-step page interaction. Playwright interactions
 may return snapshot file links: call browser_snapshot to obtain actual page text.
-Native batches execute sequentially, so an action and snapshot can share a batch.
+Connected browser calls execute in order, so an action and snapshot can share a batch.
 Use mcp_read for exact saved result continuation; never repeat an action to read
 its output. Image results have a visual projection with image identities and
 delivery status. Included images are supplied as actual image input, not Base64

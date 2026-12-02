@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "revision": "dedde588a7e50529bc7d76a2bed473b00a089a50c7c942fece4d10d91796b37e",
+  "revision": "d1f2283947eb497e496ff82d19562112624d25f7fc5c9610684ca58a3379f3ae",
   "entries": [
     {
       "id": "notion-codex",
@@ -1628,6 +1628,126 @@
       },
       "source_url": "https://github.com/obsidianmd/obsidian-skills/tree/b110b2f8e9eb1f287892f937050dfd40af862cbb/plugins/obsidian/skills/json-canvas",
       "digest": "e39887933d93ee944b008de82a724896fda8e35621748832f81b5c4658c3af3f"
+    },
+    {
+      "id": "kejtu-improve-a-process",
+      "title": "Improve a process",
+      "publisher": "Kejtu adaptation of Anthropic",
+      "category": "Planning",
+      "summary": "Map a workflow, identify waste and measure improvements.",
+      "requirements": "No extra account. Describe your current process.",
+      "icon": "route",
+      "repository": "https://github.com/anthropics/knowledge-work-plugins",
+      "commit": "0c35ee357e67e634c5f63940294f05ad97225725",
+      "path": "",
+      "license": "Apache-2.0",
+      "license_files": [
+        "LICENSE"
+      ],
+      "bundled": "kejtu-improve-a-process",
+      "upstream_path": "operations/skills/process-optimization",
+      "files": [
+        {
+          "path": "LICENSE",
+          "bytes": 11607,
+          "sha256": "a6946284993aeec75c7d75906064b66210c46051e562077efb30eb6dcfe72e26",
+          "git_blob": "f53c679acba79cbb292961fd9fb9e87ca20eab22",
+          "mode": "100644"
+        },
+        {
+          "path": "PROVENANCE.md",
+          "bytes": 771,
+          "sha256": "610098d420798d5191776be3d942ca3d35b1a3d2a1c9722fdecc9c84da9bb69c",
+          "git_blob": "33ab63cc7c1b492c0e6f6eb6dc8fda0616f56b6c",
+          "mode": "100644"
+        },
+        {
+          "path": "SKILL.md",
+          "bytes": 1940,
+          "sha256": "26ca023662385693d498f91cc752d5ae514aa63bb832cb0f3e9187dc33ab7280",
+          "git_blob": "78877e89dd9c4b01428539826e02fcdf80c89497",
+          "mode": "100644"
+        }
+      ],
+      "bytes": 14318,
+      "package": {
+        "format": "skill",
+        "name": "kejtu-improve-a-process",
+        "version": "unversioned",
+        "description": "Improve a process — map the current workflow, identify waste, propose a better workflow and show how to measure its impact.",
+        "directory": "/catalogue/package",
+        "components": [
+          {
+            "kind": "skill",
+            "name": "kejtu-improve-a-process",
+            "path": ""
+          }
+        ],
+        "unsupported": [],
+        "installable": true
+      },
+      "source_url": "https://github.com/anthropics/knowledge-work-plugins/tree/0c35ee357e67e634c5f63940294f05ad97225725/operations/skills/process-optimization",
+      "digest": "f908c00cc4df46c173d3862c5aba9b6f384bbd2d5c54fd5e3b0c5a166acbd072"
+    },
+    {
+      "id": "kejtu-project-risks",
+      "title": "Project risks",
+      "publisher": "Kejtu adaptation of Anthropic",
+      "category": "Planning",
+      "summary": "Identify project risks, prioritize them and decide what to do.",
+      "requirements": "No extra account. Describe your project plan.",
+      "icon": "route",
+      "repository": "https://github.com/anthropics/knowledge-work-plugins",
+      "commit": "0c35ee357e67e634c5f63940294f05ad97225725",
+      "path": "",
+      "license": "Apache-2.0",
+      "license_files": [
+        "LICENSE"
+      ],
+      "bundled": "kejtu-project-risks",
+      "upstream_path": "operations/skills/risk-assessment",
+      "files": [
+        {
+          "path": "LICENSE",
+          "bytes": 11607,
+          "sha256": "a6946284993aeec75c7d75906064b66210c46051e562077efb30eb6dcfe72e26",
+          "git_blob": "f53c679acba79cbb292961fd9fb9e87ca20eab22",
+          "mode": "100644"
+        },
+        {
+          "path": "PROVENANCE.md",
+          "bytes": 747,
+          "sha256": "a3c91068e02a1b42854dafa6e0de7a98f6564b9dcde0c45c1cc868f6e9726051",
+          "git_blob": "1e9248671d841f56a7c520675ce06d37a5690414",
+          "mode": "100644"
+        },
+        {
+          "path": "SKILL.md",
+          "bytes": 1925,
+          "sha256": "9e4f46ca6dffb988c98ff7715d4bca82d87142d6d3477808c3af26081e3e50ab",
+          "git_blob": "9ecafa508b33fa794e718d7bf6ce510d867d89bc",
+          "mode": "100644"
+        }
+      ],
+      "bytes": 14279,
+      "package": {
+        "format": "skill",
+        "name": "kejtu-project-risks",
+        "version": "unversioned",
+        "description": "Project risks — identify what could derail a project, prioritize risks and decide what to do about them.",
+        "directory": "/catalogue/package",
+        "components": [
+          {
+            "kind": "skill",
+            "name": "kejtu-project-risks",
+            "path": ""
+          }
+        ],
+        "unsupported": [],
+        "installable": true
+      },
+      "source_url": "https://github.com/anthropics/knowledge-work-plugins/tree/0c35ee357e67e634c5f63940294f05ad97225725/operations/skills/risk-assessment",
+      "digest": "f67732ad83fc1b6d428de4b413fc30bc2df6c6155afec631b892b10d42a3d527"
     }
   ]
 }

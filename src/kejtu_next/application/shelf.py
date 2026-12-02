@@ -55,8 +55,10 @@ def _code(error):
 
 
 class ShelfControls:
-    def __init__(self, store, skills, connections=None):
+    def __init__(self, store, skills, connections=None, catalogue_source=None):
         self.store, self.skills, self.mcp = store, skills, connections
+        self.catalogue_source = catalogue_source
+        self.refresh_lock = asyncio.Lock()
         self.lock = asyncio.Lock()
 
     def status(self):
@@ -82,19 +84,35 @@ class ShelfControls:
                     or any(s['component_kind'] == 'connection' for s in shelf.unresolved(installation)))
         return False
 
-    def catalogue(self):
-        from ..core.shelf_catalogue import public
+    def catalogue(self, args=None):
+        from ..core.shelf_catalogue import page, public
         try:
-            return public()
+            value = self.catalogue_source.local() if self.catalogue_source else public()
+            return page(value, **(args or {}))
         except (ValueError, OSError, KeyError, TypeError) as error:
-            raise Failure('shelf_catalogue', 'The bundled Shelf catalogue could not be read.') from error
+            raise Failure('shelf_catalogue', 'The saved Shelf catalogue page could not be read.') from error
 
-    @staticmethod
-    def _catalogue_entry(args):
+    async def refresh_catalogue(self):
+        from ..core.shelf_catalogue import page
+        if not self.store.web.settings()['enabled']:
+            raise Failure('shelf_web', 'Turn on Web access to refresh the Shelf list.')
+        if self.catalogue_source is None or self.refresh_lock.locked():
+            raise Failure('shelf_catalogue', 'Shelf refresh is unavailable or already running.')
+        async with self.refresh_lock:
+            try:
+                raw, verified = await asyncio.to_thread(self.catalogue_source.download)
+                if not self.store.web.settings()['enabled']:
+                    raise Failure('shelf_web', 'Web access was turned off during the download.')
+                return page(self.catalogue_source.accept(raw, verified))
+            except (OSError, ValueError, TypeError, KeyError, RecursionError) as error:
+                raise Failure('shelf_catalogue', 'The Shelf list could not be refreshed. You can still browse the saved list.') from error
+
+    def _catalogue_entry(self, args):
         from ..core.shelf_catalogue import selected
         source = args['source']
         try:
-            entry = selected(source['id'], source['digest'])
+            lookup = self.catalogue_source.selected if self.catalogue_source else selected
+            entry = lookup(source['id'], source['digest'])
         except (ValueError, OSError, KeyError, TypeError) as error:
             raise Failure('shelf_catalogue', str(error)[:500]) from None
         package = entry['package']
@@ -109,7 +127,7 @@ class ShelfControls:
         entry = self._catalogue_entry(args)
         deadline = time.monotonic() + 160
         def check():
-            if not self.store.web.settings()['enabled']:
+            if not entry.get('bundled') and not self.store.web.settings()['enabled']:
                 raise Failure('shelf_web', 'Enable Web access to download a package from its publisher.')
             if time.monotonic() > deadline:
                 raise Failure('shelf_time', 'The package download exceeded its time allowance.')
@@ -117,12 +135,16 @@ class ShelfControls:
         if self.skills.importer is None:
             raise Failure('skill_import_unavailable', 'Package importing is unavailable in this session.')
         try:
-            result = await self.skills.importer.catalogue(entry['id'], entry['digest'], check)
+            from ..core.shelf_catalogue import preview_digest
+            preview = {} if 'files' in entry else {'preview': preview_digest(entry)}
+            result = await self.skills.importer.catalogue(entry['id'], entry['digest'], check, **preview)
         except (ValueError, OSError, UnicodeError, KeyError, TypeError, RecursionError) as error:
             raise Failure('shelf_download', str(error)[:500]) from None
         check()
         if settle is not None:
             await settle()
+        if self.catalogue_source and result['description'] != dict(entry['package'], directory=result['description']['directory']):
+            raise Failure('shelf_catalogue', 'The downloaded package does not match the Shelf preview.')
         return result['packages']
 
     # Describe
@@ -770,7 +792,11 @@ class ShelfControls:
         source = args['source']
         entry = self._catalogue_entry(args) if source['kind'] == 'catalogue' else None
         if entry is not None:
-            source = dict(kind='github', repository=entry['repository'], commit=entry['commit'])
+            if entry.get('bundled'):
+                from pathlib import Path
+                source = dict(kind='folder', directory=str(Path(__file__).resolve().parents[1] / 'shelf' / entry['bundled']))
+            else:
+                source = dict(kind='github', repository=entry['repository'], commit=entry['commit'])
         if source['kind'] == 'github':
             if not _REPOSITORY.fullmatch(source['repository']) or not _COMMIT.fullmatch(source['commit']):
                 raise Failure('shelf_source', 'Use a public GitHub repository URL and a full 40-character commit.')
@@ -908,7 +934,7 @@ class ShelfControls:
         existing = self.mcp.connections.read()['servers'].get(name)
         present = existing is not None
         if present and owner is not None and existing.get('installation') != installation:
-            raise Failure('mcp_exists', 'This package’s connection was changed in Settings → Connections. '
+            raise Failure('mcp_exists', 'This package’s connection was changed in Shelf → Installed → Connections. '
                           'Remove the package, or that connection, before updating; nothing was changed.')
         if present and not replace and owner is None:
             raise Failure('mcp_exists', 'A connection with this name already exists. Choose to replace it, keep it, or cancel.')
@@ -916,7 +942,7 @@ class ShelfControls:
             # Keep the existing rule for taking over someone else's keyed entry.
             # Updating our own entry uses the credential owner's cleanup instead.
             raise Failure('mcp_credentials', 'A connection with this name has saved keys. Replace or remove it in '
-                          'Settings → Connections first; nothing was installed.')
+                          'Shelf → Installed → Connections first; nothing was installed.')
         return present
 
     @contextmanager

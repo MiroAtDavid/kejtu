@@ -39,9 +39,11 @@ export async function mountMarkdown(
   targetChanged: (value: EditTarget | null) => void = () => {},
   options?: {
     richParent: HTMLElement;
+    compareParent: HTMLElement;
     toolsParent: HTMLElement;
+    initialMode: string;
     onError: (message: string) => void;
-    onMode: (mode: string) => void;
+    onSourceFallback: () => void;
   },
 ): Promise<MarkdownView> {
   if (!document.querySelector(`link[href="${markdownStyles}"]`)) {

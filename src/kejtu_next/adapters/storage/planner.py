@@ -35,9 +35,9 @@ def encoded(value):
 
 
 def defaults():
-    return dict(university_enabled=False,model_read=False,model_write=False,widgets=[],
+    return dict(university_enabled=True,model_read=False,model_write=False,widgets=[],
                 calendar_enabled=False,calendars=[],
-                availability=dict(timezone='UTC',windows=[],buffer_minutes=15))
+                availability=dict(timezone_mode='computer',timezone='UTC',windows=[],buffer_minutes=15))
 
 
 def normalize_widgets(widgets):
@@ -54,6 +54,20 @@ def normalize_settings(value):
     return result
 
 
+def planner_preferences(value):
+    """Canonical persisted preferences. Older saves did not record why a zone was picked."""
+    hours = dict(value['availability'])
+    if hours.setdefault('timezone_mode', 'manual') == 'computer':
+        # A resolved computer zone is display data, never a preference change
+        # or cause for a new permission revision. The application reads it live.
+        hours['timezone'] = 'UTC'
+    if value['university_enabled'] is False:
+        # The retired switch used to deny all model access, regardless of the
+        # two underlying grants. Preserve that effective opt-out on upgrade.
+        return dict(value, university_enabled=True, model_read=False, model_write=False, availability=hours)
+    return dict(value, availability=hours)
+
+
 def validate_settings(value):
     if not isinstance(value,dict) or set(value) != set(defaults()):
         raise ValueError('Use complete workspace settings.')
@@ -62,7 +76,12 @@ def validate_settings(value):
             raise ValueError('Workspace permissions must be explicit booleans.')
     if value['model_write'] and not value['model_read']:
         raise ValueError('Model writing requires model reading.')
-    availability(value['availability'])
+    if not isinstance(value['availability'], dict):
+        raise ValueError('Use structured planning preferences.')
+    hours = dict(value['availability'])
+    if hours.pop('timezone_mode', 'manual') not in ('manual', 'computer'):
+        raise ValueError('Choose the computer time zone or a fixed time zone.')
+    availability(hours)
     if not isinstance(value['calendars'],list) or len(value['calendars']) > 32:
         raise ValueError('Select at most 32 external calendars.')
     for name in value['calendars']:
@@ -115,7 +134,7 @@ class PlannerStore:
     def settings(self):
         row=self.db.execute('SELECT revision,body FROM planner_settings WHERE singleton=1').fetchone()
         layout=self.layout()
-        value=normalize_settings(json.loads(row['body'])) if row else defaults()
+        value=planner_preferences(normalize_settings(json.loads(row['body']))) if row else defaults()
         return dict(revision=row['revision'] if row else 0,layout_revision=layout['revision'],
                     settings=dict(value,widgets=layout['widgets']))
 
@@ -188,7 +207,7 @@ class PlannerStore:
             # Up to seven indexed owner reads; charge their partial SQL quanta.
             ledger.spend_sql(700)
         settings=self.settings()['settings']
-        if not settings['model_read'] or not settings['university_enabled']:
+        if not settings['model_read']:
             return {}
         link=self.conversation_project(conversation_id)
         return {name:link[name] for name,available in
@@ -270,6 +289,7 @@ class PlannerStore:
         value=normalize_settings(value)
         try:
             validate_settings(value)
+            value=planner_preferences(value)
             if type(revision) is not int or revision<0:
                 raise ValueError('Supply the current settings revision.')
             if len(encoded(original).encode())>32768:

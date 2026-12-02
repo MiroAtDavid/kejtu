@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { navIndicator } from "$lib/design/nav-indicator";
+  import { detailPageFade } from "$lib/design/page-fade";
   import { choiceSelect } from "$lib/design/choice-select";
   import { onMount, onDestroy } from "svelte";
   import { request } from "$lib/api/client";
@@ -257,7 +259,11 @@
       >
       · {saved.profiles[saved.active].model}
     </p>
-    <nav class="settings-tabs" aria-label="Model profiles">
+    <nav
+      class="settings-tabs"
+      aria-label="Model profiles"
+      use:navIndicator={"button.selected"}
+    >
       {#each saved.providers as item (item.id)}
         <button
           type="button"
@@ -268,232 +274,246 @@
         >
       {/each}
     </nav>
-    {#if selected === "openai"}
-      <p class="muted">
-        Use an OpenAI API key. Usage is billed to your API account.
-      </p>
-    {/if}
-    {#if selected === "anthropic"}
-      <p class="muted">
-        Use an Anthropic API key scoped to one workspace. Usage is billed to
-        your API account, separately from a Claude subscription.
-      </p>
-    {/if}
-    {#if selected === "chatgpt"}
-      {#if saved.active === "chatgpt"}<p class="muted">
-          Using ChatGPT plan for new conversations.
-        </p>{/if}
-      <ChatGPTConnection
-        bind:busy
-        {disabled}
-        onStatus={(value) => {
-          chatgptConnected = value;
-        }}
-        onConnected={async () => {
-          models = [];
-          choices = [];
-          checkedIdentity = "";
-          catalogError = "";
-          catalogNotice = "";
-          catalogPending = true;
-        }}
-      />
-    {/if}
-    <fieldset {disabled}>
-      <legend>{descriptor?.label} model</legend>
-      {#if descriptor?.editable_endpoint}
-        <label
-          >Ollama address<input
-            type="url"
-            bind:value={profile.endpoint}
-            spellcheck="false"
-          /></label
-        >
+    <div use:detailPageFade={selected}>
+      {#if selected === "openai"}
+        <p class="muted">
+          Use an OpenAI API key. Usage is billed to your API account.
+        </p>
+      {/if}
+      {#if selected === "anthropic"}
+        <p class="muted">
+          Use an Anthropic API key scoped to one workspace. Usage is billed to
+          your API account, separately from a Claude subscription.
+        </p>
       {/if}
       {#if selected === "chatgpt"}
-        <label
-          >Model
-          <select
-            bind:value={profile.model}
-            on:change={changeModel}
-            disabled={!choices.length}
-          >
-            {#if !choices.some((item) => item.model === profile?.model)}<option
-                value={profile.model}
-                >{profile.model} · {choices.length
-                  ? "Not in this account’s model list"
-                  : "Load available models"}</option
-              >{/if}
-            {#each choices as item}
-              <option
-                value={item.model}
-                disabled={!descriptor?.models.some(
-                  (known) => known.model === item.model,
-                )}
-                >{item.label}{descriptor?.models.some(
-                  (known) => known.model === item.model,
-                )
-                  ? ""
-                  : " · Not supported by this Kejtu version"}</option
-              >
-            {/each}
-          </select>
-        </label>
-        <div class="catalog-controls" aria-busy={catalogLoading}>
-          <button
-            type="button"
-            disabled={disabled || !chatgptConnected}
-            on:click={check}
-          >
-            {catalogLoading
-              ? "Loading models…"
-              : choices.length
-                ? "Refresh models"
-                : "Load models"}
-          </button>
-          {#if catalogError}<p class="error" role="alert">
-              {catalogError}
-            </p>{/if}
-          {#if catalogNotice}<p class="notice" role="status">
-              {catalogNotice}
-            </p>{/if}
-        </div>
-      {:else}
-        <label
-          >Model<input
-            bind:value={profile.model}
-            on:input={changeModel}
-            spellcheck="false"
-            list="available-models"
-          /></label
-        >
-        <datalist id="available-models"
-          >{#each suggestedModels as name}<option value={name}
-            ></option>{/each}</datalist
-        >
+        {#if saved.active === "chatgpt"}<p class="muted">
+            Using ChatGPT plan for new conversations.
+          </p>{/if}
+        <ChatGPTConnection
+          bind:busy
+          {disabled}
+          onStatus={(value) => {
+            chatgptConnected = value;
+          }}
+          onConnected={async () => {
+            models = [];
+            choices = [];
+            checkedIdentity = "";
+            catalogError = "";
+            catalogNotice = "";
+            catalogPending = true;
+          }}
+        />
       {/if}
-      <div class="fields">
-        <label
-          >Context window<input
-            type="number"
-            min="1"
-            step="1"
-            bind:value={profile.context_limit}
-          /></label
-        >
-        <label
-          >Reply allowance<input
-            type="number"
-            min="1"
-            step="1"
-            bind:value={profile.generation_limit}
-          /></label
-        >
-        <label
-          >Thinking<select
-            use:choiceSelect={thinking}
-            bind:value={thinking}
-            on:change={changeThinking}
+      <fieldset {disabled}>
+        <legend>{descriptor?.label} model</legend>
+        {#if descriptor?.editable_endpoint}
+          <label
+            >Ollama address<input
+              type="url"
+              bind:value={profile.endpoint}
+              spellcheck="false"
+            /></label
           >
-            {#each thinkingOptions as option}<option value={option}
-                >{option.charAt(0).toUpperCase() + option.slice(1)}</option
-              >{/each}
-          </select></label
-        >
-        <label
-          >Fallback time limit (seconds)<input
-            type="number"
-            min="1"
-            max="86400"
-            bind:value={profile.timeout_seconds}
-          /></label
-        >
-      </div>
-      <p class="muted">
-        The reply allowance includes thinking. Context and reply settings must
-        fit the chosen model. Chat uses its saved execution time limit;
-        background jobs use their saved run time limit. The fallback applies
-        when no explicit execution time is selected.
-      </p>
-      {#if selected === "chatgpt"}<p class="muted">
-          The ChatGPT connection checks the reply allowance after completion; it
-          cannot cap generation on the server. A response over the allowance
-          stops before its tool calls run. Time and response-size limits still
-          apply.
-        </p>{/if}
-      {#if descriptor?.keep_loaded}<label class="checkbox"
-          ><input type="checkbox" bind:checked={profile.keep_loaded} /> Keep model
-          loaded</label
-        >{/if}
-    </fieldset>
-    <div class="actions">
-      {#if selected !== "chatgpt"}<button
-          type="button"
-          disabled={disabled ||
-            (descriptor?.credential_required &&
-              !["saved", "session"].includes(keyStatus))}
-          on:click={check}>Check connection</button
-        >{/if}
-      <button
-        type="button"
-        disabled={disabled || (!dirty && saved.revision > 0)}
-        on:click={() => save()}>Save profile</button
-      >
-      <button
-        type="button"
-        disabled={disabled ||
-          dirty ||
-          saved.active === selected ||
-          (selected === "chatgpt" && !chatgptConnected)}
-        on:click={() => save(true)}>Use for new conversations</button
-      >
-    </div>
-    {#if checked && models.length && selected !== "chatgpt"}<p class="muted">
-        Available: {models.join(", ")}
-      </p>{/if}
-    {#if descriptor?.credential_required}
-      <section class="credential" aria-label={`${descriptor.label} API key`}>
-        <h3>API key</h3>
-        <p class="muted">
-          {keyStatus === "saved"
-            ? "Saved in your desktop keyring. Restored automatically when Kejtu starts."
-            : keyStatus === "loading"
-              ? "Reading the desktop keyring…"
-              : keyStatus === "unavailable"
-                ? "The desktop keyring could not be read. Unlock it and refresh key status."
-                : keyStatus === "session"
-                  ? "A key is available for this session. Save it here to remember it after restart."
-                  : `No saved API key. Add it once to use ${descriptor.label} after restart.`}
-        </p>
-        <label
-          >{keyStatus === "saved" ? "Replace API key" : "API key"}<input
-            type="password"
-            bind:value={key}
-            autocomplete="off"
-            autocapitalize="none"
-            spellcheck="false"
-            {disabled}
-          /></label
-        >
-        <div class="actions">
-          <button
-            type="button"
-            disabled={disabled || !key.trim()}
-            on:click={() => changeKey("save")}>Save API key</button
+        {/if}
+        {#if selected === "chatgpt"}
+          <label
+            >Model
+            <select
+              bind:value={profile.model}
+              on:change={changeModel}
+              disabled={!choices.length}
+            >
+              {#if !choices.some((item) => item.model === profile?.model)}<option
+                  value={profile.model}
+                  >{profile.model} · {choices.length
+                    ? "Not in this account’s model list"
+                    : "Load available models"}</option
+                >{/if}
+              {#each choices as item}
+                <option
+                  value={item.model}
+                  disabled={!descriptor?.models.some(
+                    (known) => known.model === item.model,
+                  )}
+                  >{item.label}{descriptor?.models.some(
+                    (known) => known.model === item.model,
+                  )
+                    ? ""
+                    : " · Not supported by this Kejtu version"}</option
+                >
+              {/each}
+            </select>
+          </label>
+          <div class="catalog-controls" aria-busy={catalogLoading}>
+            <button
+              type="button"
+              disabled={disabled || !chatgptConnected}
+              on:click={check}
+            >
+              {catalogLoading
+                ? "Loading models…"
+                : choices.length
+                  ? "Refresh models"
+                  : "Load models"}
+            </button>
+            {#if catalogError}<p class="error" role="alert">
+                {catalogError}
+              </p>{/if}
+            {#if catalogNotice}<p class="notice" role="status">
+                {catalogNotice}
+              </p>{/if}
+          </div>
+        {:else}
+          <label
+            >Model<input
+              bind:value={profile.model}
+              on:input={changeModel}
+              spellcheck="false"
+              list="available-models"
+            /></label
           >
-          <button
+          <datalist id="available-models"
+            >{#each suggestedModels as name}<option value={name}
+              ></option>{/each}</datalist
+          >
+        {/if}
+        <div class="fields">
+          <label
+            >Context window<input
+              type="number"
+              min="1"
+              step="1"
+              bind:value={profile.context_limit}
+            /></label
+          >
+          <label
+            >Thinking<select
+              use:choiceSelect={thinking}
+              bind:value={thinking}
+              on:change={changeThinking}
+            >
+              {#each thinkingOptions as option}<option value={option}
+                  >{option.charAt(0).toUpperCase() + option.slice(1)}</option
+                >{/each}
+            </select></label
+          >
+        </div>
+        <details class="advanced">
+          <summary>Advanced</summary>
+          <div class="fields">
+            <label>
+              Output tokens per model call (includes thinking)
+              <input
+                type="number"
+                min="1"
+                step="1"
+                bind:value={profile.generation_limit}
+              />
+            </label>
+            <label>
+              Fallback time limit (seconds)
+              <input
+                type="number"
+                min="1"
+                max="86400"
+                bind:value={profile.timeout_seconds}
+              />
+            </label>
+          </div>
+          <p class="muted">
+            Kejtu reserves this many tokens in the context window each time it
+            asks the model. A message with several tool steps can make several
+            model calls. Set the operation and time limits for the whole message
+            under Limits per message below.
+          </p>
+          {#if selected === "chatgpt"}<p class="muted">
+              ChatGPT reports output usage when the call finishes. It can
+              generate more than this limit. If the count is missing or too
+              high, Kejtu stops before running tools from that response.
+            </p>{/if}
+          <p class="muted">
+            The fallback time applies when a chat or background job has no
+            explicit time limit.
+          </p>
+        </details>
+        {#if descriptor?.keep_loaded}<label class="checkbox"
+            ><input type="checkbox" bind:checked={profile.keep_loaded} /> Keep model
+            loaded</label
+          >{/if}
+      </fieldset>
+      <div class="actions">
+        {#if selected !== "chatgpt"}<button
             type="button"
             disabled={disabled ||
-              keyStatus === "missing" ||
-              keyStatus === "loading"}
-            on:click={() => changeKey("remove")}>Remove saved key</button
+              (descriptor?.credential_required &&
+                !["saved", "session"].includes(keyStatus))}
+            on:click={check}>Check connection</button
+          >{/if}
+        <button
+          type="button"
+          disabled={disabled || (!dirty && saved.revision > 0)}
+          on:click={() => save()}>Save profile</button
+        >
+        <button
+          type="button"
+          disabled={disabled ||
+            dirty ||
+            saved.active === selected ||
+            (selected === "chatgpt" && !chatgptConnected)}
+          on:click={() => save(true)}>Use for new conversations</button
+        >
+      </div>
+      {#if checked && models.length && selected !== "chatgpt"}<p class="muted">
+          Available: {models.join(", ")}
+        </p>{/if}
+      {#if descriptor?.credential_required}
+        <section class="credential" aria-label={`${descriptor.label} API key`}>
+          <h3>API key</h3>
+          <p class="muted">
+            {keyStatus === "saved"
+              ? "Saved in your desktop keyring. Restored automatically when Kejtu starts."
+              : keyStatus === "loading"
+                ? "Reading the desktop keyring…"
+                : keyStatus === "unavailable"
+                  ? "The desktop keyring could not be read. Unlock it and refresh key status."
+                  : keyStatus === "session"
+                    ? "A key is available for this session. Save it here to remember it after restart."
+                    : `No saved API key. Add it once to use ${descriptor.label} after restart.`}
+          </p>
+          <label
+            >{keyStatus === "saved" ? "Replace API key" : "API key"}<input
+              type="password"
+              bind:value={key}
+              autocomplete="off"
+              autocapitalize="none"
+              spellcheck="false"
+              {disabled}
+            /></label
           >
-          <button type="button" {disabled} on:click={() => changeKey("reload")}
-            >Refresh key status</button
-          >
-        </div>
-      </section>
-    {/if}
+          <div class="actions">
+            <button
+              type="button"
+              disabled={disabled || !key.trim()}
+              on:click={() => changeKey("save")}>Save API key</button
+            >
+            <button
+              type="button"
+              disabled={disabled ||
+                keyStatus === "missing" ||
+                keyStatus === "loading"}
+              on:click={() => changeKey("remove")}>Remove saved key</button
+            >
+            <button
+              type="button"
+              {disabled}
+              on:click={() => changeKey("reload")}>Refresh key status</button
+            >
+          </div>
+        </section>
+      {/if}
+    </div>
   {/if}
   <button class="reload" type="button" disabled={busy} on:click={reload}
     >Reload saved settings</button
@@ -546,6 +566,16 @@
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 0 20px;
+  }
+  .advanced {
+    margin-bottom: 20px;
+  }
+  .advanced summary {
+    cursor: pointer;
+    font-size: var(--ke-text-sm);
+  }
+  .advanced[open] summary {
+    margin-bottom: 16px;
   }
   .checkbox {
     flex-direction: row;

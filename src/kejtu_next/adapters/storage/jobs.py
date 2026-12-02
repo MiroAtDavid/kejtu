@@ -5,6 +5,7 @@ The application supplies clock/activity observations and executes installed
 procedures. Reservation is durable before IO; recovery never replays a run.
 """
 from contextlib import contextmanager
+from dataclasses import asdict, replace
 from datetime import timedelta
 import hashlib
 import json
@@ -14,11 +15,13 @@ import time
 import uuid
 
 from ...core.jobs import REVIEW_KINDS, QUIET_KINDS, JobDefinition, RUN_TERMINAL
-from ...core.records import Failure
+from ...core.records import Failure, Profile
 from ...core.interests import KIND as INTEREST_KIND
 from ...core.research import SERIALIZED_BYTES as RESEARCH_SERIALIZED_BYTES
 from ...core.reference import exact_page
 from ...core.schedules import instant, utc
+
+MAX_ACTIVE_JOBS = 64
 
 JOB_TABLES = ('background_job_operations', 'background_run_events', 'background_runs',
               'background_job_versions', 'background_jobs')
@@ -203,7 +206,7 @@ class JobStore:
                     raise Failure('care_exists' if definition.kind == 'notebook_care' else 'job_exists', 'Update the existing managed schedule instead of creating another queue.')
                 if expected_revision is not None:
                     raise Failure('job_revision', 'A new job cannot claim an existing revision.')
-                if self.db.execute('SELECT count(*) FROM background_jobs WHERE cancelled=0').fetchone()[0] >= 64:
+                if self.db.execute('SELECT count(*) FROM background_jobs WHERE cancelled=0').fetchone()[0] >= MAX_ACTIVE_JOBS:
                     raise Failure('job_limit', 'The active job-definition limit is reached.')
                 ident, revision = uuid.uuid4().hex, 1
                 self.db.execute('INSERT INTO background_jobs VALUES(?,?,?,?,?,0,?,?,?)',
@@ -345,24 +348,41 @@ class JobStore:
             WHERE job_id=? AND (? IS NULL OR sequence<?) ORDER BY sequence DESC LIMIT ?''', (job_id, before, before, limit + 1))]
         return dict(items=rows[:limit], next_cursor=rows[limit - 1]['sequence'] if len(rows) > limit else None)
 
+    def run_definition(self, run):
+        definition = self.definition(run['job_id'], run['revision'])
+        if definition.kind == 'research':
+            receipt = self.db.execute("SELECT payload FROM background_run_events WHERE run_id=? AND kind='research_model' LIMIT 1",
+                                      (run['id'],)).fetchone()
+            if receipt is not None:
+                return replace(definition, profile=Profile(**json.loads(receipt[0])))
+        return definition
+
+    def _chat_blocks(self, definition):
+        if definition.kind != 'research':
+            return self.store.active_turn_id() is not None
+        if definition.profile.provider != 'ollama':
+            return False
+        rows = self.db.execute("SELECT conversation_id FROM turns INDEXED BY one_running_turn WHERE status='running'")
+        return any(not definition.can_share_chat(self.store.conversation(row[0]).profile.provider) for row in rows)
+
     def _live(self, run):
         job = self._job(run['job_id'])
         if (job['cancelled'] or not job['enabled'] or job['revision'] != run['revision']
                 or run['status'] != 'running'):
             raise Failure('job_cancelled', 'Run permission or definition changed; no further effect is authorized.')
-        if self.store.active_turn_id() is not None:
-            raise Failure('job_foreground', 'Foreground work takes precedence over background effects.')
-        definition = self.definition(job['id'], run['revision'])
+        definition = self.run_definition(run)
+        if self._chat_blocks(definition):
+            raise Failure('job_foreground', 'Foreground work takes precedence over this job.')
         self._sources(definition)
         return definition
 
-    def claim(self, ident, *, now, idle_for):
+    def claim(self, ident, *, now, idle_for, research_profile=None):
         now = utc(instant(now))
-        if type(idle_for) is not int or not 0 <= idle_for <= 31536000:
+        if idle_for is not None and (type(idle_for) is not int or not 0 <= idle_for <= 31536000):
             raise Failure('job_activity', 'Use a bounded current application idle observation.')
         with self._transaction():
             row = self.run(ident)
-            if (row['status'] != 'pending' or self.store.active_turn_id() is not None
+            if (row['status'] != 'pending'
                     or now < row['scheduled_at'] or now < row['created_at']
                     or self.db.execute("SELECT 1 FROM background_runs WHERE status IN ('running','cancel_requested') LIMIT 1").fetchone()):
                 return None
@@ -370,12 +390,15 @@ class JobStore:
             if job['cancelled'] or not job['enabled'] or job['revision'] != row['revision']:
                 return None
             definition = self.definition(job['id'], row['revision'])
+            if definition.kind == 'research' and research_profile is not None:
+                definition = replace(definition, profile=research_profile)
             self._sources(definition)
             if definition.kind == 'notebook_care':
                 care = self.db.execute('SELECT attention,retry_at FROM notebook_care_state WHERE job_id=?', (job['id'],)).fetchone()
                 if care and (care['attention'] or care['retry_at'] and now < care['retry_at']):
                     return None
-            if idle_for < definition.idle_seconds:
+            if (self._chat_blocks(definition) or definition.kind != 'research'
+                    and (idle_for is None or idle_for < definition.idle_seconds)):
                 return None
             if definition.kind not in QUIET_KINDS and self.db.execute(
                     "SELECT 1 FROM background_deliveries WHERE status='pending' LIMIT 1").fetchone():
@@ -405,6 +428,9 @@ class JobStore:
             self.db.execute("UPDATE background_runs SET status='running',started_at=? WHERE id=?", (now, ident))
             reservation = dict(self.run(ident), definition=definition.record())
             if definition.kind == 'research':
+                if research_profile is not None:
+                    self.db.execute('INSERT INTO background_run_events(run_id,kind,payload,created_at) VALUES(?,?,?,?)',
+                                    (ident, 'research_model', encoded(asdict(research_profile)), now))
                 reservation['execution_limits'] = self.store.research.allowance(row, definition)
             return reservation
 
@@ -495,6 +521,14 @@ class JobStore:
             self.store.care.settled(dict(run), 'failed' if run['status']=='running' else 'cancelled', 'owner_exit_unknown', now)
         self.db.execute("UPDATE background_runs SET status='interrupted',finished_at=?,error_code='owner_exit_unknown' WHERE status='running'", (now,))
         self.db.execute("UPDATE background_runs SET status='cancelled',finished_at=?,error_code='owner_exit_after_cancel' WHERE status='cancel_requested'", (now,))
+
+    def candidates(self):
+        # One pending occurrence per job and a bounded number of active jobs.
+        # Keep FIFO within each group; a scheduled assignment gets the next
+        # free slot ahead of opportunistic quiet work.
+        return self.db.execute("""SELECT r.id,r.job_id,r.revision FROM background_runs r
+            JOIN background_jobs j ON j.id=r.job_id WHERE r.status='pending'
+            ORDER BY (j.kind='research') DESC,r.sequence LIMIT ?""", (MAX_ACTIVE_JOBS,)).fetchall()
 
     def pending(self, *, after=0, limit=20):
         if type(after) is not int or not 0 <= after < 2**63 or type(limit) is not int or not 1 <= limit <= 50:

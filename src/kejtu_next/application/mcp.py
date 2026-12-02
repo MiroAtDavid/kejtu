@@ -1,5 +1,6 @@
 """MCP discovery and exact result paging inside the existing foreground loop."""
 import asyncio
+import time
 
 from ..core.mcp import TOOL, digest
 from ..core.records import Failure
@@ -14,7 +15,7 @@ COMMAND_TOOLS = ('terminal_run', 'terminal_output', 'terminal_cancel')
 
 
 class McpSession:
-    def __init__(self, host, store, conversation_id, turn_id, ledger, *, receipts=None, fresh=None, suspended=None):
+    def __init__(self, host, store, conversation_id, turn_id, ledger, *, receipts=None, fresh=None, suspended=None, progress=None):
         self.host, self.store, self.cid, self.tid, self.ledger = host, store, conversation_id, turn_id, ledger
         self.receipts = receipts or store.mcp
         self.fresh = fresh or (lambda: None)
@@ -23,6 +24,7 @@ class McpSession:
         self.connections, self.known, self.attempted = {}, {}, set()
         self.failed = set()
         self.authority_error = None
+        self.progress = progress
         self.keep_terminal = False
         self.terminal_deadline = ledger.deadline
         self.monitor = asyncio.create_task(self._monitor())
@@ -108,7 +110,7 @@ class McpSession:
             tools.append(dict(tool, schema_revision=revision))
             self.known[(TERMINAL_SERVER, name)] = revision
         return dict(server=TERMINAL_SERVER, tools=tools, complete=True,
-                    lifetime_seconds=max(0, int(self.terminal_deadline-asyncio.get_running_loop().time())),
+                    lifetime_seconds=max(0, int(min(self.terminal_deadline, self.ledger.deadline)-asyncio.get_running_loop().time())),
                     guidance='These tools are already discovered for this turn. Use mcp_call directly. '
                     'Sessions can survive this reply within the original execution deadline. '
                     'Use terminal_output to observe existing commands; never rerun an uncertain action. '
@@ -154,14 +156,31 @@ class McpSession:
         # Bound that read separately from the turn; never imply an interrupted
         # walk established absence or silently exclude any shared subfolder.
         searching_files = name == 'kejtu-files' and payload.get('tool') == 'search_files'
-        seconds = FILE_SEARCH_SECONDS if searching_files else REQUEST_SECONDS
-        deadline = min(self.ledger.deadline, asyncio.get_running_loop().time()+seconds,
-                       self.terminal_deadline if self.keep_terminal and name == TERMINAL_SERVER else self.ledger.deadline)
+        loop = asyncio.get_running_loop()
+        terminal_call = name == TERMINAL_SERVER and row['transport'] == 'stdio' and payload['action'] == 'call'
+        deadline = self.ledger.deadline
+        if self.keep_terminal and name == TERMINAL_SERVER:
+            deadline = min(deadline, self.terminal_deadline)
+        if not terminal_call:
+            seconds = FILE_SEARCH_SECONDS if searching_files else REQUEST_SECONDS
+            deadline = min(deadline, loop.time() + seconds)
         if payload.get('action') == 'call':
-            # The SDK and its enclosing transport must agree on this request's
-            # lifetime, rather than passing the whole turn allowance downstream.
-            payload = dict(payload, timeout=max(.001, deadline-asyncio.get_running_loop().time()))
+            remaining = deadline - loop.time()
+            if terminal_call and remaining <= 0:
+                raise Failure('mcp_not_executed', 'The terminal has no message time left. No command was started.')
+            payload = dict(payload, timeout=max(.001, remaining))
+            if terminal_call and payload['tool'] == 'terminal_run':
+                # The command may outlive its first output page or be started on a
+                # borrowed connection. Its own deadline includes transport startup.
+                # Linux Node and Python share CLOCK_MONOTONIC across this sandbox.
+                payload['meta'] = {'dev.kejtu/commandDeadlineMs': int((time.monotonic() + remaining) * 1000)}
         try:
+            if self.progress:
+                # Tool calls have already passed discovery, grants and repeatability checks.
+                is_call = payload['action'] == 'call'
+                self.progress.activity(self.tid, 'connecting',
+                    operation='mcp_call' if is_call else 'mcp_tools', connection=name,
+                    action=payload['tool'] if is_call else None)
             return await connection.request(payload, deadline=deadline, check=lambda: self.server(name))
         except (Failure, TimeoutError) as error:
             if isinstance(error, Failure) and error.code == 'mcp_not_executed':
@@ -235,6 +254,8 @@ class McpSession:
         self.check()
         try:
             if name == 'mcp_read':
+                if self.progress:
+                    self.progress.activity(self.tid, 'reading', operation='mcp_read')
                 if 'image_index' in args:
                     return self.visual(args['result_id'],budget,args['image_index']) or dict(
                         domain='mcp',status='not_delivered',reason='image_unavailable',result_id=args['result_id'])
@@ -242,6 +263,8 @@ class McpSession:
             if name == 'mcp_tools':
                 server = args.get('server', '')
                 if not server:
+                    if self.progress:
+                        self.progress.activity(self.tid, 'connecting', operation='mcp_tools')
                     return dict(domain='mcp', servers=[row for row in self.host.manifest()['servers']
                         if not row['requires_web'] or self.store.web.settings()['enabled']])
                 row = self.server(server)
@@ -280,9 +303,10 @@ class McpSession:
             attempt = self.receipts.start(self.tid, server, tool, digest(row), schema, args['arguments'])
             try:
                 data = await self.request(server, dict(action='call', tool=tool, arguments=args['arguments'],
-                    schema_revision=schema, timeout=max(.1, self.ledger.deadline-asyncio.get_running_loop().time())))
+                    schema_revision=schema))
             except BaseException as error:
-                self.receipts.finish(attempt, rejected=isinstance(error, Failure) and error.code == 'mcp_not_executed')
+                self.receipts.finish(attempt, rejected=isinstance(error, Failure) and
+                                     error.code in ('mcp_not_executed', 'mcp_runtime_protection'))
                 raise
             # Save completed originals before another await or permission check.
             # Revocation stops delivery, but cannot erase a completed effect.
@@ -295,4 +319,5 @@ class McpSession:
         except Failure as error:
             if error.code in ('mcp_forbidden', 'mcp_configuration'):
                 raise
-            return dict(domain='mcp', status='not_delivered', reason=error.code, recovery=error.detail)
+            status = 'not_executed' if error.code == 'mcp_runtime_protection' else 'not_delivered'
+            return dict(domain='mcp', status=status, reason=error.code, recovery=error.detail)

@@ -26,7 +26,14 @@ class PublicHTTPS(http.client.HTTPSConnection):
             raise
 
 
-def fetch(url, limit, *, check, deadline):
+def fetch_catalogue(url, limit, *, check, deadline):
+    try:
+        return fetch(url, limit, check=check, deadline=deadline, catalogue=True)
+    except http.client.HTTPException as error:
+        raise ValueError('The catalogue download was interrupted.') from error
+
+
+def fetch(url, limit, *, check, deadline, catalogue=False):
     check()
     parsed = urlsplit(url)
     if (parsed.scheme != 'https' or parsed.hostname not in ('api.github.com', 'raw.githubusercontent.com')
@@ -37,11 +44,15 @@ def fetch(url, limit, *, check, deadline):
         raise ValueError('Skill import time allowance reached.')
     connection = PublicHTTPS(parsed.hostname, timeout=min(10, remaining), context=ssl.create_default_context())
     try:
-        connection.request('GET', parsed.path + ('?' + parsed.query if parsed.query else ''),
-                           headers={'User-Agent': 'Kejtu-Agent-Skills', 'Accept': 'application/vnd.github+json', 'Accept-Encoding': 'identity'})
+        headers = ({'Accept': 'application/json', 'Accept-Encoding': 'identity'} if catalogue else
+                   {'User-Agent': 'Kejtu-Agent-Skills', 'Accept': 'application/vnd.github+json', 'Accept-Encoding': 'identity'})
+        connection.request('GET', parsed.path + ('?' + parsed.query if parsed.query else ''), headers=headers)
         response = connection.getresponse()
         if response.status != 200:
             raise ValueError(f'GitHub returned HTTP {response.status}; the skill was not installed.')
+        length = response.getheader('Content-Length') if catalogue else None
+        if length is not None and (not length.isdecimal() or int(length) > limit):
+            raise ValueError('Invalid catalogue download size.')
         data = bytearray()
         while True:
             check()
@@ -54,6 +65,8 @@ def fetch(url, limit, *, check, deadline):
             if len(data) > limit:
                 raise ValueError('GitHub response exceeds the bounded import allowance.')
         check()
+        if length is not None and len(data) != int(length):
+            raise ValueError('The catalogue download was interrupted.')
         return bytes(data)
     finally:
         connection.close()

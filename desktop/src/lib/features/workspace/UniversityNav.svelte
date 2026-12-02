@@ -6,7 +6,7 @@
   export let embedded = false;
 </script>
 
-{#if snapshot?.settings.university_enabled}
+{#if snapshot}
   <nav class="university-nav" class:embedded aria-label="Projects">
     <button
       class="university-disclosure"

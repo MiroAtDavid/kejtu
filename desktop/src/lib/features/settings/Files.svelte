@@ -86,8 +86,12 @@
     adding = false;
     error = "";
   }
-  async function save(changes?: Arguments["files.save"]) {
+  async function save(
+    changes?: Arguments["files.save"],
+    releaseLimit?: string,
+  ) {
     if (!saved || ownerBusy || busy) return;
+    if (releaseLimit && (hasChanges || adding)) return;
     const args = changes ?? {
       expected_revision: saved.revision,
       enabled,
@@ -95,12 +99,15 @@
       create_workspace: workspaceMode === "create",
       folders,
       servers,
+      ...(releaseLimit ? { release_terminal_limit: releaseLimit } : {}),
     };
     await action(async () => {
       // A failure reconciles a lost acknowledgement before offering another
       // permission save.
       receive(await saveFiles(args, (status) => (saved = status)));
-      notice = "File access saved. Your existing files stayed where they were.";
+      notice = releaseLimit
+        ? "Terminal Use folder access updated."
+        : "File access saved. Your existing files stayed where they were.";
     });
   }
   async function disable() {
@@ -158,7 +165,7 @@
         A place to work, and the folders you choose to share.
       </p>
     </div>
-    <button class="quiet" on:click={refresh} disabled={busy}>Refresh</button>
+    <button on:click={refresh} disabled={busy}>Refresh</button>
   </header>
   {#if error}<p class="feedback error" role="alert">{error}</p>{/if}
   {#if notice}<p class="feedback" role="status">{notice}</p>{/if}
@@ -206,7 +213,6 @@
             Working folder <span class="optional">Optional</span>
           </h3>
           {#if !editingWorkspace}<button
-              class="quiet"
               on:click={() => (editingWorkspace = true)}
               >{workspaceMode === "none" ? "Choose folder…" : "Change…"}</button
             >{/if}
@@ -292,7 +298,6 @@
         <div class="section-heading">
           <h3 id="shared-title">Shared folders</h3>
           {#if !adding}<button
-              class="quiet"
               on:click={() => (adding = true)}
               disabled={folders.length >= 32}>Share a folder…</button
             >{/if}
@@ -324,7 +329,6 @@
                   >
                 </select>
                 <button
-                  class="quiet"
                   aria-label={`Stop sharing ${folder.path}`}
                   on:click={() => (folders = folders.filter((_, n) => n !== i))}
                   >Remove</button
@@ -391,6 +395,29 @@
           </p>
         </details>
       </section>
+      {#if enabled && servers.includes("terminal-use") && saved.terminal_access?.read_only_limits.length}
+        <section class="folder-section" aria-labelledby="terminal-limits-title">
+          <h3 id="terminal-limits-title">Terminal Use read-only limits</h3>
+          <p class="help">
+            An earlier setting keeps Terminal Use read-only in these locations.
+            Choose “Use Files access” to let it write where Files allows
+            writing.
+          </p>
+          {#each saved.terminal_access.read_only_limits as path (path)}
+            <div class="folder-row">
+              <span class="folder-path">{path}</span>
+              <button
+                disabled={hasChanges || adding}
+                aria-label={"Use Files access for " + path}
+                on:click={() => save(undefined, path)}>Use Files access</button
+              >
+            </div>
+          {/each}
+          {#if hasChanges || adding}<p class="help">
+              Finish your folder changes before reviewing these limits.
+            </p>{/if}
+        </section>
+      {/if}
       <details class="tools-details">
         <summary
           >Tools using these folders <span class="summary-note"
@@ -428,9 +455,10 @@
       <details class="connection-folders">
         <summary>Separate connection access</summary>
         <p class="help">
-          These read-only folders include tool programs and dependencies. They
-          remain available when shared file access is off. Manage them in
-          Connections → Advanced.
+          These connections also have read-only access to the folders below.
+          They remain available when shared file access is off. Kejtu manages
+          its program folders. Other connection-specific folders can be reviewed
+          in Connections → Advanced.
         </p>
         {#each saved.connection_read_folders as row}<p>
             <strong>{row.server}</strong><br /><span class="path"
@@ -471,7 +499,6 @@
   .section-heading,
   .workspace-location,
   .folder-row,
-  .folder-controls,
   .save-row,
   .add-controls {
     display: flex;
@@ -482,7 +509,7 @@
     align-items: flex-start;
     justify-content: space-between;
   }
-  .files-heading > .quiet {
+  .files-heading > button {
     flex: none;
     margin-top: 2px;
   }
@@ -594,8 +621,12 @@
     margin-top: 3px;
   }
   .folder-controls {
+    display: grid;
+    grid-template-columns: minmax(0, 240px) auto;
+    align-items: center;
     gap: 8px;
     flex: none;
+    max-width: 100%;
   }
   .add-folder {
     padding: 0 0 8px;

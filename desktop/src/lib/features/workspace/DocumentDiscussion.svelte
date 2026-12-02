@@ -10,6 +10,7 @@
   import RichText from "$lib/features/chat/RichText.svelte";
   import ChoicePicker from "$lib/design/ChoicePicker.svelte";
   import ReaderNotice from "./ReaderNotice.svelte";
+  import ActivityElapsed from "$lib/features/chat/ActivityElapsed.svelte";
   import { proposalText } from "./document-assist";
   import { outcomeLabel } from "./document-conversation";
   export let model: Readable<DocumentDiscussionState | null>;
@@ -138,7 +139,9 @@
           on:keydown={actions.instructionKeys}
           disabled={!$model.ready}
         ></textarea>
-        {#if $model.asking}<button
+        {#if $model.asking}<ActivityElapsed
+            seconds={$model.elapsedSeconds}
+          /><button
             class="submit"
             aria-label="Stop document edit"
             disabled={$model.stopped}
@@ -156,19 +159,24 @@
       </div>
     {/if}
     <div class="assist-foot">
-      {#if inChat && $model.asking}<button
-          aria-label="Stop document edit"
-          disabled={$model.stopped}
-          on:click={actions.stop}>Stop</button
-        >{/if}
       <span class="assist-phase"
         >{#if $model.kejtu}<span class="assist-mark"
             ><KejtuMark
               state={$rotatingKejtu ? $model.kejtu : "idle"}
               size={16}
             /></span
-          >{/if}{$model.phase}</span
+          >{/if}<span class="phase-label" title={$model.phase}
+          >{$model.phase}</span
+        ></span
       >
+      {#if inChat && $model.asking}
+        <ActivityElapsed seconds={$model.elapsedSeconds} />
+        <button
+          aria-label="Stop document edit"
+          disabled={$model.stopped}
+          on:click={actions.stop}>Stop</button
+        >
+      {/if}
       {#if $model.pending && !$model.asking}<button on:click={actions.resolve}
           >Check pending request</button
         >{/if}
@@ -290,13 +298,25 @@
     align-self: flex-end;
     padding: 0;
   }
+  .instruction-row :global(.elapsed) {
+    align-self: flex-end;
+    line-height: 28px;
+  }
   .assist-phase {
     display: inline-flex;
     align-items: center;
     gap: 8px;
+    min-width: 0;
+    flex: 1;
+  }
+  .phase-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .assist-mark {
     display: inline-flex;
+    flex-shrink: 0;
     color: var(--ke-accent);
   }
   .assist-foot {

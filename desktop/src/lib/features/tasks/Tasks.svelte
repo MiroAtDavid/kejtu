@@ -5,11 +5,16 @@
   import TaskDescription from "./TaskDescription.svelte";
   import TaskRows from "./TaskRows.svelte";
   import { DESCRIPTION_BYTES } from "./task-description";
-  import type { Snapshot } from "$lib/features/workspace/workspace";
+  import type {
+    ProjectTaskOrigin,
+    Snapshot,
+  } from "$lib/features/workspace/workspace";
   import ChoicePicker from "$lib/design/ChoicePicker.svelte";
   import { onMount, tick } from "svelte";
   import Icon from "$lib/design/Icon.svelte";
   import { toPageTop } from "$lib/design/collection";
+  import { detailPageFade } from "$lib/design/page-fade";
+  import { navIndicator } from "$lib/design/nav-indicator";
   import { identity, request } from "$lib/api/client";
   import {
     isNativeRequest,
@@ -23,6 +28,9 @@
 
   export let stateId: string;
   export let workspaceSnapshot: Snapshot | null = null;
+  export let projectTaskOrigin: ProjectTaskOrigin | undefined = undefined;
+  export let onOpenProject: (id: string) => void = () => {};
+  export let onChanged: () => void = () => {};
   export let active = true;
   // The navigation owner increments this only for an explicit Tasks list visit.
   export let listVisit = 0;
@@ -51,6 +59,10 @@
   // Which list is shown: open work, or the Completed / Removed views.
   let view: TaskGroup = "open";
   $: projects = workspaceSnapshot?.semesters ?? [];
+  $: backProject =
+    selected && selected.id === projectTaskOrigin?.taskId
+      ? projects.find((row) => row.id === projectTaskOrigin?.projectId)
+      : undefined;
   $: sections = workspaceSnapshot?.courses ?? [];
   $: dirty =
     title !== (selected?.title ?? "") ||
@@ -96,7 +108,8 @@
         });
         if ("task" in result) target = result.task;
       });
-      if (target) requestOpen(target);
+      if (target && dirty && target.id === selected?.id) await openEditor();
+      else if (target) requestOpen(target);
     } finally {
       opening = false;
     }
@@ -104,7 +117,10 @@
   let wasActive = active;
   $: if (ready && active && !wasActive && !busy && !opening) {
     wasActive = true;
-    void run(() => list());
+    void run(async () => {
+      readingOnEntry = true;
+      await list();
+    });
   }
   $: if (!active) wasActive = false;
   function placementLabel(task: TaskRecord) {
@@ -196,6 +212,24 @@
     // without the page-opening scroll/focus intent.
     if (onPage && focused instanceof HTMLElement) restoreControl = focused;
   }
+  /** Home's tick boxes complete a task through this page, so the change keeps
+   *  the same saved intent and recovery as a tick here. Resolves to "" once
+   *  the change is saved, or to what stopped it. */
+  export async function completeFrom(
+    task: TaskRecord,
+    done: boolean,
+  ): Promise<string> {
+    await started;
+    if (reminderLocked || busy || opening)
+      return "Tasks are busy. Try again in a moment.";
+    if (pending)
+      return "A task change is still being confirmed. Open Tasks to finish it.";
+    if (dirty)
+      return "An unsaved task draft is open in Tasks. Save or discard it first.";
+    error = "";
+    await run(() => complete(task, done));
+    return error;
+  }
   async function listGroup(
     kind: "done" | "cancelled",
     append = false,
@@ -263,6 +297,10 @@
   // The back link returns to the row the task was opened from.
   async function back() {
     if (reminderLocked) return;
+    if (backProject) {
+      onOpenProject(backProject.id);
+      return;
+    }
     const id = selected?.id;
     closeEditor();
     await tick();
@@ -324,6 +362,9 @@
   const editorId = `task-editor-${crypto.randomUUID()}`;
   // A task has its own page: while it is open the list is not shown.
   $: showEditor = editorOpen || pending !== null;
+  $: destination = showEditor
+    ? `task:${selected?.id ?? "new"}`
+    : `list:${view}`;
   async function revealDecision() {
     editorOpen = true;
     await tick();
@@ -332,7 +373,9 @@
   }
   let pending: Change | null = null;
   $: taskBlocked = busy || reminderLocked;
-  $: navigationLocked = taskBlocked || pending !== null;
+  let readingOnEntry = false;
+  $: navigationLocked =
+    (busy && !readingOnEntry) || reminderLocked || pending !== null;
   let absent = false;
   const localDay = () => {
     const now = new Date();
@@ -340,6 +383,7 @@
   };
   let day = localDay();
   let listed = false;
+  let resultScope: string | null = null;
   let applied: {
     query: string;
     outcome: Change["outcome"];
@@ -490,6 +534,8 @@
     applied = filters;
     listed = true;
     if (!append && view !== "open") await listGroup(view, false, sameFilters);
+    // The filter highlight moves at once; the rows only fade when the results arrive.
+    if (!append) resultScope = `${filters.project}:${filters.section}`;
   }
   async function run(work: () => Promise<void>) {
     if (reminderLocked) return;
@@ -501,6 +547,7 @@
     } catch (caught) {
       failure(caught);
     } finally {
+      readingOnEntry = false;
       busy = false;
       if (restoreControl) {
         const control = restoreControl;
@@ -558,6 +605,7 @@
     void openEditor();
   }
   async function accepted(result: { status: string; revision?: number }) {
+    onChanged();
     const wasOpen = editorOpen;
     // A confirmed change needs no confirmation note; it clears an earlier one
     // (such as a recovery notice) so nothing stale stays on the page.
@@ -686,8 +734,10 @@
       sourceNext = result.next_offset;
     }
   }
+  // The first read of the saved draft; Home's ticks wait for it.
+  let started: Promise<void> = Promise.resolve();
   onMount(() => {
-    run(async () => {
+    started = run(async () => {
       const raw = localStorage.getItem(journalKey);
       let ref: string | null = null;
       let legacyUrgency = false;
@@ -749,6 +799,7 @@
         pending
       );
       ready = true;
+      readingOnEntry = !editorOpen;
       await list();
       if (ref) {
         await read(ref, true);
@@ -765,7 +816,9 @@
 
 <section
   class="tasks collection-page"
+  class:refreshing={readingOnEntry}
   aria-label="Personal tasks"
+  use:detailPageFade={active && ready && !opening ? destination : null}
   bind:this={page}
 >
   {#if showEditor}
@@ -779,9 +832,13 @@
     >
       <button
         class="cp-back"
-        aria-label="Back to tasks"
+        aria-label={backProject
+          ? `Back to ${backProject.data.title}`
+          : "Back to tasks"}
         disabled={taskBlocked || !!pending || !!switchTo}
-        on:click={back}><Icon name="left" size={13} />Tasks</button
+        on:click={back}
+        ><Icon name="left" size={13} />{backProject?.data.title ??
+          "Tasks"}</button
       >
       <form class="task-head" on:submit|preventDefault={() => run(save)}>
         {#if selected && selected.outcome !== "cancelled"}<input
@@ -795,7 +852,7 @@
             on:change={(event) =>
               run(() => complete(selected!, event.currentTarget.checked))}
           />{/if}
-        <label class="task-title"
+        <label class="task-title" data-page-title
           ><span class="cp-sr">Task title</span><input
             bind:this={titleField}
             value={title}
@@ -980,7 +1037,7 @@
               disabled={taskBlocked || !!pending}
             />
           </div>
-          {#if workspaceSnapshot?.settings.university_enabled}
+          {#if workspaceSnapshot}
             <div class="cp-row">
               <ChoicePicker
                 id="task-project"
@@ -1130,10 +1187,11 @@
       >
     </div>
     <div class="cp-chips">
-      {#if workspaceSnapshot?.settings.university_enabled && projects.length}<div
+      {#if projects.length}<div
           class="cp-chip-group"
           role="group"
           aria-label="Project"
+          use:navIndicator={'.cp-chip[aria-pressed="true"]'}
         >
           <button
             class="cp-chip"
@@ -1198,7 +1256,10 @@
           }}>Show whole project</button
         >
       </p>{/if}
-    <div class="task-lists">
+    <div
+      class="task-lists"
+      use:detailPageFade={active && ready && !opening ? resultScope : null}
+    >
       {#if view === "open"}
         <TaskRows
           {items}
@@ -1228,7 +1289,7 @@
           onComplete={(task, done) => run(() => complete(task, done))}
           {placementLabel}
         />
-        {#if !busy && !completed.length}<p class="cp-empty">
+        {#if (!busy || readingOnEntry) && !completed.length}<p class="cp-empty">
             No completed tasks in this view.
           </p>{/if}
         {#if completedNext !== null}<button
@@ -1245,7 +1306,7 @@
           onComplete={(task, done) => run(() => complete(task, done))}
           {placementLabel}
         />
-        {#if !busy && !removed.length}<p class="cp-empty">
+        {#if (!busy || readingOnEntry) && !removed.length}<p class="cp-empty">
             No removed tasks in this view.
           </p>{/if}
         {#if removedNext !== null}<button
@@ -1317,6 +1378,11 @@
   }
   .task-editor:focus {
     outline: none;
+  }
+  .task-editor > .cp-back {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    text-align: start;
   }
   .task-title {
     flex: 1 1 280px;

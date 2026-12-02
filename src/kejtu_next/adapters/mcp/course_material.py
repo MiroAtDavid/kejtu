@@ -28,6 +28,33 @@ TEXT_SUFFIXES=CODE_SUFFIXES | {'.md','.markdown','.csv','.tsv','.tex','.rst'}
 MAX_LAYOUT_BYTES=8*1024*1024
 _XML_CONTROL=re.compile(rb'[\x00-\x08\x0b\x0c\x0e-\x1f]')
 
+PATCH_PAGE_BYTES = 16 * 1024
+
+
+def patch_page(raw, page):
+    """Keep patch projections exact and bounded, even for long generated lines."""
+    try:
+        raw.decode('utf-8')
+    except UnicodeDecodeError:
+        raise Failure('material_encoding', 'Choose a UTF-8 patch or diff file.') from None
+    if b'\0' in raw:
+        raise Failure('material_encoding', 'This patch contains binary data.')
+    ends = [0]
+    while len(raw) - ends[-1] > PATCH_PAGE_BYTES:
+        limit = ends[-1] + PATCH_PAGE_BYTES
+        # Prefer a complete line. Very long lines may span pages at a code point boundary.
+        newline = raw.rfind(b'\n', ends[-1] + PATCH_PAGE_BYTES // 2, limit)
+        end = newline + 1 if newline >= 0 else limit
+        while raw[end] & 0xc0 == 0x80:
+            end -= 1
+        ends.append(end)
+    ends.append(len(raw))
+    count = len(ends) - 1
+    if not 1 <= page <= count:
+        raise Failure('material_page', 'Choose an existing patch page.')
+    return raw[ends[page - 1]:ends[page]].decode('utf-8'), count
+
+
 def pdf_layout(content,rotation=0):
     """Paragraph boxes of one page from Poppler's -bbox-layout XHTML.
 
@@ -254,16 +281,16 @@ class CourseMaterials:
         return dict(course_id=course_id,path=relative,items=entries[offset:offset+limit],
                     next_offset=offset+limit if len(entries)>offset+limit else None,total=len(entries))
 
-    def _read(self,root,target):
+    def _read(self,root,target,*,maximum=MAX_FILE_BYTES):
         with self._open(root,target) as (fd,before):
-            if before.st_size>MAX_FILE_BYTES:
-                raise Failure('material_size','Choose a course file within the 32 MB local-reader limit.')
+            if before.st_size>maximum:
+                raise Failure('material_size',f'Choose a course file within the {maximum // (1024 * 1024)} MB local-reader limit.')
             chunks=[];size=0
             while True:
-                chunk=os.read(fd,min(65536,MAX_FILE_BYTES+1-size))
+                chunk=os.read(fd,min(65536,maximum+1-size))
                 if not chunk:break
                 chunks.append(chunk);size+=len(chunk)
-                if size>MAX_FILE_BYTES:
+                if size>maximum:
                     raise Failure('material_size','The file grew beyond the local-reader size limit.')
             after=os.fstat(fd)
             if (before.st_ino,before.st_size,before.st_mtime_ns)!=(after.st_ino,after.st_size,after.st_mtime_ns):
@@ -450,6 +477,9 @@ class CourseMaterials:
                 raise Failure('material_image','This original is an image. Choose image view; no OCR text is implied.')
             body=json.dumps(image_record('image/png' if suffix=='.png' else 'image/jpeg',raw),separators=(',',':'))
             representation='image';page=0
+        elif suffix in ('.patch', '.diff') and view == 'text':
+            body, metadata['page_count'] = patch_page(raw, page)
+            representation = 'text'
         elif suffix in TEXT_SUFFIXES and view=='text':
             if len(raw)>MAX_TEXT_BYTES:
                 raise Failure('material_size','This text file exceeds the local reader limit; use the existing permitted file tools.')
@@ -474,4 +504,4 @@ class CourseMaterials:
             raise Failure('material_page',result['reason'])
         return dict(source=source,representation=representation,**result,**metadata,
                     complete=result['next_offset'] is None,
-                    notice='No selectable text on this page; use its image view.' if not body.strip() else None)
+                    notice='No selectable text on this page; use its image view.' if suffix == '.pdf' and not body.strip() else None)

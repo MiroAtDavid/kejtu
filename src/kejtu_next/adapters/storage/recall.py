@@ -122,8 +122,16 @@ class RecallStore:
         self.store, self.db, self.embedding = store, store.db, embedding
         # Old vectors are derived data. Requeue their identities on reopen,
         # without reading originals or allowing cross-model similarity scores.
+        # An ordinary open reads only the newest vector: the full queue reads
+        # every 3 KB vector row, which on a cold archive outlasts the native
+        # readiness wait. Vectors are stored only under the running CONTRACT,
+        # so the first open after a contract change still finds an older
+        # newest vector and queues everything. A current newest vector means
+        # that open already happened; its queued rows leave only re-embedded.
         with self.db:
-            self.db.execute("INSERT OR IGNORE INTO recall_pending SELECT segment_id FROM recall_vectors WHERE contract!=?",(CONTRACT,))
+            newest = self.db.execute('SELECT contract FROM recall_vectors ORDER BY segment_id DESC LIMIT 1').fetchone()
+            if newest is not None and newest[0] != CONTRACT:
+                self.db.execute("INSERT OR IGNORE INTO recall_pending SELECT segment_id FROM recall_vectors WHERE contract!=?",(CONTRACT,))
         self.queries = OrderedDict()
         # Preference scope phrases, embedded in the same call as a query.
         self.scopes = OrderedDict()

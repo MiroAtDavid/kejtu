@@ -68,12 +68,16 @@ class Activity:
 
 class BackgroundRunner:
     def __init__(self, jobs: BackgroundStore, model: Model, *, provider,
-                 reminders=None, memory=None, notes=None, research=None, web_backends=None, mcp_host=None, before_run=None, clock=time.monotonic, wall=None, blocked=None):
+                 reminders=None, memory=None, notes=None, research=None, web_backends=None, mcp_host=None, before_run=None,
+                 research_profile=None, research_ready=None, before_research_publish=None, clock=time.monotonic, wall=None, blocked=None):
         self.jobs, self.model, self.provider = jobs, model, provider
         self.reminders, self.before_run = reminders, before_run
         self.memory, self.notes = memory, notes
         self.research, self.web_backends = research, web_backends
         self.mcp_host = mcp_host
+        self.research_profile = research_profile
+        self.research_ready = research_ready
+        self.before_research_publish = before_research_publish
         self.blocked = blocked or (lambda: False)
         self.clock = clock
         self.wall = wall or (lambda: datetime.now(timezone.utc).isoformat())
@@ -103,42 +107,47 @@ class BackgroundRunner:
                 await asyncio.sleep(5)
         self.loop = asyncio.create_task(run(), name='app-background-scheduler')
 
+    def profile_for(self, definition):
+        if definition.kind == 'research' and self.research_profile is not None:
+            return self.research_profile()
+        return definition.profile
+
     def owns_provider(self, provider):
-        # A settings default is not authority to rewrite a scheduled job's
-        # explicit profile. Multi-provider sessions route that profile unchanged.
         return provider in getattr(self.model, 'providers', (self.provider,))
 
     async def observe(self, **values):
         previous = self.activity.epoch
         self.activity.observe(**values)
         if self.activity.epoch != previous:
-            # A web-only assignment can continue while the user browses or
-            # drafts. Actual foreground admission still joins cancellation.
-            if self.active is not None and self.jobs.definition(self.jobs.run(self.run_id)['job_id']).kind == 'research':
-                self.jobs.cancel_unseen('job_activity', self.wall())
-            else:
-                await self.interrupt('job_activity')
+            await self.interrupt('job_activity')
 
-    async def foreground(self):
+    async def foreground(self, *, chat_provider=None):
         self.activity.touch()
-        await self.interrupt('job_foreground')
+        await self.interrupt('job_foreground', chat_provider=chat_provider)
 
-    async def interrupt(self, reason='job_cancelled', *, cancel_deliveries=True):
+    async def interrupt(self, reason='job_cancelled', *, cancel_deliveries=True, chat_provider=None):
         # Concurrent native controls must join the same stop before a caller
         # can remove the settled run. A later join must not read a deleted run.
         async with self.interrupt_lock:
-            await self._interrupt(reason, cancel_deliveries=cancel_deliveries)
+            await self._interrupt(reason, cancel_deliveries=cancel_deliveries, chat_provider=chat_provider)
 
-    async def _interrupt(self, reason, *, cancel_deliveries):
+    async def _interrupt(self, reason, *, cancel_deliveries, chat_provider):
         # Stopping generation alone cannot revoke an already-prepared message.
         if cancel_deliveries:
             self.jobs.cancel_unseen(reason, self.wall())
         task, ident = self.active, self.run_id
         if task is None:
             return
-        if self.research_pause is not None and reason in ('job_foreground', 'job_activity') and not task.done():
-            await self.research_pause.request(task)
-            return
+        if self.research_pause is not None and not task.done():
+            if reason in ('job_activity', 'job_activity_detached', 'job_activity_replaced'):
+                return
+            if reason == 'job_foreground':
+                if chat_provider is not None:
+                    definition = self.jobs.run_definition(self.jobs.run(ident))
+                    if definition.can_share_chat(chat_provider):
+                        return
+                await self.research_pause.request(task)
+                return
         self.cancel_reasons[ident] = reason
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
@@ -151,12 +160,10 @@ class BackgroundRunner:
             self.research_pause = None
 
     def _eligible(self, definition, epoch=None):
-        if definition.kind == 'research' and epoch is not None:
-            # Keep the native-session lease, live grants and foreground checks;
-            # idle is an admission condition, not cancellation on every click.
-            if self.closed or self.activity.seen is None or not 0 <= self.clock() - self.activity.seen <= 15:
-                raise Failure('job_activity', 'The native-session observation expired.')
-            return 0
+        if definition.kind == 'research' and not self.closed:
+            # The saved assignment authorizes scheduled work for the lifetime
+            # of the open app. Its current grants are checked in claim/check_run.
+            return None
         idle = self.activity.idle_for(definition)
         if self.closed or idle is None or idle < definition.idle_seconds or epoch is not None and epoch != self.activity.epoch:
             raise Failure('job_activity', 'Fresh idle eligibility changed; background work must stop.')
@@ -173,6 +180,7 @@ class BackgroundRunner:
         # Polling coalesces due occurrences; it neither presents nor consumes them.
         if self.reminders is not None:
             self.reminders.poll(now)
+        self.jobs.poll(now)
         if self.active is not None:
             if self.active.done():
                 try:
@@ -187,9 +195,7 @@ class BackgroundRunner:
                 try:
                     definition = self.jobs.check_run(self.run_id)
                     if self.research_pause is not None and self.research_pause.requested:
-                        idle = self.activity.idle_for(definition)
-                        if idle is not None and idle >= 60:
-                            self.research_pause.resume()
+                        self.research_pause.resume()
                         return
                     self._eligible(definition, self.run_epoch)
                 except Failure as error:
@@ -197,43 +203,43 @@ class BackgroundRunner:
                         return
                     await self.interrupt(error.code)
                 return
-        self.jobs.poll(now)
-        cursor = 0
-        # At most 64 active job definitions; bounded pages avoid head-of-line
-        # blocking by a job waiting for another chat, cooldown or source grant.
-        for _ in range(4):
-            page = self.jobs.pending(after=cursor, limit=20)
-            for row in page['items']:
-                definition = self.jobs.definition(row['job_id'], row['revision'])
+        for row in self.jobs.candidates():
+            definition = self.jobs.definition(row['job_id'], row['revision'])
+            if definition.kind == 'research' and self.research_ready is not None and not self.research_ready():
+                continue
+            try:
+                idle = self._eligible(definition)
+            except Failure:
+                continue
+            self.preparing = True
+            try:
+                if self.before_run is not None:
+                    await self.before_run()
+                if self.closed or self.blocked():
+                    return
+                # Recheck admission after joining index work or a title request.
                 try:
                     idle = self._eligible(definition)
-                except Failure:
-                    continue
-                self.preparing = True
-                try:
-                    if self.before_run is not None:
-                        await self.before_run()
-                    # Any foreground activity while joining index work wins.
-                    try:
-                        idle = self._eligible(definition)
-                        reservation = self.jobs.claim(row['id'], now=self.wall(), idle_for=idle)
-                    except Failure as error:
-                        if error.code in ('job_forbidden', 'job_foreground', 'job_activity', 'research_forbidden', 'research_source'):
-                            continue
-                        raise
-                    if reservation is not None:
-                        self.error_code = None
-                        self.run_id, self.run_epoch = row['id'], self.activity.epoch
-                        self.research_pause = (ResearchPause(self.clock,
-                            lambda waiting, ident=row['id']: self.jobs.research_waiting(ident, waiting))
-                            if definition.kind == 'research' else None)
-                        self.active = asyncio.create_task(self._execute(reservation, self.run_epoch), name='background-run-' + self.run_id)
-                        return
-                finally:
-                    self.preparing = False
-            if page['next_cursor'] is None:
-                return
-            cursor = page['next_cursor']
+                    profile = self.profile_for(definition) if definition.kind == 'research' else None
+                    reservation = self.jobs.claim(row['id'], now=self.wall(), idle_for=idle, research_profile=profile)
+                except Failure as error:
+                    if error.code == 'model_settings':
+                        # A removed override must leave other due jobs schedulable.
+                        self.error_code = error.code
+                        continue
+                    if error.code in ('job_forbidden', 'job_foreground', 'job_activity', 'research_forbidden', 'research_source'):
+                        continue
+                    raise
+                if reservation is not None:
+                    self.error_code = None
+                    self.run_id, self.run_epoch = row['id'], self.activity.epoch
+                    self.research_pause = (ResearchPause(self.clock,
+                        lambda waiting, ident=row['id']: self.jobs.research_waiting(ident, waiting))
+                        if definition.kind == 'research' else None)
+                    self.active = asyncio.create_task(self._execute(reservation, self.run_epoch), name='background-run-' + self.run_id)
+                    return
+            finally:
+                self.preparing = False
 
     async def _execute(self, reservation, epoch):
         ident = reservation['id']
@@ -359,6 +365,20 @@ class BackgroundRunner:
                         inputs['previous_findings'].pop();inputs['previous_findings_omitted']=True
                     event('inputs',inputs)
                     result = await procedure.run(ledger.admit(input_messages(),self.clock()),complete)
+                    if self.before_research_publish is not None:
+                        # Only the final commit can change evidence already being
+                        # paged by a foreground turn. All searches are settled.
+                        while True:
+                            await checkpoint()
+                            started_wait = self.clock()
+                            timeout.reschedule(None)
+                            try:
+                                await self.before_research_publish()
+                            finally:
+                                ledger.exclude_research_pause(max(0, self.clock() - started_wait))
+                                timeout.reschedule(ledger.deadline)
+                            if pause is None or not pause.requested:
+                                break
                     procedure.check_operations()
                     event('procedure_result',dict(coverage=result['coverage'],findings=len(result['findings'])))
                     self.jobs.finish(ident,status='completed',now=self.wall(),result=json.dumps(result,ensure_ascii=False,separators=(',',':')))

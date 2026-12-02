@@ -1,845 +1,1377 @@
 <script lang="ts">
+  import "$lib/design/collection.css";
   import { onMount } from "svelte";
   import { request } from "$lib/api/client";
   import type { TaskRecord } from "$lib/api/wire.generated";
+  import KejtuMark from "$lib/design/KejtuMark.svelte";
+  import { greetDay } from "$lib/design/companion";
   import {
     civilInstant,
     workspaceRequest,
+    type ConversationProject,
+    type Event,
     type Workspace,
     type View,
   } from "./workspace";
-  import { dayInZone, timeLabel, type Occurrence } from "./calendar-view";
+  import {
+    clockTime,
+    dayInZone,
+    onDay,
+    type Occurrence,
+  } from "./calendar-view";
   import { agendaZone } from "./upcoming";
-  import HomeResearch from "./HomeResearch.svelte";
-  import { greetDay } from "$lib/design/companion";
+  import {
+    addDays,
+    fixedAhead,
+    happened,
+    lastRecordedDay,
+    nextChip,
+    nowLine,
+    offerOrder,
+    offers,
+    periodWeek,
+    recordedDayLabel,
+    reservation,
+    shortDay,
+    span,
+    stretches,
+    tomorrowNote,
+    weekCells,
+    weekStart,
+    type Happened,
+    type RecordDay,
+    type Slot,
+    type Stretch,
+    type WeekCell,
+    type Window,
+  } from "./today";
+  import type { FindingView } from "../tasks/research-view";
 
   export let workspace: Workspace;
   export let active = true;
   export let disabled = false;
-  export let firstRun = false;
+  /** A change in either re-reads the day: a search has brought something in. */
   export let researchNew = 0;
   export let researchVersion = 0;
-  import type { FindingView } from "../tasks/research-view";
+  /** The conversation list as the sidebar has it, newest first. */
+  export let conversations: { id: string; label: string }[] = [];
   export let onOpen: (view: View, id?: string) => void = () => {};
   export let onResearch: (
     jobId?: string,
     view?: FindingView,
   ) => void = () => {};
-  export let onHelp: () => void = () => {};
-  export let onSettings: () => void = () => {};
-  let projectPage = 0;
-  let homeElement: HTMLElement;
-  let projectColumns = 3;
-  $: projectPageSize = projectColumns * 2;
-  const rowLimit = 3;
+  export let onConversation: (id: string) => void = () => {};
+  export let onNewConversation: (
+    projectId: string,
+    moduleId: string,
+  ) => void = () => {};
+  /** Opens the Calendar's event editor with this reservation filled in;
+   *  nothing is saved until it is saved there. */
+  export let onReserve: (value: Partial<Event>) => void = () => {};
+  /** Completes a task through the Tasks page, which owns the durable change.
+   *  Resolves to "" once saved, or to what stopped it. */
+  export let onComplete: (
+    task: TaskRecord,
+    done: boolean,
+  ) => Promise<string> = async () => "Tasks are unavailable.";
+
+  const MINUTE = 60000;
   let now = new Date(),
     mounted = false,
     seen = "",
     generation = 0;
-  let loading = false,
-    agendaError = "",
+  let loaded = false;
+  let lineError = "",
     tasksError = "",
-    refreshVersion = 0;
-  let events: Occurrence[] = [],
+    freeError = "",
+    recordError = "";
+  /** This week's and next week's calendar, and the open tasks due in them. */
+  let plans: Occurrence[] = [],
+    due: TaskRecord[] = [],
+    slots: Slot[] = [],
+    windows: Window[] = [],
     tasks: TaskRecord[] = [],
-    total = 0;
+    record: RecordDay[] = [];
+  /** "Another task" presses for the first and second free stretch, and for
+   *  the offer that has no hour of its own. */
+  let turns = [0, 0],
+    whenever = 0;
+  let completing = new Set<string>(),
+    completeError = "";
+  let places: Record<string, string> = {};
+  /** An earlier day of this week the page is turned to; null shows today. */
+  let viewing: string | null = null;
+
   $: zone = agendaZone(
     $workspace.snapshot?.settings.availability.timezone,
     "UTC",
   );
   $: today = dayInZone(now, zone);
-  // A task that is still open after its day is carried forward calmly: keep
-  // its date so nothing is hidden, without an alarm word or warning colour.
-  const shortDay = (value: string) =>
-    new Intl.DateTimeFormat(undefined, {
-      month: "short",
-      day: "numeric",
-      ...(value.slice(0, 4) !== today.slice(0, 4)
-        ? { year: "numeric" as const }
-        : {}),
-      timeZone: "UTC",
-    }).format(new Date(value + "T12:00:00Z"));
-  $: projects = !!$workspace.snapshot?.settings.university_enabled;
-  $: courses = ($workspace.snapshot?.courses.filter((c) => !c.cancelled) ?? [])
-    .slice()
-    .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
-  $: nextEvents = events.filter(
-    (event) =>
-      Date.parse(event.kind === "deadline" ? event.starts_at : event.ends_at) >=
-      now.getTime(),
+  $: courses = ($workspace.snapshot?.courses ?? []).filter((c) => !c.cancelled);
+  $: semesters = ($workspace.snapshot?.semesters ?? []).filter(
+    (s) => !s.cancelled,
   );
-  $: shownEvents = nextEvents.slice(0, rowLimit);
-  $: projectPages = Math.ceil(projectEntries.length / projectPageSize);
-  // Keep the selected page valid if a project is removed while Home is open.
-  $: if (projectPage >= projectPages)
-    projectPage = Math.max(0, projectPages - 1);
-  $: projectEntries = [
-    ...($workspace.snapshot?.semesters ?? []).map((row) => ({
-      ...row,
-      destination: "semesters" as const,
-    })),
-    ...courses
-      .filter((row) => !row.data.semester_id)
-      .map((row) => ({ ...row, destination: "module" as const })),
-  ];
-  $: shownProjects = projectEntries.slice(
-    projectPage * projectPageSize,
-    (projectPage + 1) * projectPageSize,
-  );
-  $: hour = Number(
-    new Intl.DateTimeFormat("en-GB", {
-      timeZone: zone,
-      hour: "numeric",
-      hourCycle: "h23",
-    }).format(now),
-  );
-  $: greeting =
-    hour < 12
-      ? "Good morning."
-      : hour < 18
-        ? "Good afternoon."
-        : "Good evening.";
+  const dayWords = (day: string, options: Intl.DateTimeFormatOptions) =>
+    new Intl.DateTimeFormat(undefined, { ...options, timeZone: "UTC" }).format(
+      new Date(day + "T12:00:00Z"),
+    );
   $: date = new Intl.DateTimeFormat(undefined, {
     timeZone: zone,
     weekday: "long",
     day: "numeric",
     month: "long",
   }).format(now);
-  const order = ["research", "today", "projects", "tasks"];
-  $: key = `${today}:${zone}:${$workspace.snapshot?.revision}`;
+  $: period = periodWeek(semesters, today);
+  $: periodLabel = period
+    ? period.breakUntil
+      ? `Break until ${shortDay(period.breakUntil, today)}`
+      : `Week ${period.week} of ${period.weeks}`
+    : "";
+
+  // A re-read each quarter hour keeps free time from starting in the past.
+  $: quarter = Math.floor(now.getTime() / (15 * MINUTE));
+  $: key = `${today}:${zone}:${$workspace.snapshot?.revision}:${quarter}:${researchNew}:${researchVersion}`;
   $: if (mounted && active && $workspace.snapshot && seen !== key) {
     seen = key;
     void refresh();
   }
-  $: if (!active) seen = "";
+  // Coming back to Home shows today again.
+  $: if (!active) {
+    seen = "";
+    viewing = null;
+  }
+  $: if (viewing && (viewing >= today || viewing < weekStart(today)))
+    viewing = null;
   // Kejtu says hello once a day, on the first visit here. Wait for the saved
-  // timezone so "today" is the same day the greeting above shows.
+  // timezone so "today" is the same day the date above shows.
   $: if (mounted && active && $workspace.snapshot) greetDay(today);
+
+  const courseTitle = (id: string | null | undefined) =>
+    courses.find((row) => row.id === id)?.data.title ?? "";
+  function placeOf(task: TaskRecord) {
+    const place = task.placements?.[0];
+    if (!place) return "";
+    return (
+      courseTitle(place.section_id) ||
+      semesters.find((row) => row.id === place.project_id)?.data.title ||
+      ""
+    );
+  }
+  const kindLabel: Record<Event["kind"], string> = {
+    class: "Class",
+    study: "Study time",
+    work: "Work",
+    appointment: "Appointment",
+    exam: "Exam",
+    deadline: "Deadline",
+  };
+  function metaOf(item: Occurrence) {
+    return [item.location || kindLabel[item.kind], courseTitle(item.course_id)]
+      .filter(Boolean)
+      .join(" · ");
+  }
 
   async function refresh() {
     const token = ++generation;
-    loading = true;
-    agendaError = tasksError = "";
-    events = [];
-    tasks = [];
-    total = 0;
-    refreshVersion++;
-    const tomorrow = new Date(Date.parse(today + "T12:00:00Z") + 86400000)
-      .toISOString()
-      .slice(0, 10);
-    // Civil midnights use the existing timezone owner, including 23/25-hour days.
-    const calendar = projects
-      ? Promise.resolve().then(() =>
-          workspaceRequest<{ occurrences: Occurrence[] }>("calendar.view", {
-            first: civilInstant(today + "T00:00", zone),
-            last: civilInstant(tomorrow + "T00:00", zone),
-            timezone: zone,
-          }),
-        )
-      : Promise.resolve({ occurrences: [] });
-    const [schedule, list] = await Promise.allSettled([
-      calendar,
+    // Earlier rows stay in place while Home re-reads, so returning to it or
+    // the quarter-hour re-read never blanks or shifts the page.
+    const at = new Date();
+    const day = dayInZone(at, zone);
+    const monday = weekStart(day);
+    const midnight = (value: string) => civilInstant(value + "T00:00", zone);
+    const [calendarRead, spare, list, past] = await Promise.allSettled([
+      // This week and the next in one read: today's line, the week's marks and
+      // what ended on the earlier days.
+      workspaceRequest<{ occurrences: Occurrence[]; deadlines: TaskRecord[] }>(
+        "calendar.view",
+        {
+          first: midnight(monday),
+          last: midnight(addDays(monday, 14)),
+          timezone: zone,
+        },
+      ),
+      // The planner's own free time for the rest of today, in half hours.
+      workspaceRequest<{
+        suggestions: Slot[];
+        availability?: { windows: Window[] };
+      }>("calendar.suggest", {
+        first: at.toISOString(),
+        last: midnight(addDays(day, 1)),
+        minutes: 30,
+        count: 20,
+      }),
       request("tasks", {
         action: "list",
         outcome: "open",
         attention: "active",
-        day: today,
-        limit: rowLimit,
+        day,
+        limit: 50,
+      }),
+      // What happened, from the week before this one so that a Monday still
+      // finds the last day something was recorded.
+      workspaceRequest<{ days: RecordDay[] }>("day.record", {
+        first: midnight(addDays(monday, -7)),
+        last: midnight(addDays(day, 1)),
+        timezone: zone,
       }),
     ]);
     if (token !== generation) return;
-    if (schedule.status === "fulfilled") events = schedule.value.occurrences;
-    else agendaError = String(schedule.reason);
+    now = at;
+    if (calendarRead.status === "fulfilled") {
+      plans = calendarRead.value?.occurrences ?? [];
+      due = (calendarRead.value?.deadlines ?? []).filter(
+        (task) => task.attention === "active",
+      );
+      lineError = "";
+    } else lineError = String(calendarRead.reason);
+    if (spare.status === "fulfilled") {
+      slots = spare.value?.suggestions ?? [];
+      windows = spare.value?.availability?.windows ?? [];
+      freeError = "";
+    } else {
+      slots = [];
+      freeError = String(spare.reason);
+    }
     if (list.status === "fulfilled" && "items" in list.value) {
       tasks = list.value.items;
-      total = list.value.total;
+      tasksError = "";
     } else
       tasksError =
         list.status === "rejected"
           ? String(list.reason)
           : "The task list could not be read.";
-    loading = false;
+    if (past.status === "fulfilled") {
+      record = past.value.days ?? [];
+      recordError = "";
+    } else recordError = String(past.reason);
+    loaded = true;
+    placedKey = "";
   }
+
+  // Which project or module each conversation on the line is filed under.
+  let placesToken = 0;
+  async function readPlaces(ids: string[]) {
+    const token = ++placesToken;
+    const found: Record<string, string> = {};
+    await Promise.all(
+      ids.map(async (id) => {
+        try {
+          const link = await workspaceRequest<ConversationProject>(
+            "conversation.project",
+            { conversation_id: id },
+          );
+          found[id] =
+            (link.module_available !== false && link.module_title) ||
+            (link.available && link.title) ||
+            "";
+        } catch {
+          found[id] = "";
+        }
+      }),
+    );
+    if (token === placesToken) places = found;
+  }
+
+  // Ahead on the line: what is still to come today, free stretches, deadlines.
+  $: events = onDay(plans, today, zone);
+  $: ahead = events
+    .filter((item) =>
+      item.kind === "deadline"
+        ? Date.parse(item.starts_at) >= now.getTime()
+        : Date.parse(item.ends_at) > now.getTime(),
+    )
+    .sort(
+      (a, b) =>
+        Number(b.all_day) - Number(a.all_day) ||
+        Date.parse(a.starts_at) - Date.parse(b.starts_at),
+    );
+  $: highlight = ahead.find(
+    (item) => item.kind !== "deadline" && !item.all_day,
+  );
+  $: free = stretches(
+    slots.filter((slot) => Date.parse(slot.starts_at) >= now.getTime()),
+    events,
+    windows,
+    today,
+    zone,
+    $workspace.snapshot?.settings.availability.buffer_minutes ?? 0,
+  );
+  $: reserved = new Set(
+    events
+      .filter((item) => item.kind === "study" && item.task_id)
+      .map((item) => item.task_id!),
+  );
+  // A deadline on the line carries its open task; that task is then not
+  // offered a second time.
+  $: lineTasks = new Map(
+    ahead
+      .filter((item) => item.kind === "deadline" && item.task_id)
+      .map((item) => [item.id, tasks.find((task) => task.id === item.task_id)])
+      .filter((pair): pair is [string, TaskRecord] => !!pair[1]),
+  );
+  $: candidates = offerOrder(tasks, reserved, today);
+  $: offered = offers(candidates, free.length, turns);
+  type Ahead =
+    | { type: "event"; at: number; item: Occurrence }
+    | { type: "free"; at: number; stretch: Stretch; index: number };
+  $: aheadRows = [
+    ...ahead.map((item) => ({
+      type: "event" as const,
+      at: item.all_day ? 0 : Date.parse(item.starts_at),
+      item,
+    })),
+    // Free time that offers nothing shows only beside something planned; an
+    // empty day says so instead of listing its hours.
+    ...free
+      .map((stretch, index) => ({
+        type: "free" as const,
+        at: Date.parse(stretch.starts_at),
+        stretch,
+        index,
+      }))
+      .filter((row) => ahead.length || offered[row.index]?.task),
+  ].sort((a, b) => a.at - b.at) as Ahead[];
+  // With no free hour offering a task, one open task is offered without an
+  // hour: never a list, and "Another task" turns to the next.
+  $: lineOffers = aheadRows.some(
+    (row) => row.type === "free" && offered[row.index]?.task,
+  );
+  $: loose = lineOffers
+    ? null
+    : (offers(
+        candidates.filter(
+          (task) => ![...lineTasks.values()].some((row) => row.id === task.id),
+        ),
+        1,
+        [whenever],
+      )[0] ?? null);
+
+  // Behind on the line: what already happened today. A thin day also shows
+  // the end of the last day something was recorded.
+  $: earlier = happened(record, plans, today, zone, now.getTime());
+  $: previous = earlier.length < 3 ? lastRecordedDay(record, today) : null;
+  $: previousRows = previous
+    ? happened(record, plans, previous.day, zone, now.getTime()).slice(-3)
+    : [];
+  $: turned = viewing
+    ? happened(record, plans, viewing, zone, now.getTime())
+    : [];
+  // An unread calendar says nothing about the day; an unread task list is not
+  // "nothing due".
+  $: sentence = lineError
+    ? ""
+    : nowLine({
+        planning: true,
+        ahead: aheadRows.length > 0,
+        earlier: earlier.length > 0 || events.length > 0,
+        due:
+          !!tasksError || tasks.some((task) => !!task.due && task.due <= today),
+      });
+  $: closing =
+    loaded && !lineError && !ahead.length
+      ? tomorrowNote(plans, dueTasks, today, zone)
+      : "";
+
+  // The week around today. Open tasks come from both reads, once each.
+  $: dueTasks = [
+    ...new Map([...tasks, ...due].map((task) => [task.id, task])).values(),
+  ];
+  $: cells = weekCells(today, record, plans, dueTasks, zone, now.getTime());
+  $: named = fixedAhead(plans, today, zone);
+
+  type Row =
+    | { kind: "head"; key: string; label: string }
+    | { kind: "talk"; key: string; id: string; label: string }
+    | { kind: "past"; key: string; item: Happened }
+    | { kind: "now"; key: string }
+    | { kind: "event"; key: string; item: Occurrence }
+    | { kind: "free"; key: string; stretch: Stretch; index: number }
+    | { kind: "loose"; key: string; task: TaskRecord; choices: number }
+    | {
+        kind: "note";
+        key: string;
+        text: string;
+        tone?: "error" | "muted";
+        action?: "conversation";
+      };
+  const pastRow = (group: string, item: Happened): Row => ({
+    kind: "past",
+    key:
+      group +
+      (item.type === "event"
+        ? "event:" + item.item.id
+        : item.entry.kind === "conversation"
+          ? "talk:" + item.entry.conversation_id
+          : item.entry.kind === "task"
+            ? "task:" + item.entry.task.id
+            : "run:" + item.entry.run_id),
+    item,
+  });
+  const marked = (row: Row) => row.kind !== "head" && row.kind !== "note";
+  let display: Row[] = [];
+  $: {
+    const list: Row[] = [];
+    if (recordError)
+      list.push({
+        kind: "note",
+        key: "record-error",
+        text: `What happened earlier could not be read. ${recordError}`,
+        tone: "error",
+      });
+    if (viewing) {
+      list.push(...turned.map((item) => pastRow("day:", item)));
+      if (!turned.length && loaded && !recordError)
+        list.push({
+          kind: "note",
+          key: "nothing",
+          text: "Nothing was recorded on this day.",
+        });
+    } else {
+      const shown = [...previousRows, ...earlier];
+      // With no conversation on the page, the latest one stays within reach.
+      const last = shown.some(
+        (item) => item.type === "record" && item.entry.kind === "conversation",
+      )
+        ? null
+        : conversations[0];
+      if (last && loaded)
+        list.push({
+          kind: "talk",
+          key: "last-talk",
+          id: last.id,
+          label: last.label,
+        });
+      if (previous && previousRows.length) {
+        list.push({
+          kind: "head",
+          key: "head:previous",
+          label: recordedDayLabel(previous.day, today),
+        });
+        list.push(...previousRows.map((item) => pastRow("previous:", item)));
+        list.push({ kind: "head", key: "head:today", label: "Today" });
+      }
+      list.push(...earlier.map((item) => pastRow("today:", item)));
+      list.push({ kind: "now", key: "now" });
+      if (lineError && !events.length)
+        list.push({
+          kind: "note",
+          key: "line-error",
+          text: `Today’s plans could not be read. ${lineError}`,
+          tone: "error",
+        });
+      else {
+        for (const row of aheadRows)
+          list.push(
+            row.type === "free"
+              ? {
+                  kind: "free",
+                  key: "free:" + row.stretch.starts_at,
+                  stretch: row.stretch,
+                  index: row.index,
+                }
+              : { kind: "event", key: "event:" + row.item.id, item: row.item },
+          );
+        if (freeError)
+          list.push({
+            kind: "note",
+            key: "free-error",
+            text: `Free time could not be read. ${freeError}`,
+            tone: "muted",
+          });
+      }
+      if (loose?.task)
+        list.push({
+          kind: "loose",
+          key: "loose",
+          task: loose.task,
+          choices: loose.choices,
+        });
+      if (tasksError && !tasks.length)
+        list.push({
+          kind: "note",
+          key: "tasks-error",
+          text: `Your tasks could not be read. ${tasksError}`,
+          tone: "error",
+        });
+      if (closing) list.push({ kind: "note", key: "tomorrow", text: closing });
+      if (loaded && !conversations.length)
+        list.push({
+          kind: "note",
+          key: "start",
+          text: "No conversations yet.",
+          action: "conversation",
+        });
+    }
+    display = list;
+  }
+  // The rail runs from the first mark to the last and no further.
+  $: firstMark = display.findIndex(marked);
+  $: lastMark = display.findLastIndex(marked);
+
+  $: talkIds = [
+    ...new Set(
+      display.flatMap((row) =>
+        row.kind === "talk"
+          ? [row.id]
+          : row.kind === "past" &&
+              row.item.type === "record" &&
+              row.item.entry.kind === "conversation"
+            ? [row.item.entry.conversation_id]
+            : [],
+      ),
+    ),
+  ].slice(0, 12);
+  $: talkKey = talkIds.join(",");
+  let placedKey = "";
+  $: if (mounted && loaded && talkKey && talkKey !== placedKey) {
+    placedKey = talkKey;
+    void readPlaces(talkIds);
+  }
+
+  // Declared reactively: the rows must re-read when the sidebar's names or the
+  // places arrive after the record itself.
+  $: pastTitle = (item: Happened) => {
+    if (item.type === "event") return item.item.title;
+    const entry = item.entry;
+    if (entry.kind === "task") return entry.task.title;
+    if (entry.kind === "conversation")
+      return (
+        conversations.find((row) => row.id === entry.conversation_id)?.label ||
+        entry.title ||
+        "Conversation"
+      );
+    return `${entry.title}: ${entry.new ? `${entry.new} new` : `${entry.changed} changed`}`;
+  };
+  $: pastMeta = (item: Happened) => {
+    if (item.type === "event") return metaOf(item.item);
+    const entry = item.entry;
+    if (entry.kind === "task")
+      return ["Done", placeOf(entry.task)].filter(Boolean).join(" · ");
+    if (entry.kind === "conversation")
+      return ["Conversation", places[entry.conversation_id]]
+        .filter(Boolean)
+        .join(" · ");
+    const more = entry.new + entry.changed - 1;
+    return [
+      "Research",
+      entry.headline && more > 0
+        ? `${entry.headline}, and ${more} more`
+        : entry.headline,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  };
+  function openPast(item: Happened) {
+    if (item.type === "event") return;
+    const entry = item.entry;
+    if (entry.kind === "task")
+      onOpen("tasks", "task-ref:" + entry.task.read_ref);
+    else if (entry.kind === "conversation")
+      onConversation(entry.conversation_id);
+    else onResearch(entry.job_id);
+  }
+  function pick(cell: WeekCell) {
+    if (cell.when === "past") viewing = cell.day;
+    else if (cell.when === "today") viewing = null;
+    else onOpen("overview");
+  }
+
+  function freeLabel(stretch: Stretch) {
+    return stretch.untilWindowEnd
+      ? `${span(stretch.minutes)} free, until ${clockTime(stretch.ends_at, zone)}`
+      : `${span(stretch.minutes)} free`;
+  }
+  function reserve(stretch: Stretch, task: TaskRecord) {
+    const place = task.placements?.length === 1 ? task.placements[0] : null;
+    onReserve({
+      kind: "study",
+      title: task.title,
+      task_id: task.id,
+      course_id:
+        place?.section_id && courseTitle(place.section_id)
+          ? place.section_id
+          : null,
+      timezone: zone,
+      ...reservation(stretch),
+    });
+  }
+  function newConversation(item: Occurrence) {
+    const course = courses.find((row) => row.id === item.course_id);
+    if (course) onNewConversation(course.data.semester_id ?? "", course.id);
+  }
+  async function complete(task: TaskRecord, box: HTMLInputElement) {
+    if (completing.has(task.id)) return;
+    completing = new Set([...completing, task.id]);
+    completeError = "";
+    const message = await onComplete(task, box.checked).catch((caught) =>
+      String(caught),
+    );
+    completing.delete(task.id);
+    completing = completing;
+    if (message) {
+      completeError = message;
+      box.checked = !box.checked;
+    } else void refresh();
+  }
+
   onMount(() => {
     mounted = true;
-    function sizeProjects() {
-      const list = homeElement.querySelector(".project-list");
-      if (!list) return;
-      // CSS owns the column breakpoints; page the same grid at two rows per page.
-      const columns = Number(
-        getComputedStyle(list).getPropertyValue("--project-columns"),
-      );
-      if (![1, 2, 3].includes(columns) || columns === projectColumns) return;
-      // Keep the first visible project in view when the window/sidebar changes.
-      projectPage = Math.floor((projectPage * projectColumns) / columns);
-      projectColumns = columns;
-    }
-    sizeProjects();
-    const layout =
-      typeof ResizeObserver === "undefined"
-        ? null
-        : new ResizeObserver(sizeProjects);
-    layout?.observe(homeElement);
     const timer = setInterval(() => {
       if (active && !document.hidden) now = new Date();
     }, 60000);
     return () => {
       generation++;
-      layout?.disconnect();
+      placesToken++;
       clearInterval(timer);
     };
   });
 </script>
 
-<section class="home" aria-label="Home" bind:this={homeElement}>
-  <header class="home-heading">
+<section class="home today collection-page" aria-label="Home">
+  <header class="cp-head today-head">
     <div>
-      <p class="eyebrow">{date}</p>
-      <h1>{firstRun ? "Make yourself at home." : greeting}</h1>
-      <!-- Waiting reminders continue the greeting as one quiet line. -->
+      <h1 class="cp-title">
+        {viewing ? dayWords(viewing, { weekday: "long" }) : "Today"}
+      </h1>
+      <p class="cp-status">
+        {viewing ? dayWords(viewing, { day: "numeric", month: "long" }) : date}
+      </p>
+      <!-- Waiting reminders continue the date as one quiet line. -->
       <slot />
     </div>
+    {#if period}
+      <div class="period">
+        <p>
+          <strong>{periodLabel}</strong> · {period.title}
+        </p>
+        {#if period.weeks <= 30}<div class="ruler" aria-hidden="true">
+            {#each Array.from({ length: period.weeks }, (_, i) => i) as i}<span
+                class:past={i < period.week - 1}
+                class:current={i === period.week - 1}
+              ></span>{/each}
+          </div>{/if}
+      </div>
+    {/if}
   </header>
-  {#if firstRun}
-    <div class="start" aria-label="Getting started">
-      <p>Choose a model in Settings, then start with a conversation.</p>
-      <button class="primary" {disabled} on:click={onSettings}
-        >Open Settings</button
+  {#if completeError}<p class="cp-note" role="alert">{completeError}</p>{/if}
+
+  <nav class="week" aria-label="This week">
+    {#each cells as cell (cell.day ?? "next")}
+      <button
+        class="day"
+        class:today={cell.when === "today"}
+        class:shown={cell.day === (viewing ?? today)}
+        {disabled}
+        title={cell.summary}
+        aria-label={cell.summary}
+        aria-current={cell.day === (viewing ?? today) ? "date" : undefined}
+        on:click={() => pick(cell)}
       >
-      <button class="text-button" {disabled} on:click={onHelp}
-        >Getting started & capabilities</button
-      >
-    </div>
-  {/if}
-  <div class="home-grid">
-    {#each order as section (section)}
-      <section
-        class="home-section"
-        class:project-section={section === "projects"}
-        data-section={section}
-        aria-label={section === "today"
-          ? "Today’s schedule"
-          : section === "research"
-            ? "Research"
-            : section === "tasks"
-              ? "Tasks"
-              : "Your projects"}
-      >
-        {#if section === "today"}
-          <header>
-            <h2>
-              Today’s schedule {#if !loading && events.length}<span
-                  class="section-count">{events.length}</span
+        <span class="day-label">{cell.label}</span>
+        <span class="marks" aria-hidden="true">
+          {#each Array(Math.min(cell.done, 5)) as _}<i class="did"
+            ></i>{/each}{#each Array(Math.min(cell.fixed, 3)) as _}<i
+              class="fixed"
+            ></i>{/each}{#each Array(Math.min(cell.open, 4)) as _}<i class="due"
+            ></i>{/each}
+        </span>
+      </button>
+    {/each}
+  </nav>
+  {#if named.length}<p class="named">{named.join(" — ")}</p>{/if}
+
+  <section
+    class="today-card"
+    aria-label={viewing
+      ? `${dayWords(viewing, { weekday: "long" })}’s line`
+      : "Today’s line"}
+  >
+    <ol class="line">
+      {#each display as row, position (row.key)}
+        {@const start = position === firstMark && firstMark !== lastMark}
+        {@const end = position === lastMark && firstMark !== lastMark}
+        {@const off =
+          position < firstMark || position > lastMark || firstMark === lastMark}
+        {#if row.kind === "head"}
+          <li class="line-row head" class:off>
+            <span></span><span class="rail"></span>
+            <div class="body"><h2>{row.label}</h2></div>
+          </li>
+        {:else if row.kind === "note"}
+          <li class="line-row note" class:off>
+            <span></span><span class="rail"></span>
+            <div class="body">
+              <span
+                class:read-error={row.tone === "error"}
+                class:muted={row.tone === "muted"}
+                role={row.tone ? "status" : undefined}>{row.text}</span
+              >
+              {#if row.action === "conversation"}<button
+                  {disabled}
+                  on:click={() => onNewConversation("", "")}
+                  >New conversation</button
                 >{/if}
-            </h2>
-            {#if projects}<button
-                class="text-button more"
+            </div>
+          </li>
+        {:else if row.kind === "talk"}
+          <li class="line-row past" class:start class:end class:off>
+            <time></time>
+            <span class="rail"><span class="dot small"></span></span>
+            <div class="body">
+              <button
+                class="past-link"
                 {disabled}
-                on:click={() => onOpen("overview")}>Calendar</button
-              >{/if}
-          </header>
-          {#if loading}<p class="muted" role="status">Reading today’s plans…</p>
-          {:else if agendaError}<p class="read-error" role="status">
-              Today’s plans could not be read. {agendaError}
-            </p>
-          {:else if !projects}<p class="muted">Planning is not set up yet.</p>
-            <button
-              class="text-button"
-              {disabled}
-              on:click={() => onOpen("workspace-settings")}
-              >Set up Projects</button
+                on:click={() => onConversation(row.id)}
+                ><span class="title">{row.label}</span>{" "}<span class="meta"
+                  >{["Last conversation", places[row.id]]
+                    .filter(Boolean)
+                    .join(" · ")}</span
+                ></button
+              >
+            </div>
+          </li>
+        {:else if row.kind === "past"}
+          {@const item = row.item}
+          <li class="line-row past" class:start class:end class:off>
+            <time class="soft"
+              >{item.type === "event" && item.item.all_day
+                ? "All day"
+                : clockTime(new Date(item.at).toISOString(), zone)}</time
             >
-          {:else}
-            <ol class="agenda">
-              {#each shownEvents as event}<li>
-                  <time>{timeLabel(event, today, zone)}</time>
-                  <div>
-                    <strong title={event.title}>{event.title}</strong
-                    >{#if event.course_id}<span
-                        >{courses.find((c) => c.id === event.course_id)?.data
-                          .title || "Project"}</span
-                      >{:else if event.location}<span>{event.location}</span
+            <span class="rail"><span class="dot small"></span></span>
+            <div class="body">
+              {#if item.type === "event"}
+                <span class="title">{pastTitle(item)}</span>
+                <span class="meta">{pastMeta(item)}</span>
+              {:else}
+                <button
+                  class="past-link"
+                  {disabled}
+                  on:click={() => openPast(item)}
+                  ><span class="title">{pastTitle(item)}</span>{" "}<span
+                    class="meta">{pastMeta(item)}</span
+                  ></button
+                >
+              {/if}
+            </div>
+          </li>
+        {:else if row.kind === "now"}
+          <li class="line-row now" class:start class:end class:off>
+            <time>{clockTime(now.toISOString(), zone)}</time>
+            <span class="rail"
+              ><span class="face"><KejtuMark size={18} /></span></span
+            >
+            <div class="body">
+              <p>
+                <span class="now-label">Now</span
+                >{#if loaded && sentence}{" "}<span class="now-says"
+                    >{sentence}</span
+                  >{/if}
+              </p>
+            </div>
+          </li>
+        {:else if row.kind === "free"}
+          {@const offer = offered[row.index]}
+          <li class="line-row free" class:start class:end class:off>
+            <time class="soft">{clockTime(row.stretch.starts_at, zone)}</time>
+            <span class="rail dashed"><span class="dot open"></span></span>
+            <div class="body">
+              <div class="slot">
+                <div class="slot-text">
+                  <p>{freeLabel(row.stretch)}</p>
+                  {#if offer?.task}<strong title={offer.task.title}
+                      >{offer.task.title}</strong
+                    >{/if}
+                </div>
+                {#if offer?.task}
+                  {@const range = reservation(row.stretch)}
+                  <div class="slot-actions">
+                    <button
+                      {disabled}
+                      aria-label={`Reserve ${clockTime(range.starts_at, zone)}–${clockTime(range.ends_at, zone)} for ${offer.task.title}`}
+                      on:click={() =>
+                        offer.task && reserve(row.stretch, offer.task)}
+                      >Reserve {clockTime(range.starts_at, zone)}–{clockTime(
+                        range.ends_at,
+                        zone,
+                      )}</button
+                    >
+                    {#if offer.choices > 1}<button
+                        class="cp-text"
+                        {disabled}
+                        on:click={() => {
+                          turns[row.index]++;
+                          turns = turns;
+                        }}>Another task</button
                       >{/if}
                   </div>
-                </li>{:else}<li class="muted">
-                  {events.length
-                    ? "Nothing else scheduled today."
-                    : "No commitments saved for today."}
-                </li>{/each}
-            </ol>
-            {#if events.length}<p class="footnote">
-                {zone.replaceAll("_", " ")}{#if nextEvents.length}
-                  · {nextEvents.length} upcoming{#if nextEvents.length > rowLimit}
-                    · {rowLimit} shown{/if}
                 {/if}
-              </p>{/if}
-          {/if}
-        {:else if section === "tasks"}
-          <header>
-            <h2>
-              Tasks {#if !loading && total}<span class="section-count"
-                  >{total}</span
-                >{/if}
-            </h2>
-            <button
-              class="text-button more"
-              {disabled}
-              on:click={() => onOpen("tasks")}>All tasks</button
-            >
-          </header>
-          {#if loading}<p class="muted" role="status">Reading your tasks…</p>
-          {:else if tasksError}<p class="read-error" role="status">
-              Your tasks could not be read. {tasksError}
-            </p>
-          {:else}
-            <ul class="task-list">
-              {#each tasks.slice(0, rowLimit) as task}<li>
+              </div>
+            </div>
+          </li>
+        {:else if row.kind === "loose"}
+          {@const task = row.task}
+          {@const place = placeOf(task)}
+          <li class="line-row loose" class:start class:end class:off>
+            <time></time>
+            <span class="rail dashed"><span class="dot open"></span></span>
+            <div class="body">
+              <div class="slot">
+                <input
+                  type="checkbox"
+                  class="cp-tick"
+                  disabled={disabled || completing.has(task.id)}
+                  aria-label={`Complete ${task.title}`}
+                  on:change={(event) =>
+                    void complete(task, event.currentTarget)}
+                />
+                <div class="slot-text">
+                  <p>Whenever you like{place ? ` · ${place}` : ""}</p>
                   <button
-                    class="row"
+                    class="carried-title"
                     {disabled}
-                    on:click={() => onOpen("tasks")}
+                    title={task.title}
+                    on:click={() =>
+                      onOpen("tasks", "task-ref:" + task.read_ref)}
+                    >{task.title}</button
                   >
-                    <span class="task-dot" aria-hidden="true"></span><span
-                      class="row-title"
-                      title={task.title}>{task.title}</span
+                </div>
+                {#if row.choices > 1}<div class="slot-actions">
+                    <button
+                      class="cp-text"
+                      {disabled}
+                      on:click={() => whenever++}>Another task</button
                     >
-                    <span
-                      class="task-date"
-                      class:earlier={task.due && task.due < today}
-                      title={task.due && task.due < today
-                        ? `Still open from ${shortDay(task.due)}`
-                        : undefined}
-                      >{task.due === today
-                        ? "Today"
-                        : task.due && task.due < today
-                          ? `From ${shortDay(task.due)}`
-                          : task.due || "Anytime"}</span
-                    >
-                  </button>
-                </li>{:else}<li class="muted">No active tasks.</li>{/each}
-            </ul>
-            {#if total > Math.min(tasks.length, rowLimit)}<p class="footnote">
-                Showing {Math.min(tasks.length, rowLimit)} of {total} active tasks.
-              </p>{/if}
-          {/if}
-        {:else if section === "research"}
-          <HomeResearch
-            {active}
-            {disabled}
-            {researchNew}
-            {researchVersion}
-            {refreshVersion}
-            {onResearch}
-            {zone}
-          />
-        {:else if section === "projects"}
-          <header>
-            <h2>
-              Your projects {#if projectEntries.length}<span
-                  class="section-count">{projectEntries.length}</span
-                >{/if}
-            </h2>
-            <button
-              class="text-button more"
-              {disabled}
-              on:click={() =>
-                onOpen(projects ? "semesters" : "workspace-settings")}
-              >{projects ? "Projects" : "Set up Projects"}</button
+                  </div>{/if}
+              </div>
+            </div>
+          </li>
+        {:else if row.item.kind === "deadline"}
+          {@const task = lineTasks.get(row.item.id)}
+          <li class="line-row deadline" class:start class:end class:off>
+            <time>{clockTime(row.item.starts_at, zone)}</time>
+            <span class="rail"><span class="dot diamond"></span></span>
+            <div class="body">
+              <strong title={row.item.title}>{row.item.title}</strong>
+              <span class="meta">{metaOf(row.item)}</span>
+              {#if task}<div class="carried">
+                  <input
+                    type="checkbox"
+                    class="cp-tick"
+                    disabled={disabled || completing.has(task.id)}
+                    aria-label={`Complete ${task.title}`}
+                    on:change={(event) =>
+                      void complete(task, event.currentTarget)}
+                  />
+                  <button
+                    class="carried-title"
+                    {disabled}
+                    on:click={() =>
+                      onOpen("tasks", "task-ref:" + task.read_ref)}
+                    >{task.title}</button
+                  >
+                  {#if task.urgency === "high"}<span class="cp-tag">High</span
+                    >{/if}
+                </div>{/if}
+            </div>
+          </li>
+        {:else if row.item === highlight}
+          {@const item = row.item}
+          <li class="line-row next" class:start class:end class:off>
+            <time
+              >{clockTime(item.starts_at, zone)}<span
+                >{clockTime(item.ends_at, zone)}</span
+              ></time
             >
-            {#if projectPages > 1}
-              <nav class="project-pages" aria-label="Project pages">
-                <span role="status" aria-live="polite"
-                  >{projectPage * projectPageSize + 1}–{Math.min(
-                    (projectPage + 1) * projectPageSize,
-                    projectEntries.length,
-                  )} of {projectEntries.length}</span
-                >
-                <button
-                  disabled={disabled || projectPage === 0}
-                  on:click={() => projectPage--}
-                  aria-label="Previous projects">←</button
-                >
-                <button
-                  disabled={disabled || projectPage >= projectPages - 1}
-                  on:click={() => projectPage++}
-                  aria-label="Next projects">→</button
-                >
-              </nav>
-            {/if}
-          </header>
-          <ul class="project-list">
-            {#each shownProjects as course, i (course.id)}<li>
-                <button
-                  class="project"
-                  {disabled}
-                  on:click={() =>
-                    course.destination === "module"
-                      ? onOpen("semesters", "module:" + course.id)
-                      : onOpen(course.destination, course.id)}
-                >
-                  <span class="project-index" aria-hidden="true"
-                    >{String(projectPage * projectPageSize + i + 1).padStart(
-                      2,
-                      "0",
-                    )}</span
-                  >
-                  <span class="project-title" title={course.data.title}
-                    >{course.data.title}</span
-                  ><span class="project-action"
-                    >{course.destination === "module"
-                      ? "Open module"
-                      : "Open project"}</span
-                  >
-                </button>
-              </li>{:else}<li class="muted">
-                A place for your documents and ongoing work.
-              </li>{/each}
-          </ul>
+            <span class="rail"><span class="dot filled"></span></span>
+            <div class="body">
+              <div class="next-card">
+                <div class="next-title">
+                  <strong title={item.title}>{item.title}</strong>
+                  <span class="chip">{nextChip(item, now, zone)}</span>
+                </div>
+                <span class="meta">{metaOf(item)}</span>
+                {#if item.course_id && courseTitle(item.course_id)}
+                  <div class="next-actions">
+                    <button {disabled} on:click={() => newConversation(item)}
+                      >New conversation</button
+                    >
+                    <button
+                      {disabled}
+                      on:click={() =>
+                        onOpen("semesters", "module:" + item.course_id)}
+                      >Open module</button
+                    >
+                  </div>
+                {/if}
+              </div>
+            </div>
+          </li>
+        {:else}
+          <li class="line-row event" class:start class:end class:off>
+            <time
+              >{row.item.all_day
+                ? "All day"
+                : clockTime(
+                    row.item.starts_at,
+                    zone,
+                  )}{#if !row.item.all_day}<span
+                  >{clockTime(row.item.ends_at, zone)}</span
+                >{/if}</time
+            >
+            <span class="rail"><span class="dot"></span></span>
+            <div class="body">
+              <strong title={row.item.title}>{row.item.title}</strong>
+              <span class="meta">{metaOf(row.item)}</span>
+            </div>
+          </li>
         {/if}
-      </section>
-    {/each}
-  </div>
+      {/each}
+    </ol>
+  </section>
 </section>
 
 <style>
-  .home {
-    max-width: 1020px;
+  .today.collection-page {
     margin: 0 auto;
     padding: 0 0 24px;
-    container: home / inline-size;
+    container: today / inline-size;
   }
-  .home-heading {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 20px;
-    padding-bottom: 20px;
-  }
-  h1,
+  p,
   h2,
-  p {
+  ol {
     margin: 0;
   }
-  h1 {
-    font: var(--ke-title-page);
-    letter-spacing: var(--ke-title-page-tracking);
-  }
-  .eyebrow {
-    color: var(--ke-text-tertiary);
-    font: var(--ke-label-font);
-    letter-spacing: var(--ke-label-tracking);
-    text-transform: uppercase;
-    margin: 0 0 12px;
-  }
-  button {
-    font: inherit;
-    cursor: pointer;
-  }
-  button:disabled {
-    cursor: default;
-    opacity: 0.45;
-  }
-  button:focus-visible {
-    outline: 2px solid var(--ke-focus-ring);
-    outline-offset: 4px;
-  }
-  .home-grid {
-    display: grid;
-    gap: 0 36px;
-  }
-  .home-section {
-    min-width: 0;
-    padding: 20px 0;
-    border-top: 1px solid var(--ke-border);
-  }
-  .home-section > header {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 8px 16px;
-    margin-bottom: 14px;
-  }
-  .home-section h2 {
-    font: 550 13px/1.6 var(--ke-font-ui);
-  }
-  .primary {
-    display: inline-flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 25px;
-    padding: 9px 12px;
-    border: 0;
-    border-radius: var(--ke-radius-sm);
-    background: var(--ke-surface-inset);
-    color: var(--ke-text-primary);
-    font-size: var(--ke-text-xs);
-  }
-  .primary:hover:not(:disabled) {
-    background: var(--ke-border);
-  }
-  .text-button {
-    font-size: var(--ke-text-xs);
-    color: var(--ke-text-secondary);
-    border: 0;
-    background: none;
-    padding: 5px 0;
-    text-align: left;
-  }
-  .text-button:hover:not(:disabled) {
-    color: var(--ke-text-primary);
-    text-decoration: underline;
-    text-underline-offset: 4px;
-  }
-  .more {
-    font-size: var(--ke-text-2xs);
-  }
-  .muted,
-  .read-error {
-    color: var(--ke-text-secondary);
-    font-size: var(--ke-text-xs);
-    line-height: 1.8;
-  }
-  .read-error {
-    color: var(--ke-danger);
-    overflow-wrap: anywhere;
-  }
-  ul,
   ol {
     list-style: none;
     padding: 0;
-    margin: 0;
   }
-  .agenda li:not(.muted) {
-    display: grid;
-    grid-template-columns: 55px 1fr;
-    gap: 12px;
-    padding: 10px 0;
+  .today-head {
+    margin-bottom: 20px;
   }
-  .agenda time {
-    font-size: var(--ke-text-2xs);
-    font-variant-numeric: tabular-nums;
-    color: var(--ke-text-secondary);
-    padding-top: 2px;
-  }
-  .agenda li > div {
-    border-left: 2px solid var(--ke-accent);
-    padding-left: 12px;
+  .today-head > div:first-child {
     min-width: 0;
   }
-  .agenda strong {
-    font-size: var(--ke-text-xs);
-    font-weight: 450;
-    overflow-wrap: anywhere;
-  }
-  .agenda li span {
-    display: block;
-    font-size: var(--ke-text-2xs);
+  .period {
+    text-align: right;
     color: var(--ke-text-secondary);
-    margin-top: 4px;
+    font-size: var(--ke-text-2xs);
   }
-  .footnote {
-    font-size: var(--ke-text-3xs);
-    line-height: 1.6;
-    color: var(--ke-text-tertiary);
-    margin: 12px 0 0;
-  }
-  .row {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    width: 100%;
-    border: 0;
-    background: none;
-    padding: 12px 0;
-    text-align: left;
+  .period strong {
     color: var(--ke-text-primary);
-    font-size: var(--ke-text-xs);
-    line-height: 1.65;
+    font-weight: 500;
   }
-  .row:hover:not(:disabled) .row-title {
-    text-decoration: underline;
-    text-underline-offset: 4px;
-  }
-  .row-title {
-    flex: 1;
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
-  .task-list li + li {
-    border-top: 1px solid var(--ke-border);
-  }
-  .task-dot {
-    width: 5px;
-    height: 5px;
-    flex: none;
-    border-radius: 50%;
-    background: var(--ke-accent);
-  }
-  .task-date {
-    font-size: var(--ke-text-3xs);
-    color: var(--ke-text-secondary);
-    white-space: nowrap;
-  }
-  .task-date.earlier {
-    color: var(--ke-text-secondary);
-    font-style: italic;
-  }
-  .start {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 16px;
-    padding: 0 0 24px;
-  }
-  .start p {
-    flex-basis: 100%;
-    font-size: var(--ke-text-sm);
-    color: var(--ke-text-secondary);
-  }
-  @container home (min-width: 660px) {
-    .home-grid {
-      grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
-    }
-    [data-section="today"] {
-      grid-area: agenda;
-    }
-    [data-section="research"] {
-      grid-area: research;
-    }
-    [data-section="tasks"] {
-      grid-area: tasks;
-    }
-    [data-section="projects"] {
-      grid-area: projects;
-    }
-  }
-  .section-count {
-    color: var(--ke-text-tertiary);
-    font: 10px/1.5 var(--ke-font-mono);
-    margin-left: 8px;
-  }
-  .project-pages {
+  .ruler {
     display: flex;
     justify-content: flex-end;
-    align-items: center;
-    gap: 10px;
-    margin-top: 14px;
+    gap: 3px;
+    margin-top: 7px;
   }
-  .project-pages > span {
+  .ruler span {
+    width: 9px;
+    height: 3px;
+    border-radius: 2px;
+    background: var(--ke-border);
+  }
+  .ruler .past {
+    background: var(--ke-text-tertiary);
+    opacity: 0.55;
+  }
+  .ruler .current {
+    background: var(--ke-accent);
+  }
+
+  /* The week: one cell a day, with small marks for what happened (filled),
+     what is fixed (diamond) and what is due (open). */
+  .week {
+    display: flex;
+    gap: 4px;
+  }
+  .collection-page .day {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 0;
+    padding: 8px 2px 9px;
+    border: 0;
+    border-radius: var(--ke-radius-md);
+    background: var(--ke-surface-sidebar);
     color: var(--ke-text-secondary);
-    font: 10px/1.5 var(--ke-font-mono);
-    margin-right: 8px;
+    font-size: var(--ke-text-2xs);
+    line-height: 1.35;
+    text-align: center;
   }
-  .project-pages button {
+  .collection-page .day:hover:not(:disabled) {
+    background: var(--ke-control-bg-hover);
+    color: var(--ke-text-primary);
+  }
+  .collection-page .day.today {
+    color: var(--ke-text-primary);
+    font-weight: 600;
+  }
+  .collection-page .day.shown {
+    background: var(--ke-control-bg);
+    color: var(--ke-text-primary);
+  }
+  .day-label {
+    display: block;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+  .marks {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 3px;
+    min-height: 9px;
+    margin-top: 6px;
+  }
+  .marks i {
+    flex: none;
+    box-sizing: border-box;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+  }
+  .marks .did {
+    width: 6px;
+    height: 6px;
+    background: var(--ke-text-tertiary);
+  }
+  .marks .due {
+    border: 1.4px solid var(--ke-text-secondary);
+  }
+  .marks .fixed {
+    margin: 0 2px;
+    border-radius: 0;
+    transform: rotate(45deg);
+    border: 1.4px solid var(--ke-accent);
+  }
+  .named {
+    margin: 8px 4px 0;
+    color: var(--ke-text-secondary);
+    font-size: var(--ke-text-2xs);
+  }
+
+  .today-card {
+    min-width: 0;
+    margin-top: 16px;
+    padding: 18px 20px 4px 16px;
+    border-radius: var(--ke-radius-lg);
+    background: var(--ke-surface-sidebar);
+  }
+  h2 {
+    padding-top: 1px;
+    color: var(--ke-text-secondary);
+    font: 600 var(--ke-text-2xs) / 1.6 var(--ke-font-ui);
+  }
+  .meta,
+  .muted {
+    color: var(--ke-text-secondary);
+    font-size: var(--ke-text-2xs);
+  }
+  .read-error {
+    color: var(--ke-danger);
+    font-size: var(--ke-text-2xs);
+    overflow-wrap: anywhere;
+  }
+
+  /* The line: a time column, the rail, then the row itself. */
+  .line-row {
+    display: grid;
+    grid-template-columns: 46px 20px minmax(0, 1fr);
+    column-gap: 10px;
+  }
+  .line-row time {
+    padding-top: 1px;
+    font-size: var(--ke-text-2xs);
+    font-weight: 500;
+    line-height: 1.35;
+    font-variant-numeric: tabular-nums;
+  }
+  .line-row time span {
+    display: block;
+    font-weight: 400;
+    color: var(--ke-text-tertiary);
+  }
+  .line-row time.soft {
+    font-weight: 400;
+    color: var(--ke-text-tertiary);
+  }
+  .now time {
+    font-weight: 600;
+    color: var(--ke-accent);
+  }
+  .rail {
+    position: relative;
+  }
+  .rail::before {
+    content: "";
+    position: absolute;
+    left: 8.5px;
+    top: 0;
+    bottom: 0;
+    border-left: 1.5px solid var(--ke-border);
+  }
+  .rail.dashed::before {
+    border-left-style: dashed;
+    border-left-color: var(--ke-border-strong);
+  }
+  /* The rail runs from the first mark to the last and no further. */
+  .start .rail::before {
+    top: 9px;
+  }
+  .now.start .rail::before {
+    top: 18px;
+  }
+  .end .rail::before {
+    bottom: auto;
+    height: 8px;
+  }
+  .next.end .rail::before,
+  .free.end .rail::before,
+  .loose.end .rail::before {
+    height: 18px;
+  }
+  .off .rail::before {
+    display: none;
+  }
+  .face {
+    position: absolute;
+    left: 0;
+    top: 0;
     display: grid;
     place-items: center;
-    width: 30px;
-    height: 28px;
-    border: 1px solid var(--ke-border);
-    border-radius: var(--ke-radius-sm);
-    color: var(--ke-text-primary);
-    background: transparent;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: var(--ke-surface-sidebar);
+    color: var(--ke-text-secondary);
   }
-  .project-pages button:hover:not(:disabled) {
-    background: var(--ke-surface-inset);
+  .dot {
+    position: absolute;
+    left: 6px;
+    top: 5px;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--ke-text-secondary);
   }
-  .home-heading {
-    padding: 8px 0 28px;
-    gap: 12px;
+  .dot.small {
+    left: 6.5px;
+    top: 6px;
+    width: 6px;
+    height: 6px;
+    background: var(--ke-text-tertiary);
   }
-  .home-heading > div:first-child {
+  .dot.filled {
+    left: 5px;
+    top: 15px;
+    width: 9px;
+    height: 9px;
+    background: var(--ke-accent);
+  }
+  .dot.open {
+    left: 5.5px;
+    top: 15px;
+    width: 8px;
+    height: 8px;
+    box-sizing: border-box;
+    border: 1.5px solid var(--ke-border-strong);
+    background: var(--ke-surface-sidebar);
+  }
+  .dot.diamond {
+    left: 5.5px;
+    width: 8px;
+    height: 8px;
+    box-sizing: border-box;
+    border-radius: 0;
+    transform: rotate(45deg);
+    border: 1.5px solid var(--ke-accent);
+    background: var(--ke-surface-sidebar);
+  }
+  .body {
     min-width: 0;
+    padding-bottom: 14px;
   }
-  .home-section {
-    padding: 20px 0;
+  .head .body {
+    padding-bottom: 10px;
   }
-  .agenda li:not(.muted) {
-    min-height: 43px;
-    padding: 7px 0;
+  .past .body {
+    padding-bottom: 11px;
   }
-  .agenda strong,
-  .agenda li span,
-  .row-title {
+  .body > strong,
+  .next-title strong,
+  .slot-text strong {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: var(--ke-text-sm);
+    font-weight: 500;
+  }
+  .body > .meta,
+  .body > .title,
+  .past-link .title,
+  .past-link .meta {
     display: block;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .agenda li span {
-    margin-top: 1px;
-  }
-  .row {
-    min-height: 43px;
-    padding: 10px 0;
-  }
-  @container home (min-width: 660px) {
-    .home-grid {
-      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-      grid-template-areas: "research agenda" "projects projects" "tasks tasks";
-      gap: 0 32px;
-    }
-  }
-  @container home (max-width: 430px) {
-    .home-heading {
-      position: relative;
-      min-height: 90px;
-      padding-right: 28px;
-    }
-    h1 {
-      font-size: 25px;
-    }
-    .eyebrow {
-      font-size: var(--ke-text-3xs);
-      letter-spacing: 0.5px;
-    }
-  }
-  .home-grid {
-    row-gap: 8px;
-  }
-  [data-section="research"] {
+  /* What happened reads as a record: plain text that opens what it names. */
+  .collection-page .past-link {
+    display: block;
+    width: 100%;
+    min-height: 0;
+    padding: 0;
     border: 0;
-    background: color-mix(
-      in srgb,
-      var(--ke-accent-soft) 70%,
-      var(--ke-surface)
-    );
-    padding: 20px 22px;
+    border-radius: var(--ke-radius-sm, 6px);
+    background: transparent;
+    color: var(--ke-text-primary);
+    text-align: left;
+    font-size: var(--ke-text-xs);
+    line-height: 1.45;
+  }
+  .collection-page .past-link:hover:not(:disabled) {
+    background: transparent;
+  }
+  .collection-page .past-link:hover:not(:disabled) .title {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+  .past .title {
+    padding-top: 1px;
+    line-height: 1.45;
+  }
+  .now-label {
+    color: var(--ke-text-secondary);
+    font-size: var(--ke-text-2xs);
+    font-weight: 600;
+  }
+  .now-says {
+    margin-left: 12px;
+  }
+  .now .body p {
+    padding-top: 1px;
+    line-height: 1.35;
+  }
+  .note .body {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 14px;
+  }
+  .note .body > span:not(.read-error, .muted) {
+    color: var(--ke-text-secondary);
+    font-size: var(--ke-text-2xs);
+  }
+  .next time,
+  .free time {
+    padding-top: 11px;
+  }
+  .next-card {
+    padding: 11px 14px 12px;
     border-radius: var(--ke-radius-md);
-    margin-bottom: 16px;
+    background: var(--ke-surface);
   }
-  [data-section="today"] {
-    margin-bottom: 16px;
-  }
-  @container home (min-width: 660px) {
-    .home-grid {
-      grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
-    }
-    .task-list {
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 24px;
-    }
-    .task-list li + li {
-      border-top: 0;
-    }
-    .task-list .row {
-      display: grid;
-      grid-template-columns: 5px minmax(0, 1fr);
-      align-items: start;
-      gap: 4px 10px;
-    }
-    .task-dot {
-      margin-top: 7px;
-    }
-    .task-date {
-      grid-column: 2;
-    }
-    .task-list .row-title {
-      white-space: normal;
-      display: -webkit-box;
-      -webkit-line-clamp: 2;
-      line-clamp: 2;
-      -webkit-box-orient: vertical;
-    }
-  }
-  .home-heading {
-    padding: 0 0 22px;
-  }
-  .home-section {
-    padding-top: 16px;
-    padding-bottom: 16px;
-  }
-  [data-section="research"] {
-    padding: 16px 20px;
-  }
-  .project-section > header {
-    justify-content: flex-start;
-  }
-  .project-section > header h2 {
-    margin-right: auto;
-  }
-  .project-pages {
-    margin: 0;
-    gap: 6px;
-  }
-  .project-pages > span {
-    margin-right: 4px;
-  }
-  .project-list {
-    --project-columns: 1;
-    display: grid;
-    grid-template-columns: repeat(var(--project-columns), minmax(0, 1fr));
+  .next-title {
+    display: flex;
+    justify-content: space-between;
     gap: 12px;
-  }
-  .project-list > li {
     min-width: 0;
   }
-  .project-list > .muted {
-    grid-column: 1 / -1;
+  .chip {
+    flex: none;
+    color: var(--ke-accent);
+    font-size: var(--ke-text-2xs);
+    font-weight: 600;
+    white-space: nowrap;
   }
-  .project {
-    display: grid;
-    grid-template-rows: auto 1fr auto;
-    gap: 8px;
-    width: 100%;
-    height: 100%;
-    min-height: 126px;
-    padding: 14px 16px;
-    text-align: left;
-    color: var(--ke-text-primary);
-    background: color-mix(
-      in srgb,
-      var(--ke-accent-soft) 40%,
-      var(--ke-surface)
-    );
-    border: 1px solid var(--ke-border);
+  .next-card > .meta {
+    display: block;
+    margin: 1px 0 10px;
+  }
+  .next-actions,
+  .slot-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+  .slot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 14px;
+    padding: 9px 12px 10px 14px;
+    border: 1.5px dashed var(--ke-border-strong);
     border-radius: var(--ke-radius-md);
   }
-  .project:hover:not(:disabled) {
-    background: color-mix(
-      in srgb,
-      var(--ke-accent-soft) 65%,
-      var(--ke-surface)
-    );
-    border-color: var(--ke-border-strong);
+  .slot-text {
+    flex: 1 1 200px;
+    min-width: 0;
   }
-  .project-index {
-    color: var(--ke-text-tertiary);
-    font: 10px/1.6 var(--ke-font-mono);
-  }
-  .project-title {
-    font: var(--ke-title-section);
-    letter-spacing: var(--ke-title-section-tracking);
-    overflow-wrap: anywhere;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
-  }
-  .project-action {
+  .slot-text p {
     color: var(--ke-text-secondary);
-    font-size: var(--ke-text-3xs);
+    font-size: var(--ke-text-2xs);
+  }
+  .loose .slot {
+    align-items: flex-start;
+    gap: 8px 10px;
+  }
+  .loose .slot :global(.cp-tick) {
     margin-top: 3px;
   }
-  .project:hover:not(:disabled) .project-action {
+  .loose .slot-actions {
+    align-self: center;
+  }
+  .slot-actions {
+    flex: none;
+  }
+  .slot-actions :global(button) {
+    white-space: nowrap;
+  }
+  .carried {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    margin-top: 7px;
+    padding: 4px 10px;
+    border-radius: var(--ke-radius-md);
+    background: var(--ke-surface);
+  }
+  .collection-page .carried-title {
+    flex: 1;
+    min-width: 0;
+    min-height: 32px;
+    padding: 0;
+    border: 0;
+    background: transparent;
     color: var(--ke-text-primary);
+    text-align: left;
+    font-size: var(--ke-text-xs);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
-  @container home (min-width: 440px) {
-    .project-list {
-      --project-columns: 2;
-    }
+  .collection-page .carried-title:hover:not(:disabled) {
+    background: transparent;
   }
-  @container home (min-width: 660px) {
-    .project-list {
-      --project-columns: 3;
+  .collection-page .slot-text .carried-title {
+    display: block;
+    width: 100%;
+    min-height: 0;
+    font-size: var(--ke-text-sm);
+    font-weight: 500;
+    line-height: 1.45;
+  }
+
+  @container today (max-width: 560px) {
+    .period {
+      text-align: left;
     }
-    .project {
-      padding: 16px 18px;
-    }
-    .project-title {
-      font-size: 23px;
+    .ruler {
+      justify-content: flex-start;
     }
   }
 </style>

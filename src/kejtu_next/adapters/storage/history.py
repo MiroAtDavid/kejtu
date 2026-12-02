@@ -12,8 +12,9 @@ import sqlite3
 import time
 
 from ...core.budget import message_cost
+from ...core.web import MAX_PARALLEL_READS
 from ...core.history import HistorySnapshot, HistoryUnit
-from ...core.records import Failure, Message
+from ...core.records import Failure, Message, WORKER_REPORT_REASONS
 from ...core.reference import exact_page
 from ...core.notes import intent_digest, note_arguments, operation_key
 from .reply_presentation import restore as restore_reply_presentation
@@ -125,7 +126,7 @@ class HistoryStore:
         else:
             cost += message_cost(failure_marker(turn))
         self.db.execute('UPDATE history_units SET cost=? WHERE turn_id=?', (cost, turn['id']))
-        sources = [(turn['user_id'], 'user')]
+        sources = [] if turn['reason'] in WORKER_REPORT_REASONS else [(turn['user_id'], 'user')]
         if turn['status'] == 'completed':
             sources.append((turn['answer_id'], 'assistant'))
         for aid, role in sources:
@@ -199,7 +200,8 @@ class HistoryStore:
             if row['conversation_id'] != snapshot.conversation_id or row['sequence'] >= snapshot.before_sequence:
                 raise Failure('history_unavailable', 'Historical unit is outside this snapshot.')
             user = self.body(row['user_id'], 'user_message', ledger, 4 * ledger.profile.context_limit)
-            messages = [unit.cue(), Message('user', user)]
+            role = 'system' if row['reason'] in WORKER_REPORT_REASONS else 'user'
+            messages = [unit.cue(), Message(role, user)]
             if row['status'] == 'completed':
                 answer = self.body(row['answer_id'], 'assistant_message', ledger, ledger.response_bytes)
                 conv = self.store.conversation(snapshot.conversation_id)
@@ -330,7 +332,12 @@ class HistoryStore:
             body = self.body(conv.reference_id, 'reference', ledger, 4 * ledger.profile.context_limit)
             return exact_page(conv.reference_id, body, args[0], min(args[1], maximum)).envelope()
 
-    def start_operation(self, snapshot, ordinal, call, *, preflight_rejected=False):
+    def start_operation(self, snapshot, ordinal, call, *, preflight_rejected=False, following_web_reads=()):
+        # Reserve the complete group before any browser starts. All other tools
+        # still require the preceding operation to have finished.
+        if following_web_reads and (preflight_rejected or len(following_web_reads) >= MAX_PARALLEL_READS
+                or any(c.name != 'web_read' for c in (call, *following_web_reads))):
+            raise Failure('tool_limit', 'Only a bounded group of page reads may start together.')
         turn = self.store._row(snapshot.turn_id)
         conv = self.store.conversation(turn['conversation_id'])
         limits = self.store.execution.for_turn(snapshot.turn_id)
@@ -345,7 +352,7 @@ class HistoryStore:
                 or not 1 <= turn['calls'] < limits.calls
                 or turn['conversation_id'] != snapshot.conversation_id
                 or not conv.history_enabled or type(ordinal) is not int
-                or not 1 <= ordinal <= limits.operations
+                or ordinal < 1 or ordinal + len(following_web_reads) > limits.operations
                 or previous[0] != previous[1] or ordinal != previous[1] + 1
                 or unfinished):
             raise Failure('tool_limit', 'No operation is permitted under the saved execution policy.')
@@ -382,6 +389,9 @@ class HistoryStore:
                     arguments = encoded(record)
                 self.db.execute('INSERT INTO history_operations VALUES(?,?,?,?,?,?,NULL)',
                     (snapshot.turn_id, ordinal, call.id, call.name, arguments, 'started'))
+                for offset, sibling in enumerate(following_web_reads, 1):
+                    self.db.execute('INSERT INTO history_operations VALUES(?,?,?,?,?,?,NULL)',
+                        (snapshot.turn_id, ordinal + offset, sibling.id, sibling.name, sibling.arguments, 'started'))
         except sqlite3.IntegrityError:
             raise Failure('tool_limit', 'An operation was already reserved; nothing was replayed.') from None
 

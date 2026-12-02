@@ -29,7 +29,7 @@ package-dir = { "" = "src" }
 where = ["src"]
 
 [tool.setuptools.package-data]
-kejtu_next = ["adapters/web/*.cjs", "help/*.md", "starter_skills/*/SKILL.md", "shelf/*.json", "included_packages/*/plugin.json", "included_packages/*/skills/*/SKILL.md"]
+kejtu_next = ["adapters/web/*.cjs", "help/*.md", "starter_skills/*/SKILL.md", "shelf/*.json", "shelf/*/SKILL.md", "shelf/*/LICENSE", "shelf/*/PROVENANCE.md", "included_packages/*/plugin.json", "included_packages/*/skills/*/SKILL.md"]
 
 [tool.setuptools.dynamic]
 version = { attr = "kejtu_next.__version__" }

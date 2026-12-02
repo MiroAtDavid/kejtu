@@ -1,9 +1,10 @@
 # Kejtu's starter Shelf
 
-The app ships an offline catalogue of nine optional upstream packages.
+The app ships an offline catalogue of nine optional upstream packages and two bundled Kejtu adaptations.
 These optional packages start uninstalled. Projects, Learning & study and
-Development come with Kejtu. Optional package payloads are downloaded directly
+Development come with Kejtu. Upstream package payloads are downloaded directly
 from their original public GitHub repositories only when someone chooses Install.
+Improve a process and Project risks are bundled with their licences and provenance.
 There is no catalogue model call, account broker or mirrored package service.
 
 ## Sources and maintenance
@@ -12,7 +13,8 @@ There is no catalogue model call, account broker or mirrored package service.
 package directory, licence evidence, short presentation and setup requirements.
 The shipped snapshot lives at `src/kejtu_next/shelf/catalogue.json`. It records every
 selected file's size, Git blob identity and SHA256, the upstream licence paths and
-the ordinary package reader's description. Original skill files are never rewritten.
+the ordinary package reader's description. Original upstream skill files are never rewritten. The bundled adaptations are maintained in
+`src/kejtu_next/shelf/kejtu-improve-a-process` and `src/kejtu_next/shelf/kejtu-project-risks`, with their upstream provenance recorded there.
 
 Run `python3 tools/build_shelf_catalogue.py` in an environment with the skills
 extra installed. It reads the selected public sources, validates them with the
@@ -22,6 +24,45 @@ updating the maintained selection. Review the diff, update the matching source
 pins in `sources.json`, and rebuild. A failure leaves the previous snapshot intact.
 No refresh updates installed packages or credentials. New app catalogues can offer
 an update only for an installation already recorded as that exact Shelf entry.
+
+### Publishing a catalogue revision
+
+Review and qualify the full manifests for the new list. Give the list a sequence
+number greater than the last publication. Run this command locally with the
+dedicated signing key stored outside Git.
+
+```sh
+python tools/sign_shelf_catalogue.py reviewed-snapshot.json --sequence NUMBER --key /private/path/key.pem --destination staged-shelf
+```
+
+Copy the staged `manifests/` files and `catalogue.json` into
+`MiroAtDavid/kejtu-packages` on `main` in the same commit. Keep previous
+content-addressed manifests available to people who still have an older saved
+list. The app verifies the signature before replacing its local list and
+checks the selected manifest and upstream blobs at install time.
+
+### Adding a bundled skill
+
+Place the verified `SKILL.md`, `LICENSE` and `PROVENANCE.md` in
+`src/kejtu_next/shelf/<id>/`. The skill name and the distinct catalogue ID
+must match. Preserve the licence and record the original repository, pinned
+commit and upstream directory in the provenance. Add a source record to
+`sources.json` with `bundled` equal to the ID, an empty `path`,
+`upstream_path`, `license_files: ["LICENSE"]`, and the usual presentation,
+repository, commit and licence fields. The builder validates these files and
+produces their content pins and package description. Review the snapshot diff
+and test Browse installation, including reopening the installed revision with
+Web access off. Package data is included by the Shelf package-data rule in
+`pyproject.toml`.
+
+The normal builder downloads remote entries. To add local entries offline while
+retaining the existing remote pins, build each new bundled source with
+`build(source)` from `tools/build_shelf_catalogue.py`, append the validated
+results to the existing snapshot in source order, and recompute `revision` as
+the SHA256 of the concatenated entry digests encoded as UTF-8. Confirm every
+reused entry still corresponds exactly to its source record and review that the
+nine existing entries are unchanged. Use the normal builder when refreshing
+remote pins.
 
 Admission here means the original files and supported components are verified;
 it is not a security audit or a claim that a hosted service is free. Account access,

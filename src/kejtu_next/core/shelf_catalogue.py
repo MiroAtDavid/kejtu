@@ -13,6 +13,60 @@ from .skills import encode, path as relative, MAX_FILE, MAX_PACKAGE
 
 SNAPSHOT = Path(__file__).resolve().parents[1] / 'shelf' / 'catalogue.json'
 MAX_FILES = 256
+FEED_BASE = 'https://raw.githubusercontent.com/MiroAtDavid/kejtu-packages/main'
+FEED_URL = FEED_BASE + '/catalogue.json'
+PAGE_SIZE = 24
+
+
+def page(catalogue, offset=0, revision=None, query='', category=None, ids=None):
+    if revision is not None and revision != catalogue['revision']:
+        raise ValueError('The Shelf list changed. Reopen Browse to read the current revision.')
+    all_entries = catalogue['entries']
+    entries = all_entries
+    if ids is not None:
+        wanted = set(ids)
+        entries = [e for e in entries if e['id'] in wanted]
+    term = query.strip().casefold()
+    if term or category is not None:
+        entries = [e for e in entries if (category is None or e['category'] == category)
+                   and term in ' '.join((e['title'], e['summary'], e['publisher'])).casefold()]
+    if type(offset) is not int or not 0 <= offset <= len(entries):
+        raise ValueError('Invalid Shelf catalogue page.')
+    end = offset + PAGE_SIZE
+    result = dict(revision=catalogue['revision'], entries=entries[offset:end])
+    if len(all_entries) > PAGE_SIZE and ids is None:
+        result.update(total=len(entries), categories=list(dict.fromkeys(e['category'] for e in all_entries)))
+    if end < len(entries):
+        result['next_offset'] = end
+    return result
+
+
+def preview_digest(entry):
+    return hashlib.sha256(encode({k: entry[k] for k in PUBLIC}).encode()).hexdigest()
+
+
+def upstream_origin(url):
+    match = re.fullmatch(r'(https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/tree/([a-f0-9]{40})(?:/([^?#\s]+))?', url)
+    if not match:
+        raise ValueError('The Shelf listing needs a pinned upstream source.')
+    repository, commit, path = match.groups()
+    return dict(repository=repository, commit=commit, path=relative(path) if path else '')
+
+
+def install_manifest(identity, expected, *, get, check, deadline, preview=None):
+    try:
+        return selected(identity, expected)
+    except ValueError:
+        if not isinstance(expected, str) or not re.fullmatch('[0-9a-f]{64}', expected):
+            raise ValueError('Invalid Shelf manifest digest.') from None
+    raw = get(f'{FEED_BASE}/manifests/{expected}.json', 1024 * 1024, check=check, deadline=deadline)
+    entry = validate(json.loads(raw))
+    origin = upstream_origin(entry['source_url'])
+    if (entry['id'] != identity or entry['digest'] != expected or 'bundled' in entry
+            or preview is None or preview_digest(entry) != preview
+            or any(entry[k] != v for k, v in origin.items())):
+        raise ValueError('The manifest does not match the selected Shelf package.')
+    return entry
 PUBLIC = ('id', 'title', 'summary', 'publisher', 'category', 'requirements', 'license',
           'source_url', 'icon', 'bytes', 'digest', 'package')
 
@@ -29,6 +83,16 @@ def validate(entry):
             or entry['license'] not in ('MIT', 'Apache-2.0', 'ISC')
             or digest(entry) != entry['digest']):
         raise ValueError('The Shelf entry has an invalid identity or content pin.')
+    if 'bundled' in entry and (entry['id'] != entry['bundled'] or entry['path'] != ''
+            or {item['path'] for item in entry['files']} != {'SKILL.md', 'LICENSE', 'PROVENANCE.md'}):
+        raise ValueError('Invalid bundled Shelf package.')
+    if 'bundled' in entry:
+        upstream = relative(entry['upstream_path'])
+        if (not upstream or upstream != entry['upstream_path']
+                or entry['source_url'] != entry['repository'] + '/tree/' + entry['commit'] + '/' + upstream
+                or entry['license_files'] != ['LICENSE']
+                or any(item['mode'] != '100644' for item in entry['files'])):
+            raise ValueError('Invalid bundled Shelf provenance or file mode.')
     prefix = relative(entry['path']) + '/' if entry['path'] else ''
     files = entry['files']
     if not isinstance(files, list) or not 1 <= len(files) <= MAX_FILES:

@@ -9,6 +9,7 @@ import time
 from urllib.request import HTTPRedirectHandler
 
 from ...core.records import Failure, ModelProgress, Request, message_record
+from ._failures import failure_record, read_failure
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -144,24 +145,7 @@ async def request_bytes(request: Request, module: str, provider: str, *, spawn, 
                 if (alarm is not None and code == -alarm
                         or sys.platform == 'win32' and code == 124):
                     raise TimeoutError
-                reason = 'provider_unavailable'
-                try:
-                    reported = json.loads(body).get('_failure')
-                    if isinstance(reported, str) and reported in {
-                        'response_size', 'provider_http', 'provider_context_limit', 'provider_configuration', 'provider_state_integrity', 'invalid_response',
-                        'provider_auth', 'provider_balance', 'provider_rate_limit', 'credential_required',
-                        'credential_exposure', 'provider_filtered', 'provider_interrupted', 'unsupported_tool', 'invalid_tool_call',
-                        'image_input_unavailable', 'image_input_size', 'request_size'}:
-                        reason = reported
-                except (ValueError, AttributeError):
-                    pass
-                details = {
-                    'provider_state_integrity': 'Conversation state is inconsistent. This model request was not sent.',
-                    'image_input_unavailable': 'Image input is invalid or unavailable for this model. Use a supported PNG/JPEG with a supported Claude or OpenAI model, or DeepSeek Flash.',
-                    'image_input_size': 'This request contains too many images. Continue with fewer document pages.',
-                    'request_size': 'The provider request is too large. Continue with fewer document pages or smaller images.',
-                }
-                raise Failure(reason, details.get(reason, f'{provider} request failed; no retry was sent.'))
+                raise read_failure(body, provider, request.profile.generation_limit)
             if progress is not None:
                 if frames or final is None or failed_frame:
                     raise Failure('invalid_response', 'Provider stream ended without a complete result.')
@@ -169,8 +153,12 @@ async def request_bytes(request: Request, module: str, provider: str, *, spawn, 
             return bytes(body)
     except TimeoutError:
         raise
-    except OSError as error:
-        raise Failure('provider_unavailable', 'Local provider transport failed; no retry was sent.') from error
+    except OSError:
+        if process is None:
+            raise Failure('provider_worker_start',
+                'Kejtu could not start its local model worker. No model request was sent.') from None
+        raise Failure('provider_worker_io',
+            'Kejtu lost contact with its local model worker. The request’s outcome is unknown.') from None
     finally:
         if process is not None and process.returncode is None:
             # Only our child is signalled, and repeated cancellation cannot abandon it.
@@ -230,7 +218,7 @@ def worker(exchange) -> int:
             # watchdog still terminates with SIGALRM, independently of Python.
             print(json.dumps({'_failure': 'invalid_response'}))
     except Failure as error:
-        print(json.dumps({'_failure': error.code}))
+        print(json.dumps({'_failure': failure_record(error)}))
     except Exception:
         print(json.dumps({'_failure': 'invalid_response'}))
     finally:

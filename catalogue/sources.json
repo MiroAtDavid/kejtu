@@ -144,6 +144,42 @@
       "license_files": [
         "plugins/obsidian/LICENSE"
       ]
+    },
+    {
+      "id": "kejtu-improve-a-process",
+      "title": "Improve a process",
+      "publisher": "Kejtu adaptation of Anthropic",
+      "category": "Planning",
+      "summary": "Map a workflow, identify waste and measure improvements.",
+      "requirements": "No extra account. Describe your current process.",
+      "icon": "route",
+      "repository": "https://github.com/anthropics/knowledge-work-plugins",
+      "commit": "0c35ee357e67e634c5f63940294f05ad97225725",
+      "path": "",
+      "license": "Apache-2.0",
+      "license_files": [
+        "LICENSE"
+      ],
+      "bundled": "kejtu-improve-a-process",
+      "upstream_path": "operations/skills/process-optimization"
+    },
+    {
+      "id": "kejtu-project-risks",
+      "title": "Project risks",
+      "publisher": "Kejtu adaptation of Anthropic",
+      "category": "Planning",
+      "summary": "Identify project risks, prioritize them and decide what to do.",
+      "requirements": "No extra account. Describe your project plan.",
+      "icon": "route",
+      "repository": "https://github.com/anthropics/knowledge-work-plugins",
+      "commit": "0c35ee357e67e634c5f63940294f05ad97225725",
+      "path": "",
+      "license": "Apache-2.0",
+      "license_files": [
+        "LICENSE"
+      ],
+      "bundled": "kejtu-project-risks",
+      "upstream_path": "operations/skills/risk-assessment"
     }
   ]
 }

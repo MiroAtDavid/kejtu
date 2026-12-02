@@ -3,6 +3,8 @@
   import { onMount, onDestroy, tick } from "svelte";
   import Icon from "$lib/design/Icon.svelte";
   import { toPageTop } from "$lib/design/collection";
+  import { detailPageFade } from "$lib/design/page-fade";
+  import { navIndicator } from "$lib/design/nav-indicator";
   import {
     chooseFolder,
     identity,
@@ -75,6 +77,7 @@
    */
   export let ownerBusy = false;
   export let busy = false;
+  export let navigationLocked = false;
   export let active = true;
   export let entry: { filter?: ShelfFilter } = {};
   export let onOpenFiles: () => void = () => {};
@@ -84,7 +87,9 @@
     openPart("connection", name);
   let listBusy = false;
   let partBusy = false;
+  let readingOnEntry = false;
   $: busy = listBusy || partBusy;
+  $: navigationLocked = partBusy || (busy && !readingOnEntry);
   let lastEntry: typeof entry | null = null;
   let part: { kind: "skill" | "connection"; name: string } | null = null;
   let returnFocus: HTMLElement | null = null;
@@ -108,7 +113,7 @@
   }
   $: library = shelfLibrary(
     shelf?.items ?? [],
-    catalogue?.entries ?? [],
+    availableEntries,
     skills,
     connections?.servers ?? null,
   );
@@ -251,6 +256,13 @@
         ? "installed"
         : "list";
   let shownPage = "list";
+  $: destination = part
+    ? `part:${part.kind}:${part.name}`
+    : page === "package"
+      ? `package:${preview?.name}`
+      : page === "installed"
+        ? `installed:${selected}`
+        : `list:${view}`;
   $: if (page !== shownPage) {
     shownPage = page;
     void tick().then(() => toPageTop(root));
@@ -265,7 +277,7 @@
       installedQuery = "";
       filter = entry.filter ?? "All";
     }
-    if (!part) void refresh();
+    if (!part) void refreshList(true);
   } else if (!active) {
     wasActive = false;
     adding = false;
@@ -314,7 +326,7 @@
     : [];
   $: currentState = current ? packageState(current, currentParts) : "off";
   $: hasEnabledParts = currentParts.some((part) => part.state === "on");
-  $: currentEntry = catalogue?.entries.find(
+  $: currentEntry = availableEntries.find(
     (entry) => entry.id === current?.origin.catalogue_id,
   );
   $: currentOwner = current
@@ -324,7 +336,7 @@
   function ownerOf(item: ShelfInstallation) {
     return packageIdentity(
       item,
-      catalogue?.entries.find((entry) => entry.id === item.origin.catalogue_id),
+      availableEntries.find((entry) => entry.id === item.origin.catalogue_id),
     );
   }
   function packageTitle(id: string, identity: string) {
@@ -380,6 +392,7 @@
           ? caught.message
           : "The package operation could not be confirmed.";
     } finally {
+      readingOnEntry = false;
       listBusy = false;
     }
   }
@@ -401,6 +414,7 @@
     } catch {
       held = null;
     }
+    if (value) await readInstalledEntries(catalogue, value.items);
     shelf = value;
     packageError = value
       ? ""
@@ -412,11 +426,64 @@
     if (selected && value && !value.items.some((item) => item.id === selected))
       selected = "";
   }
-  async function refresh() {
+  function refresh() {
+    return refreshList(false);
+  }
+
+  let installedEntries: ShelfCatalogueEntry[] = [];
+  $: availableEntries = [...(catalogue?.entries ?? []), ...installedEntries];
+
+  async function readInstalledEntries(
+    first: ShelfCatalogue | null,
+    items: ShelfInstallation[],
+  ) {
+    if (!first?.next_offset) return;
+    const known = new Set(first.entries.map((entry) => entry.id));
+    const missing = [
+      ...new Set(
+        items
+          .map((item) => item.origin.catalogue_id)
+          .filter((id): id is string => !!id && !known.has(id)),
+      ),
+    ];
+    const found: ShelfCatalogueEntry[] = [];
+    for (let i = 0; i < missing.length; i += 24) {
+      const result = await request("shelf.catalogue", {
+        revision: first.revision,
+        ids: missing.slice(i, i + 24),
+      });
+      found.push(...result.entries);
+    }
+    if (catalogue?.revision === first.revision) installedEntries = found;
+  }
+
+  function refreshBrowse() {
+    return action(async () => {
+      try {
+        const first = await request("shelf.catalogue_refresh", {});
+        if (catalogue?.revision !== first.revision) installedEntries = [];
+        catalogue = first;
+        const categories =
+          first.categories ?? first.entries.map((entry) => entry.category);
+        if (!categories.includes(shelfCategory)) shelfCategory = "All";
+        catalogueError = "";
+        notice = "Shelf list refreshed.";
+      } catch (caught) {
+        catalogueError =
+          caught instanceof Error
+            ? caught.message
+            : "The Shelf list could not be refreshed.";
+      }
+    });
+  }
+  async function refreshList(onEntry: boolean) {
     collision = "";
     await action(async () => {
+      readingOnEntry = onEntry;
       try {
-        catalogue = await request("shelf.catalogue", {});
+        const first = await request("shelf.catalogue", {});
+        if (catalogue?.revision !== first.revision) installedEntries = [];
+        catalogue = first;
         catalogueError = "";
       } catch {
         catalogueError =
@@ -478,6 +545,8 @@
   function resetList(next: "installed" | "browse") {
     dismiss();
     view = next;
+    if (next === "installed" && shelf && catalogue?.next_offset)
+      void readInstalledEntries(catalogue, shelf.items).catch(() => {});
     selected = "";
     collapsedParts = "";
     removing = false;
@@ -856,8 +925,9 @@
 
 <section
   class="packages collection-page"
-  class:quiet={busy && quiet}
+  class:refreshing={busy && quiet}
   aria-label="Shelf"
+  use:detailPageFade={active ? destination : null}
   bind:this={root}
 >
   {#if part}
@@ -962,7 +1032,7 @@
           >
         </div>
         {#if current.origin.catalogue_id}
-          {@const available = catalogue?.entries.find(
+          {@const available = availableEntries.find(
             (entry) => entry.id === current!.origin.catalogue_id,
           )}
           {#if available && available.digest !== current.origin.catalogue_digest}
@@ -999,7 +1069,7 @@
           {/if}
         {/if}
         {#if setupAccount?.installation === current.id}
-          <!-- Account setup keeps the look it has in Settings → Connections. -->
+          <!-- Account setup keeps the look it has in Shelf → Installed → Connections. -->
           <section class="settings-page" aria-label="Finish package setup">
             <h4>Connect {setupAccount.server}</h4>
             {#key setupAccount.server}
@@ -1138,7 +1208,7 @@
             >{/if}
         {/if}
         <div class="actions">
-          {#if current.origin.kind === "folder"}<button
+          {#if current.origin.kind === "folder" && !current.origin.catalogue_id}<button
               disabled={busy || ownerBusy}
               on:click={() => look(current!.origin.directory ?? "", current)}
               >Look for an update</button
@@ -1260,7 +1330,9 @@
           <h4>Install again</h4>
           <ul class="parts">
             {#each data.restored.reinstall as item (item.installation_id)}<li>
-                <strong>{packageTitle(item.installation_id, item.identity)}</strong>
+                <strong
+                  >{packageTitle(item.installation_id, item.identity)}</strong
+                >
                 <span class="cp-hint"
                   >Download its pinned programs again. Data included in the
                   backup stays with this installation.</span
@@ -1299,7 +1371,9 @@
           <ul class="parts">
             {#each data.restored.data_not_in_backup as item (item.installation_id)}<li
               >
-                <strong>{packageTitle(item.installation_id, item.identity)}</strong>
+                <strong
+                  >{packageTitle(item.installation_id, item.identity)}</strong
+                >
                 <span class="cp-hint"
                   >{size(item.bytes)} of its own data was left out of the backup by
                   choice.</span
@@ -1336,6 +1410,7 @@
           <input
             type="search"
             aria-label="Find a package"
+            maxlength="256"
             bind:value={shelfQuery}
             placeholder="Find"
           />
@@ -1353,7 +1428,8 @@
         aria-label="Refresh"
         title="Refresh"
         disabled={busy}
-        on:click={refresh}><Icon name="refresh" size={14} /></button
+        on:click={view === "browse" ? refreshBrowse : refresh}
+        ><Icon name="refresh" size={14} /></button
       >
     </div>
 
@@ -1362,8 +1438,9 @@
           {catalogueError}
         </p>{/if}
       {#if catalogue}<PackageShelf
-          entries={catalogue.entries}
+          {catalogue}
           installed={shelf?.items ?? []}
+          {active}
           {busy}
           {ownerBusy}
           query={shelfQuery}
@@ -1379,7 +1456,12 @@
 
     {#if (shelf || packageError) && view === "installed"}
       <h3 class="cp-sr">Installed</h3>
-      <div class="cp-chips" role="group" aria-label="Installed types">
+      <div
+        class="cp-chips"
+        role="group"
+        aria-label="Installed types"
+        use:navIndicator={'.cp-chip[aria-pressed="true"]'}
+      >
         {#each filters as choice}<button
             class="cp-chip"
             aria-pressed={filter === choice}
@@ -1394,66 +1476,70 @@
       {#if !connections}<p class="cp-note" role="alert">
           Connections could not be read. Refresh to check again.
         </p>{/if}
-      {#if filter === "Skills"}
-        <fieldset class="shelf-controls" disabled={listBusy}>
-          <Skills
-            bind:adding={skillAdding}
-            filter={installedQuery}
-            owners={library.skillOwners}
-            {ownerBusy}
-            bind:busy={partBusy}
-            onOpenItem={onOpenSkills}
-            bind:saved={skillStatus}
-          />
-        </fieldset>
-      {:else if filter === "Connections"}
-        <fieldset class="shelf-controls" disabled={listBusy}>
-          <Connections
-            bind:adding={connectionAdding}
-            filter={installedQuery}
-            owners={library.connectionOwners}
-            {ownerBusy}
-            {active}
-            bind:busy={partBusy}
-            {onOpenFiles}
-            onOpenItem={onOpenConnections}
-            bind:saved={connections}
-          />
-        </fieldset>
-      {:else if shelf}
-        <div class="package-list cp-cards">
-          {#each visibleRows as row (row.kind + ":" + row.id)}
-            <ShelfCard
-              title={row.title}
-              state={row.state}
-              summary={row.summary}
-              icon={row.icon}
-              category={row.category ?? ""}
-              packageId={row.kind === "package" ? row.id : undefined}
-              part={row.kind + ":" + row.id}
-              disabled={busy}
-              onOpen={() => {
-                if (row.kind === "skill") onOpenSkills(row.id);
-                else if (row.kind === "connection") onOpenConnections(row.id);
-                else {
-                  const item = shelf?.items.find((item) => item.id === row.id);
-                  if (item) choose(item);
-                }
-              }}
+      <div use:detailPageFade={active ? filter : null}>
+        {#if filter === "Skills"}
+          <fieldset class="shelf-controls" disabled={listBusy}>
+            <Skills
+              bind:adding={skillAdding}
+              filter={installedQuery}
+              owners={library.skillOwners}
+              {ownerBusy}
+              bind:busy={partBusy}
+              onOpenItem={onOpenSkills}
+              bind:saved={skillStatus}
             />
-          {/each}
-        </div>
-        {#if !visibleRows.length && skills && connections && shelf.complete}
-          <p class="cp-empty">
-            {installedQuery.trim() || filter !== "All"
-              ? "No matching items."
-              : "Nothing is installed yet."}
-          </p>
+          </fieldset>
+        {:else if filter === "Connections"}
+          <fieldset class="shelf-controls" disabled={listBusy}>
+            <Connections
+              bind:adding={connectionAdding}
+              filter={installedQuery}
+              owners={library.connectionOwners}
+              {ownerBusy}
+              {active}
+              bind:busy={partBusy}
+              {onOpenFiles}
+              onOpenItem={onOpenConnections}
+              bind:saved={connections}
+            />
+          </fieldset>
+        {:else if shelf}
+          <div class="package-list cp-cards">
+            {#each visibleRows as row (row.kind + ":" + row.id)}
+              <ShelfCard
+                title={row.title}
+                state={row.state}
+                summary={row.summary}
+                icon={row.icon}
+                category={row.category ?? ""}
+                packageId={row.kind === "package" ? row.id : undefined}
+                part={row.kind + ":" + row.id}
+                disabled={busy}
+                onOpen={() => {
+                  if (row.kind === "skill") onOpenSkills(row.id);
+                  else if (row.kind === "connection") onOpenConnections(row.id);
+                  else {
+                    const item = shelf?.items.find(
+                      (item) => item.id === row.id,
+                    );
+                    if (item) choose(item);
+                  }
+                }}
+              />
+            {/each}
+          </div>
+          {#if !visibleRows.length && skills && connections && shelf.complete}
+            <p class="cp-empty">
+              {installedQuery.trim() || filter !== "All"
+                ? "No matching items."
+                : "Nothing is installed yet."}
+            </p>
+          {/if}
         {/if}
-      {/if}
-      {#if shelf && !shelf.complete}<p class="cp-hint waiting">
-          More packages are installed than this list shows.
-        </p>{/if}
+        {#if shelf && !shelf.complete}<p class="cp-hint waiting">
+            More packages are installed than this list shows.
+          </p>{/if}
+      </div>
     {/if}
   {/if}
 
@@ -1475,10 +1561,6 @@
 <style>
   .packages {
     min-width: 0;
-  }
-  .quiet :global(button:disabled) {
-    opacity: 1;
-    animation: none;
   }
   .shelf-controls {
     min-width: 0;

@@ -1,4 +1,5 @@
 import type { Results, Turn } from "$lib/api/wire.generated";
+import { actionLabel } from "./action-label";
 
 export type Stream = Results["turn.stream"];
 /** One current-turn buffer; final body storage remains authoritative. */
@@ -70,17 +71,22 @@ export async function savedBody(
   };
 }
 
-export function phaseLabel(phase?: Stream["phase"]): string {
+export function phaseLabel(
+  phase?: Stream["phase"],
+  activity?: Stream["activity"],
+): string {
+  const action = actionLabel(activity);
+  if (action) return action;
+  if (phase === "preparing") return "Preparing the conversation…";
+  if (phase === "waiting" || phase === "thinking") return "Thinking…";
   if (phase === "searching") return "Searching the web…";
   if (phase === "connecting") return "Using a connected tool…";
   if (phase === "reading") return "Reading a page…";
-  return phase === "thinking"
-    ? "Thinking…"
-    : phase === "tools"
-      ? "Using tools…"
-      : phase === "writing"
-        ? "Writing…"
-        : phase === "finishing"
-          ? "Finishing…"
-          : "Preparing a response…";
+  return phase === "tools"
+    ? "Preparing a tool call…"
+    : phase === "writing"
+      ? "Writing…"
+      : phase === "finishing"
+        ? "Finishing…"
+        : "Preparing a response…";
 }

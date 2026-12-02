@@ -14,7 +14,7 @@ from .workspace import FIELDS, decode
 def enabled(controls):
     if controls is None:return False
     settings=controls.store.settings()['settings']
-    return settings['model_read'] and settings['university_enabled']
+    return settings['model_read']
 
 
 class WorkspaceSession:
@@ -26,6 +26,21 @@ class WorkspaceSession:
         self.reads=set()
         self.sources=set()
         self.user=self.store.store.turn(turn_id).user
+        self.browser = None
+        self.browser_folder = self._project_folder()
+
+    def _project_folder(self):
+        link = self.store.conversation_project(self.cid)
+        if link['module_available']:
+            module = link['module_id']
+            folder = self.store._live('course', module)['data'].get('folder')
+            if folder:
+                return module, folder
+        return None
+
+    async def close(self):
+        if self.browser is not None:
+            await self.browser.close()
 
     def check(self):
         if self.store.epoch()!=self.revision or not enabled(self.controls):
@@ -34,6 +49,8 @@ class WorkspaceSession:
             raise Failure('workspace_forbidden','Conversation execution permission was revoked.')
         if self._files_epoch()!=self.files_revision:
             raise Failure('workspace_changed','Files permissions changed; previously delivered workspace sources cannot be reused in this turn.')
+        if self.browser is not None and self._project_folder() != self.browser_folder:
+            raise Failure('workspace_changed', 'The module or its shared folder changed. Open the page in a new turn.')
 
     def _files_epoch(self):
         files=self.controls.materials.files
@@ -51,14 +68,18 @@ class WorkspaceSession:
 
     def project_context(self):
         self.check()
-        if not self.store.settings()['settings']['university_enabled']:return None
         link=self.store.conversation_project(self.cid)
         if not link['available'] and not link['module_available']:return None
         context=dict(project_id=link['project_id'],title=link['title'])
         if link['module_available']:
             context.update(module_id=link['module_id'],module_title=link['module_title'])
         label='Current conversation project/module' if link['module_available'] else 'Current conversation project'
-        return (label+' (quoted metadata): '+json.dumps(context,ensure_ascii=False))
+        context_text = label+' (quoted metadata): '+json.dumps(context,ensure_ascii=False)
+        if (self.browser_folder and self.controls.html_preview is not None
+                and supported(self.ledger.profile.provider, self.ledger.profile.model)):
+            context_text += ('\nFor visual checks of local HTML, university action materials.screenshot '
+                             'opens a relative path in this module. Use describe for the browser actions.')
+        return context_text
 
     def clear_reads(self):
         self.reads.clear();self.sources.clear()
@@ -91,11 +112,17 @@ class WorkspaceSession:
         self.check()
         if name!='university':raise Failure('workspace_arguments','Unsupported workspace tool.')
         settings=self.store.settings()['settings']
-        if not settings['university_enabled']:raise Failure('university_disabled','Enable University in the local workspace settings.')
         action=args['action']
         if action not in READS|{'describe','record.save','operation.lookup'}:
             raise Failure('workspace_forbidden','This operation is a local control, not a conversation tool.')
         payload={} if action=='describe' else decode(action,args['payload_json'])
+        if action == 'materials.screenshot':
+            if not self.browser_folder or self._project_folder() != self.browser_folder:
+                raise Failure('project_browser_scope', 'Select a module with a shared Resources folder in this chat, then ask again.')
+            if not supported(self.ledger.profile.provider, self.ledger.profile.model):
+                raise Failure('project_browser_vision', 'Choose an image-capable model to inspect a local webpage screenshot.')
+            if self.controls.html_preview is None:
+                raise Failure('material_preview', 'The local preview browser is unavailable.')
         if action=='describe' and args['payload_json'].strip()!='{}':
             raise Failure('workspace_arguments','describe takes an empty JSON object.')
         if action=='record.save':
@@ -130,6 +157,12 @@ class WorkspaceSession:
         return dict(actions={key:dict(required=sorted(required),optional=sorted(optional))
                     for key,(required,optional) in FIELDS.items() if key in READS|{'record.save','operation.lookup'}},
             section_discovery='Use record.page with kind=course and project_id to list only that project’s modules and resource folders, then materials.list/read for an exact module. Files access still applies.',
+            project_screenshots='materials.screenshot returns an image after each action in one offline browser for this turn. '
+                'Open with {"action":"open","path":"site/index.html"}. The path is relative to this chat’s module Resources. '
+                'Open accepts width/height (default 1024 by 720) and theme (light/dark). Click with action=click and '
+                'viewport pixel x,y. Scroll takes x,y,dx,dy. Key takes key, text takes text, and resize takes width,height and optional theme. '
+                'Use include_image=false on intermediate actions to save context. Use action=screenshot for the current view. '
+                'Open again to load saved edits.',
             conversation_discovery='conversation.page returns linked conversation identities without message content. Add module_id to project_id for a module’s conversations; project_id=null is only for a standalone module. Omit module_id for the whole project. When search_memory supports conversation_id, use that filter to search relevant originals under existing recall permissions and exclusions.',
             records={name:[field.name for field in fields(record)] for name,record in
                      [('semester',Semester),('course',Course),('event',Event)]},
@@ -153,7 +186,10 @@ class WorkspaceSession:
     async def operation(self,name,args,maximum,budget):
         self.check()
         def fit(result):
-            if not budget.fits(result):raise Failure('workspace_result_capacity','The complete result does not fit; no workspace mutation committed. Request a smaller exact page.')
+            if not budget.fits(result):
+                if result.get('kind') == 'project_screenshot':
+                    raise Failure('workspace_result_capacity', 'The page action ran. Its screenshot did not fit in the remaining context. Use the earlier views or continue in a fresh turn.')
+                raise Failure('workspace_result_capacity','The complete result does not fit; no workspace mutation committed. Request a smaller exact page.')
             return result
         try:
             self.preflight(name,args)
@@ -168,6 +204,11 @@ class WorkspaceSession:
                 payload['maximum']=min(payload.get('maximum',16384),max(1,maximum-2048))
             if action=='conversation.page':
                 result=self.store.project_conversations(payload['project_id'],module_id=payload.get('module_id'),offset=payload.get('offset',0),limit=payload.get('limit',25),titles=False)
+            elif action == 'materials.screenshot':
+                if self.browser is None:
+                    self.browser = self.controls.html_preview.for_chat(self.check)
+                result = await self.browser.screenshot(self.browser_folder[0], self.tid, payload)
+                self.check()  # A grant or module can change while Chromium is rendering.
             else:result=await self.controls.execute(action,payload,origin=origin,fit=fit)
             self.revision=self.store.epoch()
             if action=='snapshot':

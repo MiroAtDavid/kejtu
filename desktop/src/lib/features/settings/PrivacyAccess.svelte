@@ -4,14 +4,14 @@
   import type { AccessSettings, Arguments } from "$lib/api/wire.generated";
   import { choiceSelect } from "$lib/design/choice-select";
   import PreferenceRecall from "../notebook/PreferenceRecall.svelte";
+  import { createWorkspace, type Workspace } from "../workspace/workspace";
   import AccessRecovery from "./AccessRecovery.svelte";
 
   export let stateId: string;
   export let busy = false;
   export let locked = false;
-  export let onOpen: (
-    panel: "files" | "web" | "connections" | "workspace" | "notes",
-  ) => void = () => {};
+  export let workspace: Workspace = createWorkspace();
+  export let onOpenNotes: () => void = () => {};
   export let hasConversation = false;
   type Feature = "people" | "reminders" | "tasks";
   const features: { id: Feature; title: string; description: string }[] = [
@@ -34,28 +34,6 @@
         "Let Kejtu read and manage your task list. Local task controls remain available when this is off.",
     },
   ];
-  const destinations = [
-    {
-      id: "files" as const,
-      label: "Files & folders",
-      hint: "Choose shared folders and file permissions",
-    },
-    {
-      id: "web" as const,
-      label: "Web access",
-      hint: "Search, browsing and providers",
-    },
-    {
-      id: "connections" as const,
-      label: "Connected tools",
-      hint: "Browser and other tool permissions",
-    },
-    {
-      id: "workspace" as const,
-      label: "Study & workspace",
-      hint: "Study features, calendars and workspace access",
-    },
-  ];
   const journal = `kejtu-next.access-settings.v1.${stateId}`;
   let saved: AccessSettings | null = null;
   let choices: Record<Feature, string> = {
@@ -73,9 +51,70 @@
   $: editing = saved
     ? features.find(({ id }) => choices[id] !== (saved![id] ?? ""))?.id
     : undefined;
+  let plannerDraft: { choice: string; revision: number } | null = null;
+  $: snapshot = $workspace.snapshot;
+  $: plannerAccess =
+    !snapshot?.settings.university_enabled || !snapshot.settings.model_read
+      ? "off"
+      : snapshot.settings.model_write
+        ? "edit"
+        : "read";
+  $: plannerValue = plannerDraft?.choice ?? plannerAccess;
   $: locked =
-    working || uncertain || !!editing || preferenceLock || recoveryLock;
-  $: blocked = busy || working || uncertain || preferenceLock || recoveryLock;
+    working ||
+    uncertain ||
+    !!editing ||
+    preferenceLock ||
+    recoveryLock ||
+    !!plannerDraft;
+  $: blocked =
+    busy ||
+    working ||
+    uncertain ||
+    preferenceLock ||
+    recoveryLock ||
+    !!plannerDraft;
+  $: plannerBlocked =
+    busy ||
+    working ||
+    uncertain ||
+    !!editing ||
+    preferenceLock ||
+    recoveryLock ||
+    $workspace.busy ||
+    !!$workspace.pending;
+
+  function choosePlanner(choice: string) {
+    if (!snapshot || plannerBlocked) return;
+    plannerDraft =
+      choice === plannerAccess
+        ? null
+        : { choice, revision: plannerDraft?.revision ?? snapshot.revision };
+    error = notice = "";
+  }
+  async function savePlanner() {
+    if (!plannerDraft || !snapshot || plannerBlocked) return;
+    if (snapshot.revision !== plannerDraft.revision) {
+      error =
+        "These settings changed elsewhere. Discard your choice to see the saved access.";
+      return;
+    }
+    const result = await workspace.mutate("settings.save", {
+      settings: {
+        ...snapshot.settings,
+        university_enabled: true,
+        model_read: plannerDraft.choice !== "off",
+        model_write: plannerDraft.choice === "edit",
+      },
+      expected_revision: plannerDraft.revision,
+      expected_layout_revision: snapshot.layout_revision,
+    });
+    if (result) {
+      plannerDraft = null;
+      error = "";
+      notice = "Projects and calendar access saved for all conversations.";
+    }
+  }
 
   function accept(value: AccessSettings) {
     saved = value;
@@ -147,9 +186,6 @@
   function discard() {
     if (!working && !uncertain && saved) accept(saved);
   }
-  function open(panel: Parameters<typeof onOpen>[0]) {
-    if (!locked && !busy) onOpen(panel);
-  }
   onMount(() => {
     void load();
     return () => {
@@ -164,11 +200,15 @@
     Choose what Kejtu can use. Save once for existing and new conversations;
     your choices stay after a restart.
   </p>
-  <AccessRecovery {stateId} {busy} bind:locked={recoveryLock} />
+  <AccessRecovery
+    {stateId}
+    busy={busy || !!plannerDraft}
+    bind:locked={recoveryLock}
+  />
   <h3>Across your conversations</h3>
   <p class="muted">
-    Until you choose an app-wide setting, each conversation keeps its previous
-    permissions. No access is enabled automatically.
+    People, reminders and tasks keep their previous conversation permissions
+    until you choose an app-wide setting.
   </p>
   <div class="access-list">
     {#each features as feature (feature.id)}
@@ -215,6 +255,44 @@
         </div>
       </div>
     {/each}
+    {#if snapshot}
+      <div class="access-row">
+        <div>
+          <h4>Projects and calendar</h4>
+          <p class="muted">
+            Let Kejtu read or update your projects and schedule in conversation.
+          </p>
+        </div>
+        <div class="access-control">
+          <select
+            aria-label="Projects and calendar access"
+            use:choiceSelect={plannerValue}
+            value={plannerValue}
+            disabled={plannerBlocked}
+            on:change={(event) => choosePlanner(event.currentTarget.value)}
+          >
+            <option value="edit">Read and update</option>
+            <option value="read">Read only</option>
+            <option value="off">Off</option>
+          </select>
+          {#if plannerDraft}
+            <div class="row-actions">
+              <button disabled={plannerBlocked} on:click={savePlanner}
+                >Save access</button
+              >
+              <button
+                class="plain"
+                disabled={plannerBlocked}
+                on:click={() => {
+                  plannerDraft = null;
+                  error = "";
+                }}>Discard change</button
+              >
+            </div>
+          {/if}
+        </div>
+      </div>
+    {/if}
   </div>
   <p class="muted">
     These choices keep existing memory restrictions. A conversation without
@@ -229,30 +307,25 @@
     >{/if}
 
   <PreferenceRecall
-    busy={busy || working || uncertain || !!editing || recoveryLock}
+    busy={busy ||
+      working ||
+      uncertain ||
+      !!editing ||
+      !!plannerDraft ||
+      recoveryLock}
     bind:locked={preferenceLock}
   />
   {#if hasConversation}<button
       class="plain"
       disabled={locked || busy}
-      on:click={() => open("notes")}>Review saved notes →</button
+      on:click={() => {
+        if (!locked && !busy) onOpenNotes();
+      }}>Review saved notes →</button
     >{/if}
-  <h3>Other access settings</h3>
   <p class="muted">
-    These settings already stay saved. Open the relevant page to review or
-    change them.
+    Manage shared folders in Files, browsing in Web, and connected tools on the
+    Shelf.
   </p>
-  <div class="access-links">
-    {#each destinations as destination}<button
-        class="plain"
-        disabled={locked || busy}
-        on:click={() => open(destination.id)}
-        ><span
-          ><strong>{destination.label}</strong><small>{destination.hint}</small
-          ></span
-        ><span aria-hidden="true">›</span></button
-      >{/each}
-  </div>
 </section>
 
 <style>
@@ -292,28 +365,6 @@
     gap: 5px;
     margin-top: 10px;
   }
-  .access-links {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    column-gap: 30px;
-  }
-  .access-links button {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    text-align: left;
-    padding: 16px 0;
-    border: 0;
-    border-top: 1px solid var(--ke-border);
-    border-radius: 0;
-  }
-  strong {
-    font-weight: 500;
-  }
-  small {
-    display: block;
-    margin-top: 3px;
-  }
   @media (max-width: 800px) {
     .access-row {
       grid-template-columns: 1fr;
@@ -321,9 +372,6 @@
     }
     .access-control {
       max-width: 300px;
-    }
-    .access-links {
-      grid-template-columns: 1fr;
     }
   }
 </style>

@@ -17,6 +17,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use crate::{backend_process::OwnedChild, private_file, transport, wire};
 
 static REQUEST_COUNTER: AtomicU64 = AtomicU64::new(1);
+const STORE_SCHEMA_VERSION: u32 = 45;
 
 /// Window title for the development runtime. Owned by the frontend route
 /// (`routes/+page.svelte`); the renderer receipt must echo it exactly.
@@ -125,6 +126,76 @@ fn pin_path(state: &Path) -> PathBuf {
     state.with_extension("identity.json")
 }
 
+fn expected_state_id(state: &Path) -> Result<String, String> {
+    let mut saved = String::new();
+    fs::File::open(pin_path(state))
+        .and_then(|file| file.take(33).read_to_string(&mut saved))
+        .map_err(|_| "expected state identity missing or unreadable; initialization is explicit")?;
+    if saved.len() != 32
+        || !saved
+            .bytes()
+            .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+    {
+        return Err("expected state identity malformed".into());
+    }
+    Ok(saved)
+}
+
+/// Called only on an existing archive selected by the installed Linux launcher.
+/// The header is a routing hint. The upgrade owner checks the locked archive,
+/// identity, journal, exact schema and verified backup before it can commit.
+#[cfg(target_os = "linux")]
+fn prepare_installed_archive(candidate: &Path, state: &Path) -> Result<(), String> {
+    let mut header = [0; 100];
+    fs::File::open(state.join("core.sqlite3"))
+        .and_then(|mut file| file.read_exact(&mut header))
+        .map_err(|_| "Kejtu could not read the existing archive header.")?;
+    if &header[..16] != b"SQLite format 3\0" {
+        return Err("Kejtu could not recognize the existing archive format.".into());
+    }
+    let version = u32::from_be_bytes(header[60..64].try_into().unwrap());
+    if version == STORE_SCHEMA_VERSION {
+        return Ok(());
+    }
+    if version > STORE_SCHEMA_VERSION {
+        return Err(
+            "This archive needs a newer version of Kejtu. Install that version to open it.".into(),
+        );
+    }
+    let expected = expected_state_id(state)?;
+    let backup = state.with_file_name(format!("archive-upgrade-{version}-{}", request_id()));
+    let output = Command::new(backend_python(candidate))
+        .current_dir(candidate)
+        .env("PYTHONPATH", candidate.join("src"))
+        .args(["-B", "-m", "kejtu_next", "upgrade-store", "--state-dir"])
+        .arg(state)
+        .args(["--expected-state-id", &expected, "--backup-dir"])
+        .arg(&backup)
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|_| {
+            "Kejtu could not start the archive upgrade. Check the package installation."
+        })?;
+    if output.status.success() {
+        return Ok(());
+    }
+    let failure = serde_json::from_slice::<Value>(&output.stderr).unwrap_or(Value::Null);
+    let detail = failure["detail"]
+        .as_str()
+        .filter(|s| s.len() <= 512 && !s.chars().any(char::is_control));
+    let reason = match failure["reason"].as_str() {
+        Some("configuration_or_store_error") | None => {
+            "Check free disk space and write access to your Kejtu data folder."
+        }
+        _ => detail.unwrap_or("The archive could not be verified."),
+    };
+    let mut message = format!("Kejtu could not finish updating your archive. {reason}");
+    if backup.is_dir() {
+        message.push_str(&format!(" Recovery files: {}", backup.display()));
+    }
+    Err(message)
+}
+
 fn write_private(path: &Path, raw: &[u8]) -> Result<(), String> {
     private_file::write(path, raw).map_err(|error| error.to_string())
 }
@@ -155,6 +226,12 @@ impl Backend {
 
     pub async fn start() -> Result<Self, String> {
         if let Some(package) = crate::package_startup::installed()? {
+            #[cfg(target_os = "linux")]
+            if !package.initialize {
+                // A verified backup can take minutes. Complete it before the
+                // separate, bounded native-server readiness handshake starts.
+                prepare_installed_archive(&package.root, &package.state)?;
+            }
             return Self::start_selected_with_standing(
                 &package.root,
                 package.state,
@@ -276,17 +353,7 @@ impl Backend {
             }
             None
         } else {
-            let saved = fs::read_to_string(&pin).map_err(|_| {
-                "expected state identity missing; initialization is explicit".to_string()
-            })?;
-            if saved.len() != 32
-                || !saved
-                    .bytes()
-                    .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
-            {
-                return Err("expected state identity malformed".into());
-            }
-            Some(saved)
+            Some(expected_state_id(&state_dir)?)
         };
         let python = backend_python(candidate);
         let provider_mode = match selected
@@ -473,7 +540,8 @@ impl Backend {
             || data.get("process_instance_id").and_then(Value::as_str) != Some(process_id.as_str())
             || data.get("build_fingerprint").and_then(Value::as_str)
                 != Some(env!("R013_BUILD_SHA256"))
-            || data.get("store_schema_version").and_then(Value::as_u64) != Some(44)
+            || data.get("store_schema_version").and_then(Value::as_u64)
+                != Some(u64::from(STORE_SCHEMA_VERSION))
         {
             let _ = backend.child.kill();
             return Err("candidate identity incompatible".into());

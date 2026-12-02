@@ -1,5 +1,5 @@
 {
-  "protocol": "kejtu.native.v73",
+  "protocol": "kejtu.native.v85",
   "id_pattern": "^[0-9a-f]{32}$",
   "bounds": {
     "control_request_bytes": 1048576,
@@ -1157,9 +1157,12 @@
             "input_estimate": "integer",
             "input_tokens": "?integer",
             "output_tokens": "?integer",
-            "finish_reason": "?label"
+            "finish_reason": "?label",
+            "cached_input_tokens": "?integer"
           },
-          "optional": []
+          "optional": [
+            "cached_input_tokens"
+          ]
         },
         {
           "fields": {
@@ -1494,9 +1497,12 @@
         "providers": {
           "items": "provider_descriptor",
           "max": 50
-        }
+        },
+        "research_model": "research_model"
       },
-      "optional": []
+      "optional": [
+        "research_model"
+      ]
     },
     "stream_page": {
       "fields": {
@@ -1517,6 +1523,7 @@
           "type": "string",
           "enum": [
             "preparing",
+            "waiting",
             "thinking",
             "writing",
             "tools",
@@ -1540,9 +1547,43 @@
         },
         "caught_up": "bool",
         "body_id": "?id",
-        "sha256": "?digest"
+        "sha256": "?digest",
+        "activity": {
+          "fields": {
+            "elapsed_seconds": "integer",
+            "operation": {
+              "type": "string",
+              "max_bytes": 64
+            },
+            "action": {
+              "type": "string",
+              "max_bytes": 128
+            },
+            "connection": {
+              "type": "string",
+              "max_bytes": 64
+            },
+            "skill": {
+              "type": "string",
+              "max_bytes": 256
+            }
+          },
+          "optional": [
+            "operation",
+            "action",
+            "connection",
+            "skill"
+          ]
+        },
+        "recent_tools": {
+          "items": "recent_tool",
+          "max": 6
+        }
       },
-      "optional": []
+      "optional": [
+        "activity",
+        "recent_tools"
+      ]
     },
     "exchange_receipt": {
       "fields": {
@@ -2346,9 +2387,24 @@
         "connection_read_folders": {
           "items": "file_dependency",
           "max": 256
+        },
+        "terminal_access": {
+          "fields": {
+            "folders": {
+              "items": "shared_folder",
+              "max": 49
+            },
+            "read_only_limits": {
+              "items": "file_path",
+              "max": 16
+            }
+          },
+          "optional": []
         }
       },
-      "optional": []
+      "optional": [
+        "terminal_access"
+      ]
     },
     "research_delete_receipt": {
       "fields": {
@@ -3614,9 +3670,22 @@
         "entries": {
           "items": "shelf_catalogue_entry",
           "max": 32
+        },
+        "next_offset": "integer",
+        "total": "integer",
+        "categories": {
+          "items": {
+            "type": "string",
+            "max_bytes": 64
+          },
+          "max": 2048
         }
       },
-      "optional": []
+      "optional": [
+        "next_offset",
+        "total",
+        "categories"
+      ]
     },
     "update_status": {
       "fields": {
@@ -3656,6 +3725,46 @@
         "low",
         "medium",
         "high"
+      ]
+    },
+    "research_model": {
+      "fields": {
+        "provider": "provider",
+        "model": {
+          "type": "string",
+          "max_bytes": 1024
+        }
+      },
+      "optional": []
+    },
+    "recent_tool": {
+      "fields": {
+        "operation": {
+          "type": "string",
+          "max_bytes": 64
+        },
+        "action": {
+          "type": "string",
+          "max_bytes": 128
+        },
+        "connection": {
+          "type": "string",
+          "max_bytes": 64
+        },
+        "skill": {
+          "type": "string",
+          "max_bytes": 256
+        },
+        "count": {
+          "type": "integer",
+          "min": 1,
+          "max": 9007199254740991
+        }
+      },
+      "optional": [
+        "action",
+        "connection",
+        "skill"
       ]
     }
   },
@@ -4439,6 +4548,18 @@
       },
       "result": "task_result"
     },
+    "task.next_due": {
+      "arguments": {
+        "fields": {},
+        "optional": []
+      },
+      "result": {
+        "fields": {
+          "due": "?label"
+        },
+        "optional": []
+      }
+    },
     "task.lookup": {
       "arguments": {
         "fields": {
@@ -4482,7 +4603,7 @@
           "protocol": {
             "type": "string",
             "enum": [
-              "kejtu.native.v73"
+              "kejtu.native.v85"
             ]
           },
           "schema_sha256": "digest",
@@ -5659,9 +5780,12 @@
             "max": 16
           },
           "expected_revision": "integer",
-          "create_workspace": "bool"
+          "create_workspace": "bool",
+          "release_terminal_limit": "file_path"
         },
-        "optional": []
+        "optional": [
+          "release_terminal_limit"
+        ]
       },
       "result": "files_status"
     },
@@ -5805,10 +5929,12 @@
               "widget.source",
               "layout.save",
               "materials.document",
+              "materials.preview",
               "materials.save_code",
               "conversation.project",
               "conversation.assign",
-              "conversation.page"
+              "conversation.page",
+              "day.record"
             ]
           },
           "payload_json": {
@@ -6575,8 +6701,35 @@
     },
     "shelf.catalogue": {
       "arguments": {
-        "fields": {},
-        "optional": []
+        "fields": {
+          "offset": "integer",
+          "revision": {
+            "type": "string",
+            "max_bytes": 128
+          },
+          "query": {
+            "type": "string",
+            "max_bytes": 1024
+          },
+          "category": {
+            "type": "string",
+            "max_bytes": 64
+          },
+          "ids": {
+            "items": {
+              "type": "string",
+              "max_bytes": 64
+            },
+            "max": 24
+          }
+        },
+        "optional": [
+          "offset",
+          "revision",
+          "query",
+          "category",
+          "ids"
+        ]
       },
       "result": "shelf_catalogue"
     },
@@ -6586,6 +6739,23 @@
         "optional": []
       },
       "result": "update_status"
+    },
+    "models.research": {
+      "arguments": {
+        "fields": {
+          "selection": "?research_model",
+          "expected_revision": "integer"
+        },
+        "optional": []
+      },
+      "result": "model_settings"
+    },
+    "shelf.catalogue_refresh": {
+      "arguments": {
+        "fields": {},
+        "optional": []
+      },
+      "result": "shelf_catalogue"
     }
   }
 }

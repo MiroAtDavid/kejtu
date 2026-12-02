@@ -82,21 +82,26 @@
 .column[hidden] {
   display: none !important;
 }
-/* Navigation, the reading column and an empty right area. The right track and
-   gap are the former open widget column's, so a conversation keeps exactly the
-   position and width it had beside widgets. Nothing is placed in that track. */
+/* At full size the right margin reserves the former widget column and its gap.
+   As the window narrows, both give way together so the reading column can resize
+   continuously. The centred grid still anchors navigation on wide screens. */
 .journal-grid {
-  --shell-right-area: 232px;
+  --shell-inline: clamp(22px, 22px + (100vw - 1000px) * 0.03, 28px);
+  --shell-gap: calc(var(--shell-inline) * var(--ke-density));
+  --shell-widget-space: clamp(
+    0px,
+    (100vw - 1000px) * 0.75,
+    232px + var(--shell-gap)
+  );
   display: grid;
-  grid-template-columns:
-    var(--ke-sidebar-width) minmax(0, 1fr)
-    var(--shell-right-area);
-  gap: calc(28px * var(--ke-density));
+  grid-template-columns: var(--ke-sidebar-width) minmax(0, 1fr);
+  gap: var(--shell-gap);
   align-items: start;
   width: 100%;
   max-width: 1580px;
   margin: auto;
-  padding: 32px 28px 48px;
+  padding: 32px var(--shell-inline) 48px;
+  padding-right: calc(var(--shell-inline) + var(--shell-widget-space));
   min-height: 100%;
 }
 .column {
@@ -187,7 +192,7 @@
   box-shadow: var(--ke-shadow-raised);
 }
 .journal-grid[data-quiet="true"] {
-  grid-template-columns: minmax(0, 1fr) var(--shell-right-area);
+  grid-template-columns: minmax(0, 1fr);
 }
 .journal-grid[data-quiet="true"] .column-left {
   display: none;
@@ -333,25 +338,12 @@
   display: none;
 }
 
-@media (min-width: 1800px) {
+@media (min-width: 1680px) {
   .journal-grid {
-    padding-inline: 40px;
-    gap: calc(32px * var(--ke-density));
-  }
-}
-/* The former widget column floated over the page below this width, so the
-   reading column never reserved its space here. */
-@media (max-width: 1200px) {
-  :root {
-    --ke-sidebar-width: 190px;
-  }
-  .journal-grid {
-    grid-template-columns: var(--ke-sidebar-width) minmax(0, 1fr);
-    gap: calc(22px * var(--ke-density));
-    padding-inline: 22px;
-  }
-  .journal-grid[data-quiet="true"] {
-    grid-template-columns: minmax(0, 1fr);
+    /* Ease into the wide layout's 40px insets and 32px base gap by 1800px. */
+    --wide-inset: clamp(0px, (100vw - 1680px) / 10, 12px);
+    --shell-inline: calc(28px + var(--wide-inset));
+    --shell-gap: calc((28px + var(--wide-inset) / 3) * var(--ke-density));
   }
 }
 @media (max-width: 1000px) {
@@ -466,7 +458,7 @@
 .document-resizer {
   pointer-events: auto;
   position: absolute;
-  left: -18px;
+  left: calc(var(--shell-gap) / -2 - 4px);
   top: 0;
   bottom: 0;
   width: 8px;
@@ -495,11 +487,6 @@
   inset: 0;
   cursor: col-resize;
   z-index: 20;
-}
-@media (max-width: 1200px) {
-  .document-resizer {
-    left: -15px;
-  }
 }
 @media (max-width: 1000px) {
   .journal-grid[data-document-open="true"] {

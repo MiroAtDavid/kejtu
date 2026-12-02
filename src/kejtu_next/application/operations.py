@@ -5,6 +5,7 @@ second note writer, allocator, semantic router or retry policy lives here.
 """
 import asyncio
 import json
+from functools import partial
 from datetime import datetime, timezone
 from ..core.records import Failure, Message
 from ..core.providers import provider
@@ -42,6 +43,7 @@ class OperationLoop:
     workspace = None
     progress = None
     before_operation = None
+    read_web_group = None
     clock_context = None
 
     def check_operations(self):
@@ -350,8 +352,9 @@ class OperationLoop:
             ordinals, admitted_reads, task_reads, reminder_reads, people_reads, research_reads, workspace_reads = [], [], [], [], [], [], []
             capacity_refused = False
             end_work_reason = None
+            web_pages = {}
             for index, (call, args) in enumerate(zip(reply.tool_calls, parsed)):
-                await asyncio.sleep(0)  # Allow cancellation between sequential IO operations.
+                await asyncio.sleep(0)  # Allow cancellation between operation admissions and result deliveries.
                 if self.before_operation:
                     await self.before_operation()
                 self.check_operations()
@@ -390,12 +393,20 @@ class OperationLoop:
                     budget = ledger.search_budget(sizing, tail(call, refused), shares=shares) if searching or note else None
                     allowance = (budget.maximum_bytes if searching or note
                                  else ledger.read_allowance(sizing, tail(call, refused)))
-                ledger.reserve_history_operation(clock())
-                if preflight_errors or remeasure or end_work_reason:
-                    self.start_operation(ledger.reads, call, preflight_rejected=True)
+                if not web_pages and self.read_web_group and call.name == 'web_read' and allowance > 0:
+                    web_pages = await self.read_web_group(reply.tool_calls, parsed, index, allowance)
+                parallel_page = None
+                if web_pages:
+                    self.web.check()
+                    ordinal, parallel_page = web_pages.pop(index)
                 else:
-                    self.start_operation(ledger.reads, call)
-                ordinals.append(ledger.reads)
+                    ledger.reserve_history_operation(clock())
+                    ordinal = ledger.reads
+                    if preflight_errors or remeasure or end_work_reason:
+                        self.start_operation(ordinal, call, preflight_rejected=True)
+                    else:
+                        self.start_operation(ordinal, call)
+                ordinals.append(ordinal)
                 if end_work_reason:
                     result = dict(status='not_executed', reason=end_work_reason,
                         recovery='Earlier work reached the review limit. This operation did not run. Finish the private report.')
@@ -405,21 +416,30 @@ class OperationLoop:
                     result = rejected[index]
                 elif allowance < (256 if searching else 1):
                     result = dict(refused, reason='insufficient_result_capacity')
+                elif parallel_page is not None:
+                    result = parallel_page
                 else:
                     try:
                         with ledger.review_work():
+                            if self.progress and not connected:
+                                selectors = args if isinstance(args, dict) else {}
+                                phase = ('searching' if call.name == 'web_search' else 'reading'
+                                         if call.name == 'web_read' or skilled else 'tools')
+                                action = None
+                                if workspace_tool or task or research or reminder or interest or people:
+                                    action = selectors.get('action')
+                                elif call.name == 'search_memory':
+                                    action = selectors.get('scope')
+                                self.progress.activity(self.origin_id, phase, operation=call.name,
+                                    action=action,
+                                    skill=selectors.get('name') if skilled else None)
                             if workspace_tool:
                                 result=await self.workspace.operation(call.name,args,allowance,budget)
                             elif skilled:
-                                if self.progress:self.progress.activity(self.origin_id,'reading')
                                 result = self.skills.operation(call.name,args,allowance,budget)
                             elif connected:
-                                if self.progress:
-                                    self.progress.activity(self.origin_id,'connecting')
                                 result = await self.mcp.operation(call.name,args,allowance,budget)
                             elif self.web and call.name in ('web_search','web_read'):
-                                if self.progress:
-                                    self.progress.activity(self.origin_id,'searching' if call.name=='web_search' else 'reading')
                                 result = await self.web.operation(call.name,args,allowance,budget)
                             elif people:
                                 result = self.people.operation(args, allowance, budget)
@@ -466,6 +486,9 @@ class OperationLoop:
                             raise
                         result = dict(status='not_delivered', reason=error.code,
                             recovery='Tool work ended at the review limit. Finish from earlier results and state what remains unchecked.')
+                    finally:
+                        if self.progress:
+                            self.progress.activity(self.origin_id, 'preparing', operation='tool_result')
                 if remeasure or end_work_reason:
                     pass  # Complete no-effect feedback is admitted by the checkpoint gate above.
                 elif preflight_errors:
@@ -484,6 +507,9 @@ class OperationLoop:
                     result = result if budget.fits(result) else refused
                 else:
                     fit = ledger.fit_provenance_result if result.get('kind') == 'provenance' else ledger.fit_read_result
+                    if web_pages:
+                        # Leave space for the remaining pages in this group.
+                        fit = partial(fit, shares=len(web_pages) + 1)
                     fitted = fit(sizing, tail(call, {}), result)
                     if fitted is None and 'recovery' in result:
                         # Only optional application guidance may be omitted;
@@ -494,7 +520,7 @@ class OperationLoop:
                     if note:
                         raise Failure('note_result_capacity', 'Note outcome delivery could not fit; inspect durable outcomes.')
                     result = refused
-                self.prepare_operation(ledger.reads, result)
+                self.prepare_operation(ordinal, result)
                 end_work_reason = end_work_reason or self.stopping_reason(result)
                 capacity_refused |= result.get('status') in ('not_delivered', 'rejected') and result.get('reason') in (
                     'result_context_limit', 'insufficient_result_capacity', 'result_capacity',

@@ -1,6 +1,6 @@
-"""Explicit offline replacement-store upgrades, never automatic startup migration.
+"""Offline replacement-store upgrades for an explicitly selected, closed archive.
 
-Only known replacement schema 16 through 43 -> 44 transitions are supported. The old
+Only known replacement schema 16 through 44 -> 45 transitions are supported. The old
 companion archive is a different product and is never opened by this operation.
 Original configuration artifacts stay immutable; this schema-only upgrade does
 not grant model task access to existing conversations.
@@ -15,7 +15,7 @@ import sqlite3
 from ...core.note_fields import tag_key, usable_topic
 from ...core.records import Failure
 from .locking import acquire_owner_lock
-from .sqlite import APPLICATION_ID, SCHEMA, SCHEMA_VERSION
+from .sqlite import APPLICATION_ID, ATTEMPT_CACHE_SCHEMA, SCHEMA, SCHEMA_VERSION
 from .tasks import TASK_SCHEMA, TASK_ACCESS_SCHEMA
 from .jobs import JOB_SCHEMA
 from .research import RESEARCH_SCHEMA
@@ -61,6 +61,8 @@ def _expected(version):
     with closing(sqlite3.connect(':memory:')) as db:
         _functions(db)
         schema = SCHEMA if version >= 21 else SCHEMA.replace(NOTES_SCHEMA, FOREGROUND_NOTES_SCHEMA)
+        if version < 45:
+            schema = schema.removesuffix(ATTEMPT_CACHE_SCHEMA)
         if version < 44:
             schema = schema.removesuffix(SHELF_SCHEMA).removesuffix(SKILL_REMOVAL_SCHEMA)
         if version < 42:
@@ -270,7 +272,7 @@ def upgrade_store(directory, expected_id, backup_directory, *, checkpoint=None):
     a hook used by product operations. Retrying a completed upgrade is read-only.
     No recovery/upgrade operation repeats model or task effects.
     """
-    if SCHEMA_VERSION != 44:
+    if SCHEMA_VERSION != 45:
         raise Failure('upgrade_version', 'This upgrade must be reviewed for the current schema.')
     checkpoint = checkpoint or (lambda phase: None)
     backup_directory = Path(backup_directory).absolute()
@@ -286,9 +288,9 @@ def upgrade_store(directory, expected_id, backup_directory, *, checkpoint=None):
         try:
             version = db.execute('PRAGMA user_version').fetchone()[0]
             _check(db, expected_id, version)
-            if version == 44:
+            if version == SCHEMA_VERSION:
                 db.rollback()
-                return dict(status='already_current', state_id=expected_id, schema=44, changed=False)
+                return dict(status='already_current', state_id=expected_id, schema=SCHEMA_VERSION, changed=False)
             if db.execute("SELECT 1 FROM turns WHERE status='running' LIMIT 1").fetchone():
                 raise Failure('upgrade_active_turn', 'Unsettled turns remain; inspect them in the original runtime before upgrading.')
             if version >= 19 and db.execute("SELECT 1 FROM background_runs WHERE status IN ('running','cancel_requested') LIMIT 1").fetchone():
@@ -316,7 +318,7 @@ def upgrade_store(directory, expected_id, backup_directory, *, checkpoint=None):
             _sync(backup_directory)
             with backup.open('rb') as saved:
                 backup_hash = hashlib.file_digest(saved, 'sha256').hexdigest()
-            record = dict(state_id=expected_id, from_schema=version, to_schema=44,
+            record = dict(state_id=expected_id, from_schema=version, to_schema=SCHEMA_VERSION,
                           backup=str(backup), backup_sha256=backup_hash,
                           before=before, existing_conversation_configs='unchanged',
                           existing_model_task_access='unchanged; absent flag stays disabled',
@@ -335,7 +337,8 @@ def upgrade_store(directory, expected_id, backup_directory, *, checkpoint=None):
                          + (REMINDER_SCHEMA if version < 20 else '')
                          + (REMINDER_ACCESS_SCHEMA if version < 22 else '')
                          + (DELIVERY_SCHEMA if version < 23 else '')
-                         + (PEOPLE_SCHEMA if version < 24 else '') + (TITLE_SCHEMA if version < 25 else '') + (EXCHANGE_SCHEMA if version < 26 else '') + (WEB_SCHEMA if version < 27 else '') + (WEB_USAGE_SCHEMA if version < 28 else '') + (IMPORT_SCHEMA if version < 29 else '') + (EXECUTION_SCHEMA if version < 30 else '') + (HISTORICAL_NOTES_SCHEMA if version < 31 else '') + (MCP_SCHEMA if version < 33 else '') + (SKILL_SCHEMA if version < 34 else '') + (CARE_SCHEMA if version < 35 else '') + (RESEARCH_SCHEMA if version < 37 else '') + (BACKGROUND_MCP_SCHEMA if version < 38 else '') + (PLANNER_SCHEMA if version < 39 else '') + (INTEREST_SCHEMA if version < 40 else '') + (REMINDER_CHAT_SCHEMA if version < 41 else '') + (REMINDER_ATTENTION_SCHEMA if version < 42 else '') + (SKILL_REMOVAL_SCHEMA + SHELF_SCHEMA if version < 44 else ''))
+                         + (PEOPLE_SCHEMA if version < 24 else '') + (TITLE_SCHEMA if version < 25 else '') + (EXCHANGE_SCHEMA if version < 26 else '') + (WEB_SCHEMA if version < 27 else '') + (WEB_USAGE_SCHEMA if version < 28 else '') + (IMPORT_SCHEMA if version < 29 else '') + (EXECUTION_SCHEMA if version < 30 else '') + (HISTORICAL_NOTES_SCHEMA if version < 31 else '') + (MCP_SCHEMA if version < 33 else '') + (SKILL_SCHEMA if version < 34 else '') + (CARE_SCHEMA if version < 35 else '') + (RESEARCH_SCHEMA if version < 37 else '') + (BACKGROUND_MCP_SCHEMA if version < 38 else '') + (PLANNER_SCHEMA if version < 39 else '') + (INTEREST_SCHEMA if version < 40 else '') + (REMINDER_CHAT_SCHEMA if version < 41 else '') + (REMINDER_ATTENTION_SCHEMA if version < 42 else '') + (SKILL_REMOVAL_SCHEMA + SHELF_SCHEMA if version < 44 else '')
+                         + ATTEMPT_CACHE_SCHEMA)
             _statements(db, additions)
             if version == 42:
                 # Preserve every admission, dependency and reply receipt. Only
@@ -363,8 +366,8 @@ def upgrade_store(directory, expected_id, backup_directory, *, checkpoint=None):
                 if version < 18:
                     db.execute('INSERT INTO personal_task_grants VALUES(?,?,0,?)', (cid, int(enabled), created))
             checkpoint('schema_created')
-            db.execute('PRAGMA user_version=44')
-            _check(db, expected_id, 44)
+            db.execute(f'PRAGMA user_version={SCHEMA_VERSION}')
+            _check(db, expected_id, SCHEMA_VERSION)
             after = fingerprints(db, before)
             if after != before:
                 raise Failure('upgrade_preservation', 'An existing row changed; the upgrade will roll back.')

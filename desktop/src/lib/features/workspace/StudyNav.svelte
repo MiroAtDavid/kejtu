@@ -5,43 +5,44 @@
   export let view: View = "overview";
   export let disabled = false;
   export let researchNew = 0;
+  export let tasksDue = false;
   export let onOpen: (view: View, id?: string) => void = () => {};
+  let notices: Partial<Record<View, string>>;
+  $: notices = {
+    research:
+      researchNew > 0
+        ? `${researchNew} ${researchNew === 1 ? "finding" : "findings"} to review`
+        : undefined,
+    tasks: tasksDue ? "Due today or overdue" : undefined,
+  };
   const sections = [
-    { id: "overview", label: "Calendar", icon: "calendar", planning: true },
-    { id: "semesters", label: "Projects", icon: "book", planning: true },
-    { id: "research", label: "Research", icon: "search", planning: false },
-    { id: "shelf", label: "Shelf", icon: "shelf", planning: false },
-    { id: "tasks", label: "Tasks", icon: "tasks", planning: false },
+    { id: "overview", label: "Calendar", icon: "calendar" },
+    { id: "semesters", label: "Projects", icon: "book" },
+    { id: "research", label: "Research", icon: "search" },
+    { id: "shelf", label: "Shelf", icon: "shelf" },
+    { id: "tasks", label: "Tasks", icon: "tasks" },
   ] as const;
 </script>
 
 <nav class="study-nav" aria-label="Workspace destinations">
-  {#each sections as item}<button
+  {#each sections as item}
+    {@const notice = notices[item.id]}
+    <button
       class="sidebar-menu-row"
-      aria-label={item.id === "research" && researchNew > 0
-        ? `Research · ${researchNew} ${researchNew === 1 ? "finding" : "findings"} to review`
-        : undefined}
+      aria-label={notice ? `${item.label} · ${notice}` : undefined}
       class:current={view === item.id}
       aria-current={view === item.id ? "page" : undefined}
       disabled={disabled ||
-        (item.planning && !snapshot?.settings.university_enabled)}
-      title={item.planning && !snapshot?.settings.university_enabled
-        ? "Enable Projects in Settings to use this workspace"
-        : undefined}
+        (!snapshot && (item.id === "overview" || item.id === "semesters"))}
       on:click={() => onOpen(item.id)}
       ><Icon name={item.icon} size={15} />{item.label}
-      {#if item.id === "research" && researchNew > 0}<span
-          class="research-dot"
-          title={`${researchNew} ${researchNew === 1 ? "finding" : "findings"} to review`}
-          aria-hidden="true"
+      {#if notice}<span class="nav-dot" title={notice} aria-hidden="true"
         ></span>{/if}</button
     >{/each}
 </nav>
 
 <style>
-  /* Something is waiting: a quiet dot, not a number asking to be cleared. The
-     exact count stays in the accessible name and the tooltip. */
-  .research-dot {
+  .nav-dot {
     flex: none;
     margin-left: auto;
     width: 6px;

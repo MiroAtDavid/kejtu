@@ -243,11 +243,11 @@ class RemoteSignIn:
                     raise Failure('mcp_sign_in_required', 'This connection’s sign-in changed. No tool request was sent.')
             current()
             if not snapshot['oauth']['connected']:
-                raise Failure('mcp_sign_in_required', 'Connect this account in Settings → Connections before using its tools.')
+                raise Failure('mcp_sign_in_required', 'Connect this account in Shelf → Installed → Connections before using its tools.')
             record = await self._read(snapshot)
             tokens = record.get('tokens')
             if not tokens:
-                raise Failure('mcp_sign_in_required', 'Sign in again in Settings → Connections. An earlier refresh could not be confirmed and was not repeated.')
+                raise Failure('mcp_sign_in_required', 'Sign in again in Shelf → Installed → Connections. An earlier refresh could not be confirmed and was not repeated.')
             if tokens['refresh_at'] is not None and time.time() >= tokens['refresh_at']:
                 if not tokens.get('refresh_token'):
                     raise Failure('mcp_sign_in_required', 'This sign-in has expired. Connect the account again.')

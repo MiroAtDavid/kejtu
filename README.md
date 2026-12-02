@@ -22,6 +22,10 @@ for 64-bit Intel or AMD computers.
 
 - **Debian-based systems** — choose the `.deb` package.
 - **Arch-based systems** — choose the `.pkg.tar.zst` package.
+- **Fedora** — choose the `.rpm` package.
+
+See the [installation guide](docs/install.md) for install and upgrade commands and
+the [changelog](CHANGELOG.md) for changes since the previous public preview.
 
 ## What makes it different
 

@@ -4,6 +4,7 @@ import time
 from zoneinfo import ZoneInfo
 
 from ..core.records import Failure
+from .workspace import planning_settings
 
 
 class CalendarControls:
@@ -34,13 +35,13 @@ class CalendarControls:
         return await self._calendar(dict(action='calendars'))
 
     async def agenda(self,offset=0,refresh=False):
-        settings=self.store.planner.settings();value=settings['settings']
+        settings=planning_settings(self.store.planner);value=settings['settings']
         if not value['calendar_enabled']:return dict(status='disabled',kind='calendar',data=None)
         if type(offset) is not int or not 0<=offset<=1000:raise Failure('calendar_arguments','Use a bounded agenda offset.')
-        if not value['calendars']:return dict(status='empty',kind='calendar',data=dict(events=[],notice='Select calendars in workspace settings.'))
+        if not value['calendars']:return dict(status='empty',kind='calendar',data=dict(events=[],notice='Select calendars in Calendar settings.'))
         now=datetime.now(ZoneInfo(value['availability']['timezone']))
         first=now.replace(hour=0,minute=0,second=0,microsecond=0);last=first+timedelta(days=7)
-        key=(settings['revision'],first.date().isoformat(),offset)
+        key=(settings['revision'],value['availability']['timezone'],first.date().isoformat(),offset)
         if not refresh and self.calendar_cache and self.calendar_cache[0]==key and time.monotonic()-self.calendar_cache[1]<60:
             return self.calendar_cache[2]
         try:

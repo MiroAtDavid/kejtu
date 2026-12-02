@@ -17,7 +17,7 @@ export function helpPrompt(topic: string) {
 }
 
 export type HelpDestination =
-  "models" | "web" | "workspace" | "background" | "diagnostics" | "access";
+  "models" | "web" | "calendar" | "background" | "diagnostics" | "access";
 export const topicNotes: Record<
   string,
   {
@@ -41,7 +41,7 @@ export const topicNotes: Record<
     summary: "Understand what Kejtu remembers and what you control.",
     icon: "book",
     destination: "access",
-    label: "Permissions & recall",
+    label: "Privacy & access",
   },
   "04-web-files-skills.md": {
     summary: "Search the web, share a folder and use a procedure.",
@@ -53,8 +53,8 @@ export const topicNotes: Record<
     summary:
       "Open module files beside chat, edit Markdown and ask about PDF passages.",
     icon: "folder",
-    destination: "workspace",
-    label: "Workspace",
+    destination: "calendar",
+    label: "Calendar settings",
   },
   "06-tasks-background.md": {
     summary: "Plan your day and return to research when it is ready.",
@@ -72,6 +72,6 @@ export const topicNotes: Record<
     summary: "Know where your information goes and how access works.",
     icon: "file",
     destination: "access",
-    label: "Permissions & recall",
+    label: "Privacy & access",
   },
 };

@@ -45,6 +45,30 @@ def grants(value):
     return ([dict(path=value['workspace'],access='write')] if value['workspace'] else [])+value['folders']
 
 
+def terminal_access(shared, row, program_folders):
+    """A previous personal read grant can restrict a Files grant, never supply one."""
+    modes = {Path(grant['path']): grant['access'] for grant in shared}
+    writable = [path for path, mode in modes.items() if mode == 'write']
+    effective = modes.copy()
+    limits = []
+    for value in row['read_paths']:
+        if value in program_folders:
+            continue
+        limit = Path(value)
+        inherited = next((modes[p] for p in (limit, *limit.parents) if p in modes), None)
+        # A read-only ancestor outside the shared view restricts the shared
+        # descendants. Mounting that ancestor would expose its siblings.
+        covered = [path for path in writable if path.is_relative_to(limit)]
+        if covered or inherited == 'write':
+            limits.append(value)
+            for path in covered:
+                effective[path] = 'read'
+            if inherited == 'write':
+                effective[limit] = 'read'
+    return dict(folders=[dict(path=str(path), access=mode) for path, mode in effective.items()],
+                read_only_limits=limits)
+
+
 def bind_working_folder(row, workspace):
     # A shell starts in its own scratch directory unless this exact working
     # folder is actually mounted for it. Substitution never creates a grant.
@@ -154,6 +178,18 @@ class Files:
         return any(root in path.parents for root in
             (state/'apps',state/'mcp-runtime',state/'playwright'))
 
+    def program_reads(self, row):
+        """Already approved installation folders kept by the connection, outside the folder picker."""
+        if row['transport'] != 'stdio':
+            return []
+        venv = self.host.root / '.venv'
+        interpreter = Path(row['command'])
+        browser_module = row.get('args', [])[:3] == ['-B', '-m', 'kejtu_next.adapters.web.mcp_browser']
+        return [value for value in row['read_paths'] if
+                self.code_dependency(Path(value)) or
+                (Path(value) == venv and venv in interpreter.parents) or
+                (Path(value) == self.host.root / 'src' and browser_module)]
+
     def protect(self,row):
         if row['transport']!='stdio':return
         row['private_paths']=[str(p) for p in self.private_roots]
@@ -214,12 +250,22 @@ class Files:
         tools=[dict(id=name,description=row['description'],enabled=row['enabled'],shared=name in config['servers'])
             for name,row in value['servers'].items() if row['transport']=='stdio'
                 and not (sys.platform == 'win32' and known(row.get('command')))]
-        # Dependencies remain explicit, read-only and separate from user folders.
-        dependencies=[dict(server=name,path=p) for name,row in value['servers'].items() for p in row.get('read_paths',[])]
+        # A configured terminal's personal read rules are ceilings on Files,
+        # including after revocation. Only its program folders stay independent.
+        terminal = value['servers'].get('terminal-use')
+        managed = 'files' in value and terminal is not None and self.shareable(terminal)
+        fixed = self.program_reads(terminal) if managed else []
+        dependencies=[dict(server=name,path=p) for name,row in value['servers'].items()
+                      for p in (fixed if managed and name == 'terminal-use' else row.get('read_paths', []))]
+        access = {}
+        if managed:
+            shared = grants(config) if config['enabled'] and 'terminal-use' in config['servers'] else []
+            access['terminal_access'] = terminal_access(shared, terminal, fixed)
         return dict(revision=value['revision'],configured='files' in value,enabled=config['enabled'],
             workspace=config['workspace'],folders=config['folders'],servers=config['servers'],
             suggested_workspace=str(Path.home()/'Kejtu'),home=str(Path.home()),documents=str(Path.home()/'Documents'),
-            runtime_available=available,locations=rows,tools=tools,connection_read_folders=dependencies)
+            runtime_available=available,locations=rows,tools=tools,connection_read_folders=dependencies,
+            **access)
 
     def _path(self, raw, *, create=False):
         if sys.platform == 'win32':
@@ -266,6 +312,16 @@ class Files:
             validate_write_roots(self.host.root, [row['path'] for row in grants(config)
                                                 if row['access'] == 'write'])
         if config['enabled'] and not grants(config):raise Failure('files_path','Choose a working folder or at least one shared folder.')
+        release = args.get('release_terminal_limit')
+        if release is not None:
+            terminal = value['servers'].get('terminal-use')
+            if not ('files' in value and terminal and self.shareable(terminal)
+                    and config['enabled'] and 'terminal-use' in config['servers']):
+                raise Failure('files_conflict', 'Refresh Files to review the current Terminal Use folders.')
+            access = terminal_access(grants(config), terminal, self.program_reads(terminal))
+            if release not in access['read_only_limits']:
+                raise Failure('files_conflict', 'This folder has no current Terminal Use read-only limit. Refresh Files.')
+            terminal['read_paths'] = [p for p in terminal['read_paths'] if p != release]
         # This is an explicit operator save. No writes occur just by opening the UI.
         if args['create_workspace']:
             try:Path(config['workspace']).mkdir(mode=0o700,exist_ok=True)
@@ -312,6 +368,10 @@ class Files:
                 from .windows_connections import known
                 if known(row.get('command')):continue
             row['shared_folders']=shared if name in config['servers'] else []
+            if name == 'terminal-use':
+                fixed = self.program_reads(row)
+                row['shared_folders'] = terminal_access(row['shared_folders'], row, fixed)['folders']
+                row['read_paths'] = fixed
             self.protect(row)
             bind_working_folder(row, config['workspace'] if row['shared_folders'] else None)
             bind_shared_root(row, row['shared_folders'])

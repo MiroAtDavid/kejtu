@@ -345,7 +345,7 @@ class Connections:
             temporary.unlink(missing_ok=True)
         return value
 
-    def status(self):
+    def status(self, *, program_reads=None):
         value = self.read()
         rows = []
         for name, row in value['servers'].items():
@@ -357,10 +357,11 @@ class Connections:
             # before keys moved to the keyring), or nowhere because it has none.
             literal, secrets = row.get('env', row.get('headers', {})), row.get('secrets', {})
             storage = 'settings' if any(literal.values()) else 'keyring' if secrets or row.get('oauth') else 'none'
+            fixed = set(program_reads(row)) if program_reads is not None else set()
             rows.append(dict(id=name, description=row['description'], enabled=row['enabled'], transport=row['transport'],
                 address=address, allowed_tools=row['allowed_tools'], repeatable_tools=row['repeatable_tools'],
                 requires_web=row['requires_web'], network=row.get('network', True), available=available(row),
-                read_paths=row.get('read_paths', []), write_paths=row.get('write_paths', []),
+                read_paths=[p for p in row.get('read_paths', []) if p not in fixed], write_paths=row.get('write_paths', []),
                 credential_fields=[*literal, *secrets, *(['account sign-in'] if row.get('oauth') else [])], credential_storage=storage,
                 **({'installation_id': row['installation']} if row.get('installation') else {}),
                 **({'inputs': row['inputs'], 'inputs_ready': all(f['name'] in secrets or bool(literal.get(f['name']))

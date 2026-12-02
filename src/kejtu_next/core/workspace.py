@@ -9,7 +9,7 @@ def encoded(value):
 
 READS = frozenset(('conversation.page', 'describe', 'snapshot', 'record.page', 'record.read',
                   'calendar.view', 'calendar.preview', 'calendar.suggest',
-                  'materials.list', 'materials.read', 'materials.snapshot'))
+                  'materials.list', 'materials.read', 'materials.snapshot', 'materials.screenshot'))
 GUIDE = (
     'Optional personal workspace tools are available under current local permissions. '
     'Call university(describe, payload_json:"{}", source_quote:"") for exact actions and record fields. '

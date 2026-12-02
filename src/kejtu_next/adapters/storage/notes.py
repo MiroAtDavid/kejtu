@@ -408,7 +408,7 @@ class NoteStore:
         limits = self.store.execution.for_turn(turn_id)
         names = {'write_note', 'note_outcome', 'search_memory', 'read_memory',
                  'search_history', 'read_history', 'read_reference', 'personal_tasks', 'research_tasks', 'reminders', 'background_interests', 'people', 'web_search', 'web_read', 'mcp_tools', 'mcp_call', 'mcp_read','list_skills','read_skill','skill_files',
-                 'university', 'media'}
+                 'university', 'media', 'coding_worker', 'codex_worker'}
         deliveries = {'started', 'prepared', 'submitted', 'failed', 'interrupted'}
         statuses = {'complete', 'page', 'not_delivered', 'not_executed', 'committed',
                     'unchanged', 'rejected', 'unknown', 'not_recorded', 'delivery_unknown', 'preview'}

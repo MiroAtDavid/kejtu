@@ -93,7 +93,9 @@
   const documentProgressStore = writable<Stream | null>(null);
   // Reuse the current foreground stream owner; the editor starts no second
   // stream, model request or retry. Final saved bodies remain authoritative.
-  $: documentProgressStore.set(documentEditing ? stream : null);
+  $: documentProgressStore.set(
+    documentEditing && !streamPaused ? stream : null,
+  );
   setContext<DocumentAssistant>(DOCUMENT_ASSIST, {
     discussion: documentDiscussion,
     releaseDiscussion: releaseDocumentDiscussion,
@@ -197,6 +199,7 @@
   import { onMount, tick, setContext } from "svelte";
   import {
     createWorkspace,
+    localDate,
     workspaceRequest,
     type View as WorkspacePage,
   } from "$lib/features/workspace/workspace";
@@ -208,7 +211,6 @@
   let draftProject = "";
   let draftModule = "";
   import WorkspaceView from "$lib/features/workspace/WorkspaceView.svelte";
-  import WorkspaceSettings from "$lib/features/workspace/WorkspaceSettings.svelte";
   import WorkspaceNotice from "$lib/features/workspace/WorkspaceNotice.svelte";
   let materialSidebar: HTMLDivElement;
   // The open module's documents in the sidebar on its project page.
@@ -224,8 +226,7 @@
   let documentBounds:
     import("../workspace/document-dock").DocumentDockBounds | null = null;
   $: linkedModule =
-    conversationModuleContext.conversationId === selected &&
-    $workspace.snapshot?.settings.university_enabled
+    conversationModuleContext.conversationId === selected && $workspace.snapshot
       ? $workspace.snapshot.courses.find(
           (row) =>
             !row.cancelled &&
@@ -240,10 +241,7 @@
       )
     : linkedModule;
   $: conversationModule =
-    workspacePage === "journal" &&
-    $workspace.snapshot?.settings.university_enabled
-      ? fileModule?.id || ""
-      : "";
+    workspacePage === "journal" ? fileModule?.id || "" : "";
   $: documentModule =
     conversationModule &&
     openDocumentModule === conversationModule &&
@@ -255,13 +253,7 @@
     const course = $workspace.snapshot?.courses.find(
       (row) => !row.cancelled && row.id === id,
     );
-    if (
-      !course ||
-      !$workspace.snapshot?.settings.university_enabled ||
-      ownerBusy ||
-      navigationLocked
-    )
-      return false;
+    if (!course || ownerBusy || navigationLocked) return false;
     // A file belongs to this visit. Opening it must not reassign a saved chat
     // or replace its composer draft. Imported history needs an editable chat.
     if (selectedConversation?.imported || turns.some((turn) => turn.imported)) {
@@ -285,8 +277,7 @@
     if (ownerBusy || studySourceOpening)
       throw new Error("Finish the current action before opening this source.");
     if (
-      !$workspace.snapshot?.settings.university_enabled ||
-      !$workspace.snapshot.courses.some(
+      !$workspace.snapshot?.courses.some(
         (course) => course.id === reference.courseId && !course.cancelled,
       )
     )
@@ -408,11 +399,11 @@
       sending = false;
     }
   }
+  let showAppearance = 0;
   let showHelp = 0;
   function openHelp() {
     if (navigationLocked || loading) return;
     showHelp += 1;
-    showWorkspaceSettings = 0;
     notebookOpen = false;
     inspectTurnId = "";
     showOperations();
@@ -421,7 +412,6 @@
   function openModels() {
     if (navigationLocked || loading) return;
     showModels += 1;
-    showWorkspaceSettings = 0;
     notebookOpen = false;
     inspectTurnId = "";
     showOperations();
@@ -432,13 +422,22 @@
   }
   import StudyNav from "$lib/features/workspace/StudyNav.svelte";
   import type { Source } from "$lib/features/workspace/workspace";
+  import {
+    PREVIEW_CHAT,
+    previewImageAllowance,
+    withPreviewImage,
+    type ShowPreview,
+  } from "$lib/features/workspace/html-preview";
   import "$lib/features/workspace/workspace.css";
-  import { workspaceNavigationLocked } from "$lib/features/workspace/workspace";
+  import {
+    workspaceNavigationLocked,
+    type ProjectTaskOrigin,
+  } from "$lib/features/workspace/workspace";
   const workspace = createWorkspace();
   let workspacePage: WorkspacePage = "journal";
+  let projectTaskOrigin: ProjectTaskOrigin | undefined;
   let workspaceCourse = "",
     personalTaskLock = false,
-    showWorkspaceSettings = 0,
     tasksVisited = false,
     researchVisited = false,
     shelfVisited = false,
@@ -455,7 +454,11 @@
   let lastStudyPage: WorkspacePage = "semesters";
   let journalFocus: HTMLElement | null = null;
   let workspaceSurface: HTMLElement | undefined;
-  async function openWorkspace(next: WorkspacePage, id = "") {
+  async function openWorkspace(
+    next: WorkspacePage,
+    id = "",
+    origin?: ProjectTaskOrigin,
+  ) {
     const shelfShortcut =
       next === "shelf" && (id === "Skills" || id === "Connections");
     if (
@@ -468,6 +471,7 @@
     // The main destinations share one lazily mounted controller each. Project
     // shortcuts set a list scope without replacing either task or chat drafts.
     if (next === "tasks") {
+      projectTaskOrigin = origin;
       personalTaskScope = id;
       if (id) taskScopeVisit++;
       tasksVisited = true;
@@ -485,11 +489,9 @@
         id === "Skills" || id === "Connections" ? { filter: id } : {};
     }
     if (next === "workspace-settings") {
-      showWorkspaceSettings++;
-      showOperations();
+      await openCalendarSettings();
       return;
     }
-    showWorkspaceSettings = 0;
     if (next === workspacePage && (!id || id === workspaceCourse)) {
       view = "chat";
       indexOpen = false;
@@ -530,6 +532,13 @@
     } else if (next === "home") scrollElement?.focus({ preventScroll: true });
     else workspaceSurface?.focus({ preventScroll: true });
   }
+  async function openCalendarSettings() {
+    if (navigationLocked || loading || documentEditing || uncertain || sending)
+      return;
+    await openWorkspace("overview");
+    workspaceView?.openCalendarSettings();
+  }
+
   // A PDF mark lives in the draft as its "Marked passage" card: sending or
   // removing the card unmarks the page, and a new mark replaces the old card.
   const marking = draftMarking(
@@ -540,6 +549,43 @@
   );
   setContext<MaterialMark>(MATERIAL_MARK, marking.context);
   $: marking.sync(draft);
+  setContext<ShowPreview>(PREVIEW_CHAT, async (capture) => {
+    const available = () =>
+      loaded &&
+      !loading &&
+      !navigationLocked &&
+      !ownerBusy &&
+      !sending &&
+      !uncertain &&
+      !documentEditing &&
+      !selectedConversation?.imported &&
+      !turns.some((turn) => turn.imported);
+    if (!available())
+      throw Error("Open an editable chat to share the preview.");
+    const before = draft,
+      conversation = selected,
+      archive = stateId;
+    const maximum = selected ? conversationMessageBytes : launchMessageBytes;
+    const frame = await capture((path) =>
+      previewImageAllowance(before, path, maximum),
+    );
+    if (
+      !available() ||
+      selected !== conversation ||
+      stateId !== archive ||
+      draft !== before
+    )
+      throw Error("The chat or draft changed. Choose Show Kejtu again.");
+    const next = withPreviewImage(
+      draft,
+      frame,
+      selected ? conversationMessageBytes : launchMessageBytes,
+    );
+    releaseDocumentDiscussion();
+    draft = next;
+    await openWorkspace("journal");
+    transcript?.focusComposer();
+  });
   function discussMaterial(text: string) {
     if (ownerBusy) return;
     releaseDocumentDiscussion();
@@ -710,6 +756,26 @@
   $: controlsLocked = otherControlsLocked || shelfBusy;
   $: navigationLocked = editorLocked || workspaceNavigationLocked($workspace);
   let stateId = "";
+  let firstTaskDue: string | null = null;
+  let taskToday = localDate();
+  let taskRead = 0;
+  let nextTaskCheck = 0;
+  async function refreshTaskDue(changed = false) {
+    if (state !== "ready" || destroyed) return;
+    taskToday = localDate();
+    if (!changed && performance.now() < nextTaskCheck) return;
+    const read = ++taskRead;
+    nextTaskCheck = Infinity;
+    try {
+      const { due } = await request("task.next_due", {});
+      if (read === taskRead && !destroyed) firstTaskDue = due;
+    } catch {
+      /* Keep the last confirmed date until the next read. */
+    } finally {
+      // Edits and returning to the app can supersede an older read immediately.
+      if (read === taskRead) nextTaskCheck = performance.now() + 60_000;
+    }
+  }
   let researchNew = 0,
     researchLock = false,
     backgroundLock = false;
@@ -728,6 +794,7 @@
     workspaceLastActive = active;
     if (finished) {
       void workspace.refresh().catch(failure);
+      void refreshTaskDue(true);
       void refreshResearch(true);
     }
   }
@@ -758,9 +825,38 @@
       researchReading = false;
     }
   }
+  let observedComputerZone = new Intl.DateTimeFormat().resolvedOptions()
+    .timeZone;
+  let readingComputerZone = false;
+  async function refreshComputerZone(onReturn = false) {
+    const availability = $workspace.snapshot?.settings?.availability;
+    if (
+      availability?.timezone_mode !== "computer" ||
+      readingComputerZone ||
+      $workspace.busy ||
+      $workspace.pending
+    )
+      return;
+    const current = new Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (!onReturn && current === observedComputerZone) return;
+    readingComputerZone = true;
+    try {
+      await workspace.refresh();
+      observedComputerZone = current;
+    } catch (caught) {
+      failure(caught);
+    } finally {
+      readingComputerZone = false;
+    }
+  }
+
   function refreshOnReturn() {
     schedulePoll();
-    if (document.visibilityState === "visible") void refreshResearch(true);
+    if (document.visibilityState === "visible") {
+      void refreshComputerZone(true);
+      void refreshTaskDue(true);
+      void refreshResearch(true);
+    }
   }
   function openResearch(jobId?: string, view?: FindingView) {
     if (navigationLocked || loading) return;
@@ -782,6 +878,7 @@
   /** Settings and main destinations retain their mounted controllers. */
   let view: "chat" | "operations" = "chat";
   let inspectTurnId = "";
+  let showInspection = 0;
   let launchMessageBytes: number | null = null;
   let conversationMessageBytes: number | null = null;
   let launchProfile: Profile | null = null;
@@ -927,7 +1024,7 @@
     if (operationsOpen) {
       if (!navigationLocked) view = "chat";
     } else {
-      showWorkspaceSettings = 0;
+      showAppearance++;
       showOperations();
     }
   }
@@ -1355,6 +1452,7 @@
   async function openInspection(id: string) {
     if (controlsLocked) return;
     inspectTurnId = id;
+    showInspection++;
     await inspect(id);
     if (!destroyed) view = "operations";
   }
@@ -1531,6 +1629,21 @@
     event.preventDefault();
     if (canStartConversation) void createConversation();
   }
+  // Home's tick boxes complete through the Tasks page, the one owner of task
+  // changes and their recovery; it is mounted on first use.
+  let tasksView: Tasks | undefined;
+  async function completeFromHome(
+    task: import("$lib/api/wire.generated").TaskRecord,
+    done: boolean,
+  ) {
+    if (navigationLocked || loading || uncertain || sending)
+      return "Kejtu is busy. Try again in a moment.";
+    tasksVisited = true;
+    await tick();
+    return tasksView
+      ? tasksView.completeFrom(task, done)
+      : "Tasks are unavailable.";
+  }
   async function createConversation(projectId = "", moduleId = "") {
     if (sending || uncertain || controlsLocked || active || documentEditing)
       return;
@@ -1675,6 +1788,7 @@
       if (!id) throw new Error("Synthetic note turn missing.");
       // The inspector now lives in the secondary view, so the probe opens it.
       inspectTurnId = id;
+      showInspection++;
       view = "operations";
       for (let n = 0; n < 80; n++) {
         await inspect(id);
@@ -1749,6 +1863,7 @@
       await listConversations();
       if (destroyed) return;
       state = "ready";
+      void refreshTaskDue();
       activity = new ActivityBridge(
         hello.process_instance_id,
         () => activityContext,
@@ -1824,7 +1939,13 @@
       }
       await refreshResearch();
     });
-    const researchTimer = setInterval(() => void refreshResearch(), 15000);
+    const sidebarTimer = setInterval(() => {
+      void refreshResearch();
+      if (document.visibilityState === "visible") {
+        void refreshComputerZone();
+        void refreshTaskDue();
+      }
+    }, 15000);
     const updateTimer = setInterval(() => void refreshUpdate(), 3000);
     document.addEventListener("visibilitychange", refreshOnReturn);
     window.addEventListener("focus", refreshOnReturn);
@@ -1833,7 +1954,7 @@
     return () => {
       rememberBeforeClosing();
       destroyed = true;
-      clearInterval(researchTimer);
+      clearInterval(sidebarTimer);
       clearInterval(updateTimer);
       chatMessages?.stop();
       activity?.stop();
@@ -1951,10 +2072,18 @@
           documentEditing}
         {researchNew}
         {researchVersion}
+        conversations={indexConversations}
         onOpen={openWorkspace}
         onResearch={openResearch}
-        onHelp={openHelp}
-        onSettings={toggleSettings}
+        onConversation={(id) => {
+          void openWorkspace("journal");
+          void openConversation(id);
+        }}
+        onNewConversation={(id, module) => {
+          void createConversation(id, module);
+        }}
+        onReserve={(value) => void workspaceView?.reserve(value)}
+        onComplete={completeFromHome}
       >
         {#if !HOME_REMINDERS_MUTED}<HomeReminders
             items={reminderAttention}
@@ -2116,7 +2245,11 @@
           hidden={workspacePage !== "tasks"}
         >
           <Tasks
+            bind:this={tasksView}
             {stateId}
+            {projectTaskOrigin}
+            onChanged={() => void refreshTaskDue(true)}
+            onOpenProject={(id) => openWorkspace("semesters", id)}
             listVisit={taskListVisit}
             workspaceSnapshot={$workspace.snapshot}
             scope={personalTaskScope}
@@ -2141,6 +2274,7 @@
         >
           <Research
             {stateId}
+            active={!operationsOpen && workspacePage === "research"}
             target={researchTarget}
             {ownerBusy}
             onDiscuss={discussResearch}
@@ -2155,7 +2289,7 @@
         >
           <Packages
             ownerBusy={shelfOwnerBusy}
-            bind:busy={shelfBusy}
+            bind:navigationLocked={shelfBusy}
             active={!operationsOpen && workspacePage === "shelf"}
             entry={shelfEntry}
             onOpenFiles={() => {
@@ -2245,9 +2379,10 @@
       }}
       {showAccess}
       {showFiles}
-      onOpenShelf={(filter) => void openWorkspace("shelf", filter)}
+      {showAppearance}
+      {workspace}
+      onOpenCalendar={openCalendarSettings}
       {personalTaskLock}
-      showWorkspace={showWorkspaceSettings}
       workspaceLocked={workspaceNavigationLocked($workspace) || shelfBusy}
       {researchLock}
       bind:backgroundLock
@@ -2291,6 +2426,7 @@
       {notebookLock}
       showNotes={notebookOpen}
       {inspectTurnId}
+      {showInspection}
       {inspection}
       onMoreInspect={() => inspect(inspectTurnId, true)}
       canRefresh={!!selected && !loading}
@@ -2304,22 +2440,6 @@
         if (latest && !loading && !controlsLocked) openInspection(latest.id);
       }}
     >
-      <svelte:fragment slot="workspace-settings"
-        ><WorkspaceSettings
-          {workspace}
-          busy={sending ||
-            uncertain ||
-            loading ||
-            !!active ||
-            notebookLock ||
-            accessLock ||
-            reminderLock ||
-            peopleLock ||
-            webLock ||
-            modelsBusy ||
-            researchLock}
-        /></svelte:fragment
-      >
       <svelte:fragment slot="notes" let:openAccess>
         {#key selected}<Notebook
             conversationId={selected}
@@ -2376,6 +2496,7 @@
     />
     <StudyNav
       {researchNew}
+      tasksDue={firstTaskDue !== null && firstTaskDue <= taskToday}
       snapshot={$workspace.snapshot}
       view={workspacePage}
       onOpen={(destination) => {

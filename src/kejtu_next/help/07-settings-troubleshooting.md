@@ -5,24 +5,18 @@
 Open **Settings** from the gear at the bottom of the sidebar. Its **Close** button
 returns to your workspace; Escape also closes it when no save or recovery is pending.
 
-| Settings group | Panel | Purpose |
-| --- | --- | --- |
-| Everyday | Appearance | Theme, spacing, profile picture, chat thumbnails and activity animation |
-| Everyday | Models | Provider, endpoint, model, credentials, context, thinking and reply allowance |
-| Everyday | Web | Search provider, web access and search options/keys |
-| Skills & connections | Tools and time | Per-message operation and time allowances |
-| Skills & connections | Skills | Import, review, enable and inspect procedures |
-| Skills & connections | Connections | MCP runtimes, allowed tools and network/folder access |
-| Planning | Workspace | Projects, conversational workspace access and calendars |
-| Planning | Background work | Notebook tidy, reflection, interests and advanced jobs |
-| This conversation | Notes / Conversation | Notebook, history and conversation controls |
-| Privacy & access | Permissions & recall | People, reminders, personal tasks and preference recall |
-| Privacy & access | Files | Working folder, shared folders and read/write grants |
-| Help | Guide | Getting started, capabilities and help topics |
-| Help | Diagnostics / turn inspection | Profile, context and execution evidence |
+| Settings page | What you can do there |
+| --- | --- |
+| Appearance | Choose a theme, spacing, profile pictures and activity animation. |
+| Models | Connect a model and adjust its settings. Under **Limits per message**, set the time and number of operations available for one message across conversations. |
+| Web | Choose a search provider and manage web access and search keys. |
+| Background work | Manage notebook tidy, reflection, interests and scheduled jobs. |
+| This conversation | Read notes, load earlier turns and inspect a turn. Appears when a conversation is open. |
+| Privacy & access | Set conversational access to projects, calendar, people, reminders, tasks and memory. |
+| Files | Choose a working folder and grant read or write access to shared folders. |
+| Help | Read the guide and find diagnostics for this installation. |
 
-The **Help** card includes the **Guide**, followed by Diagnostics and turn inspection.
-In narrow windows, choose **Guide** under **Help** in **Settings section**.
+Open **Shelf → Installed** to manage skills and connections. For the time zone and optional external calendars, open **Calendar → Calendar settings**.
 
 **Research** and **Tasks** are in the main sidebar. Open them directly to review
 research findings or manage personal commitments.
@@ -30,6 +24,15 @@ research findings or manage personal commitments.
 Some panels appear only with a selected conversation or an available runtime.
 Settings may refuse navigation while a save or recovery is pending, so a draft
 or uncertain operation cannot disappear behind another panel.
+
+During a reply, the status follows Kejtu’s current action. You might see
+**Thinking…**, **Writing…** or **Reading terminal output…**.
+After ten seconds on the same action, its elapsed time appears beside **Stop**.
+The clock starts again when the next action begins.
+
+Quick tool calls stay on the same status line for about three seconds so you
+can read them before **Thinking…** returns. After the reply, open the message
+menu and choose **Tool activity** to inspect its recorded operations.
 
 In **Appearance → Conversation**, **Show your thumbnail** and **Show Kejtu’s
 thumbnail** control the pictures beside chat messages independently. Hiding your
@@ -70,7 +73,7 @@ Interrupted delivery is kept uncertain and is not counted as a completed mention
 
 ## Connect Anthropic
 
-In **Everyday → Models → Anthropic**, save an API key created for a single
+In **Settings → Models → Anthropic**, save an API key created for a single
 workspace in the [Claude Console](https://platform.claude.com/settings/keys).
 Use **Check connection**, choose a supported Claude model, save the profile and
 select **Use for new conversations**. Existing conversations keep their model.
@@ -78,7 +81,7 @@ The key stays in your system keyring; never paste it into a conversation.
 
 This uses Anthropic API billing, separately from a Claude subscription. Signing
 in with a Claude subscription is not supported. The default is Opus 5.5 at Medium
-effort; Sonnet 5.5, Haiku 5.5 and Fable 5.2 are also available. The reply allowance
+effort; Sonnet 5.5, Haiku 5.5 and Fable 5.2 are also available. The per-call output limit
 includes thinking. Text streaming, image input and Kejtu's permitted tools use the
 same conversation controls as other providers.
 
@@ -119,14 +122,20 @@ a fix. Record the exact error and whether it was an exchange, notebook note or
 research assignment. Those are different removal paths. After an uncertain
 response, use the pending-operation recovery control before a new intent.
 
-## Context or work allowance is exhausted
+## Why a model call stopped
 
-The saved model profile owns context capacity and the reply reserve. **Tools and
-time** bounds execution. Increasing one does not fix the other, nor overcome the
-provider's actual limits. Required instructions or source pages must fit or be
-reported unavailable; the app should not quietly truncate them. Try a narrower
-task, or a supported profile with enough room. This preview still has known
-small-window configuration cases under investigation.
+| What the chat reports | What it means and what to do |
+| --- | --- |
+| Context window exceeded | The instructions, conversation, tool results and reserved output need more room. Narrow the request or start a conversation with a larger supported context window. |
+| Output token count exceeded the saved limit | One model call used more output tokens, including thinking, than its profile allowed. The message shows the reported count and saved limit. For a new conversation, adjust **Models → Advanced → Output tokens per model call (includes thinking)** if needed. Increasing it leaves less room for input. |
+| Missing output token count | ChatGPT finished without reporting its output usage. Kejtu could not verify the limit and stopped before running that response’s tools. Raising the limit cannot supply a missing count. |
+| Plan usage limit or rate limit | For plan usage, check **Manage ChatGPT usage** under **Models**. A rate limit means the service is temporarily limiting requests. Wait before continuing. |
+| Connection or service error | A connection error means Kejtu did not receive a complete response. A service error means the provider reported a problem. Check connectivity or wait for the service to recover, then review tool activity before continuing. |
+| Sign-in or permission error | Check the selected account and workspace in **Models**. Reconnect if the service rejected the saved sign-in. |
+| Operation limit or turn deadline | **Models → Limits per message** controls the operations and time for a whole message. Each model call within that message has its own output limit. |
+
+After an interruption, check the turn’s tool activity for work that already
+finished. Follow any pending-operation recovery notice before repeating a command.
 
 Kejtu can explain this manual and the tool results it receives. It cannot see all
 local Settings, hidden errors or arbitrary source files merely because it is the
@@ -145,8 +154,7 @@ Click the file in the conversation sidebar to open its tab beside chat.
 ## Shelf
 
 Open **Shelf** in the main sidebar. **Installed** lists your packages, standalone
-skills and MCP connections. The **Skills** and **Connections** shortcuts in Settings
-open the matching Shelf filter, including items that are turned off. **Browse** offers a small
+skills and MCP connections. Use the **Skills** and **Connections** filters to see individual items, including those that are turned off. **Browse** offers a small
 selection from original public repositories; use the search or categories to find
 one. Each entry shows its publisher, what it adds, account requirements and size.
 Choose a package by name to see its original source, licence and parts before installation.

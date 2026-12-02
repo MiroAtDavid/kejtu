@@ -12,7 +12,7 @@ import re
 from ..core.execution import HistoryPolicy
 from ..core.prompt import system_prompt
 from ..core.reply_format import GUIDE as REPLY_GUIDE
-from ..core.records import Failure, Profile, message_byte_limit
+from ..core.records import Failure, Profile, message_byte_limit, WORKER_REPORT_REASONS
 from .turn import TurnService
 from .turn_failure import record_failure
 from .background import BackgroundRunner
@@ -38,7 +38,7 @@ class NativeApplication:
                  memory=True, notes_write=False, protocol: str, schema_sha256: str,
                  bounds: dict, id_pattern: str, build_fingerprint: str = '0' * 64,
                  provider_mode: str = 'development_fake', standing_profile: str = '', hybrid_memory=False, task_tools=False,
-                 saved_models=None, web_backends=None, mcp_host=None, skill_importer=None,workspace_factory=None):
+                 saved_models=None, web_backends=None, mcp_host=None, skill_importer=None,workspace_factory=None, shelf_catalogue=None):
         if (provider_mode not in ('development_fake', *PROVIDERS)
                 or launch_profile.provider != ('ollama' if provider_mode == 'development_fake' else provider_mode)):
             raise Failure('native_profile', 'Unsupported native provider selection.')
@@ -46,7 +46,7 @@ class NativeApplication:
         self.web_backends = web_backends
         self.mcp_host = mcp_host
         self.skill_controls = SkillControls(store,skill_importer)
-        self.shelf_controls = ShelfControls(store, self.skill_controls, mcp_host)
+        self.shelf_controls = ShelfControls(store, self.skill_controls, mcp_host, shelf_catalogue)
         self.hybrid_memory = hybrid_memory
         self.maintenance_loop = None
         self.maintenance_active = None
@@ -60,6 +60,9 @@ class NativeApplication:
                                    reply_guide=REPLY_GUIDE, mcp_host=mcp_host)
         self.background = BackgroundRunner(store.jobs, model, provider=launch_profile.provider,
             reminders=store.reminders, memory=store.memory, notes=store.notes, research=store.research, web_backends=web_backends, mcp_host=mcp_host, before_run=self._before_background,
+            research_profile=saved_models.research_profile if saved_models is not None else lambda: self.profile,
+            research_ready=lambda: self.web_restore is None or self.web_restore.done(),
+            before_research_publish=self.service.wait_for_research_readers,
             blocked=lambda: self.research_changes.locked() or self.model_controls is not None and self.model_controls.lock.locked()
                 or self.update.holding)
         self.titles = TitleRunner(self, model)
@@ -205,7 +208,7 @@ class NativeApplication:
     def _turn_value(self, row: dict) -> dict:
         bodies = []
         for role, key in (('user', 'user_id'), ('answer', 'answer_id'), ('partial', 'partial_id')):
-            if row.get(key):
+            if row.get(key) and not (role == 'user' and row.get('reason') in WORKER_REPORT_REASONS):
                 bodies.append({'role': role, 'body_id': row[key],
                     'format': 'text' if role == 'user' else 'markdown',
                     'state': 'partial' if role == 'partial' else 'ready'})
@@ -292,13 +295,20 @@ class NativeApplication:
                         self.background.activity.touch()
                         if self.background.run_id is not None and self.store.jobs.run(self.background.run_id)['job_id'] == args['job_id']:
                             await self.background.interrupt('job_deleted', cancel_deliveries=False)
-                    elif action in ('pause','resume'):
-                        await self.background.interrupt('job_definition_changed')
-                    return self.store.research.local(change)
+                    result = self.store.research.local(change)
+                    if action in ('pause', 'resume') and self.background.run_id is not None:
+                        # A receipt lookup or an edit to another assignment must
+                        # never cancel a current check. The saved revision owns it.
+                        run = self.store.jobs.run(self.background.run_id)
+                        if run['job_id'] == args['job_id'] and run['status'] == 'cancel_requested':
+                            await self.background.interrupt('job_definition_changed', cancel_deliveries=False)
+                    return result
             return self.store.research.local(dict(action=action,**args))
         if operation.startswith('shelf.'):
             if operation == 'shelf.catalogue':
-                return self.shelf_controls.catalogue()
+                return self.shelf_controls.catalogue(args)
+            if operation == 'shelf.catalogue_refresh':
+                return await self.shelf_controls.refresh_catalogue()
             if operation == 'shelf.status':
                 return self.shelf_controls.status()
             if operation == 'shelf.describe':
@@ -377,7 +387,7 @@ class NativeApplication:
             if self.mcp_host is None:
                 raise Failure('mcp_unavailable', 'MCP connections are not available in this session.')
             if operation == 'mcp.status':
-                return self.mcp_host.connections.status()
+                return self.mcp_host.status()
             if operation == 'mcp.schema':
                 return self.mcp_host.schema_page(args['server'], args['tool'],
                     args['expected_revision'], args['sha256'], args['offset'])
@@ -509,7 +519,7 @@ class NativeApplication:
             return await self.reminder_controls.dispatch(operation, args)
         if operation.startswith(('jobs.', 'background.', 'care.')):
             return await self.job_controls.dispatch(operation, args)
-        if (operation in ('conversation.create', 'turn.submit', 'note.remove', 'exchange.action')
+        if (operation in ('conversation.create', 'note.remove', 'exchange.action')
                 or operation == 'tasks' and args.get('action') in ('save', 'transition')
                 or operation == 'task.access' and args.get('action') == 'set'
                 or operation == 'people.access' and args.get('action') == 'set'
@@ -517,7 +527,7 @@ class NativeApplication:
             # Foreground intent wins even when subsequent validation refuses it.
             # Inspection/polling is not interaction and must not reset idle time.
             await self.titles.cancel()
-            await self.background.foreground()
+            await self.background.foreground(chat_provider=self.profile.provider if operation == 'conversation.create' else None)
         if operation == 'hello':
             return {'protocol': self.protocol, 'schema_sha256': self.schema_sha256,
                 'build_fingerprint': self.build_fingerprint,
@@ -595,6 +605,8 @@ class NativeApplication:
             selected_skill=args.get('skill')
             if selected_skill:intent_data['skill']=selected_skill
             intent=canonical_digest(intent_data)
+            await self.titles.cancel()
+            await self.background.foreground(chat_provider=conversation_profile.provider)
             admitted = self.service.admit(conversation_id, text, mutation_key=key,
                                           intent_sha256=intent, expected_previous_turn_id=previous, selected_skill=selected_skill)
             if admitted.status == 'running' and admitted.id not in self.tasks:
@@ -630,6 +642,8 @@ class NativeApplication:
             if args['action'] in ('save','transition'):
                 self.service.working_context.clear()
             return self.store.personal_tasks.execute(args)
+        if operation == 'task.next_due':
+            return dict(due=self.store.personal_tasks.next_due())
         if operation == 'task.lookup':
             return self.store.personal_tasks.lookup(self._id(args['mutation_key']))
         if operation == 'web.settings':
@@ -730,6 +744,11 @@ class NativeApplication:
             'removed_at': result['removed_at'], 'intent_sha256': canonical_digest(
                 {key: intent[key] for key in ('conversation_id', 'note_id', 'preview_token')})}
 
+    async def close_html_preview(self):
+        preview = getattr(self.workspace_controls, 'html_preview', None)
+        if preview is not None:
+            await preview.close()
+
     async def close(self):
         await self.update.close()
         if self.mcp_host is not None:
@@ -737,7 +756,9 @@ class NativeApplication:
             await self.mcp_host.oauth.cancel()
         if self.model_controls is not None:
             await self.model_controls.chatgpt.cancel()
-        if self.workspace_controls is not None:await self.workspace_controls.media.close()
+        if self.workspace_controls is not None:
+            await self.close_html_preview()
+            await self.workspace_controls.media.close()
         await self.skill_controls.close()
         await self.titles.close()
         if self.web_restore is not None:

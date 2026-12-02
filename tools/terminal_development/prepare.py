@@ -26,10 +26,11 @@ def adapt(directory):
         p.read_text().replace('export const TOOLS = [', 'export const TOOLS = [\n    run, output, cancel,', 1))
     p = destination/'dist/index.js'
     original = 'return { buildServer, dispose: () => context.dispose() };'
-    assert original in p.read_text()
-    p.write_text("import { disposeCommands } from './mcp/tools/commands.js';\n" + p.read_text().replace(
+    source = p.read_text().replace('signal: ctx.mcpReq.signal,', 'meta: ctx.mcpReq._meta, signal: ctx.mcpReq.signal,', 1)
+    assert original in source and 'meta: ctx.mcpReq._meta,' in source
+    p.write_text("import { disposeCommands } from './mcp/tools/commands.js';\n" + source.replace(
         original, 'return { buildServer, dispose: () => { disposeCommands(context); context.dispose(); } };', 1))
-    package['version'] = '0.2.1-kejtu.1'
+    package['version'] = '0.2.1-kejtu.2'
     (destination/'package.json').write_text(json.dumps(package, indent=2)+'\n')
     return package['version']
 

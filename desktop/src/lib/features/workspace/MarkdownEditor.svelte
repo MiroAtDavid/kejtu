@@ -72,6 +72,18 @@
   const available = assistant?.available ?? readable(false);
   const pending = assistant?.pending ?? readable(false);
   const progress = assistant?.progress ?? readable<Stream | null>(null);
+  // Preparing the selected PDF happens in the editor before a turn exists.
+  const noSourceTime = readable<number | undefined>(undefined);
+  const sourceTime = readable(0, (set) => {
+    const start = performance.now();
+    set(0);
+    const timer = setInterval(
+      () => set(Math.floor((performance.now() - start) / 1000)),
+      1000,
+    );
+    return () => clearInterval(timer);
+  });
+  $: sourceElapsed = preparingSource && !stopped ? sourceTime : noSourceTime;
   let liveRequestId = "",
     liveTargetId = -1,
     liveWorkId = -1;
@@ -80,6 +92,18 @@
   let progressTimer: ReturnType<typeof setTimeout> | undefined;
   let queuedProgress: Stream | null = null;
   $: queueProgress(asking ? $progress : null, liveRequestId);
+  $: actionStream =
+    asking && liveRequestId && $progress?.status === "running"
+      ? $progress
+      : null;
+  $: writingPreview =
+    liveDocument !== null &&
+    (!actionStream || actionStream.phase === "writing");
+  $: actionText = preparingSource
+    ? "Checking the PDF source…"
+    : writingPreview
+      ? "Writing a live preview…"
+      : phaseLabel(actionStream?.phase, actionStream?.activity);
   $: visiblePreview = liveDocument ?? preview;
   function clearPreview() {
     view?.setWorkPreview(liveWorkId, null);
@@ -598,6 +622,7 @@
   export let onSaved: (path: string) => void = () => {};
   let host: HTMLDivElement;
   let richHost: HTMLDivElement;
+  let compareHost: HTMLDivElement;
   let richTools: HTMLDivElement;
   let surface: HTMLDivElement;
   let view: MarkdownView | undefined;
@@ -614,6 +639,7 @@
   let height = 600,
     error = "",
     notice = "";
+  let sourceFallback = false;
   let name = file.split("/").pop() || "Untitled.md";
   let documentPath: string | null = null;
   let timer: ReturnType<typeof setTimeout>;
@@ -639,6 +665,7 @@
     mode;
     error;
     notice;
+    sourceFallback;
     assistError;
     result;
     expanded;
@@ -669,19 +696,21 @@
   function toggleView(value: "preview" | "diff") {
     void changeMode(mode === value ? returnMode : value);
   }
-  async function changeMode(value: typeof mode) {
+  async function changeMode(value: typeof mode, fallback = false) {
     if (
       (value === "preview" || value === "diff") &&
       mode !== "preview" &&
       mode !== "diff"
     )
       returnMode = mode;
+    sourceFallback = fallback;
     mode = value;
     view?.setMode?.(value);
     preview = text;
     await tick();
     view?.measure();
-    if (value === "write" || value === "edit") view?.focus();
+    if (mode === value && (value === "write" || value === "edit"))
+      view?.focus();
   }
   export async function confirmDiscard() {
     if (asking) {
@@ -780,12 +809,14 @@
           },
           {
             richParent: richHost,
+            compareParent: compareHost,
             toolsParent: richTools,
+            initialMode: mode,
             onError: (message) => {
               error = message;
             },
-            onMode: (value) => {
-              void changeMode(value as typeof mode);
+            onSourceFallback: () => {
+              if (!disposed && mode === "edit") void changeMode("write", true);
             },
           },
         );
@@ -881,23 +912,20 @@
     stopped,
     available: $available,
     pending: $pending,
-    phase: asking
-      ? stopped
-        ? "Stopping…"
-        : preparingSource
-          ? "Checking the PDF source…"
-          : liveDocument !== null
-            ? "Writing a live preview…"
-            : phaseLabel($progress?.phase)
-      : "",
+    phase: asking ? (stopped ? "Stopping…" : actionText) : "",
+    elapsedSeconds: stopped
+      ? undefined
+      : preparingSource
+        ? $sourceElapsed
+        : actionStream?.activity?.elapsed_seconds,
     kejtu: asking
       ? stopped
         ? "idle"
         : preparingSource
           ? "reading"
-          : liveDocument !== null
+          : writingPreview
             ? "writing"
-            : replyState($progress?.phase)
+            : replyState(actionStream?.phase)
       : null,
   });
 </script>
@@ -1062,6 +1090,11 @@
       label="Dismiss Markdown error"
       onDismiss={() => (error = "")}>{error}</ReaderNotice
     >{/if}
+  {#if sourceFallback}<ReaderNotice
+      label="Dismiss source notice"
+      onDismiss={() => (sourceFallback = false)}
+      >Opened Markdown source to preserve this document’s formatting.</ReaderNotice
+    >{/if}
   {#if assistError && !panelOpen}<ReaderNotice
       error
       label="Dismiss editing message"
@@ -1085,9 +1118,14 @@
       <div
         class="rich-writing"
         bind:this={richHost}
-        hidden={mode !== "edit" && mode !== "diff"}
+        hidden={mode !== "edit"}
         on:mouseup={(e) => chooseTarget(e, "source")}
         on:contextmenu={(e) => chooseTarget(e, "source")}
+      ></div>
+      <div
+        class="comparison"
+        bind:this={compareHost}
+        hidden={mode !== "diff"}
       ></div>
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <div
@@ -1127,11 +1165,7 @@
           {surface}
           locate={activityPosition}
           revision={[target, mode, liveDocument, zoom]}
-          label={preparingSource
-            ? "Kejtu is reading the PDF…"
-            : liveDocument !== null
-              ? "Kejtu is writing a live preview…"
-              : phaseLabel($progress?.phase)}
+          label={actionText}
           onOpen={() => openPanel()}
         />
       {/if}
@@ -1281,6 +1315,10 @@
     height: 100%;
     min-width: 0;
     overflow: hidden;
+  }
+  .comparison {
+    min-width: 0;
+    overflow: auto;
   }
   .preview {
     overflow: auto;

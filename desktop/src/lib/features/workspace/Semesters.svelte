@@ -14,6 +14,9 @@
   import "$lib/design/collection.css";
   import Icon from "$lib/design/Icon.svelte";
   import { toPageTop } from "$lib/design/collection";
+  import { navIndicator } from "$lib/design/nav-indicator";
+  import { detailPageFade } from "$lib/design/page-fade";
+  import { disclosure } from "$lib/design/disclosure";
   import ChoicePicker from "$lib/design/ChoicePicker.svelte";
   import WorkspaceNotice from "./WorkspaceNotice.svelte";
   import { drawerFocus } from "./drawer";
@@ -28,6 +31,7 @@
     type Semester,
     type Course,
     type Event,
+    type ProjectTaskOrigin,
     type RecordRow,
   } from "./workspace";
   export let workspace: Workspace;
@@ -94,7 +98,10 @@
     if (row) openModule(row);
     requestedModule = "";
   }
-  export let onTask: (ref: string) => void = () => {};
+  export let onTask: (
+    ref: string,
+    origin: ProjectTaskOrigin,
+  ) => void = () => {};
   /** Reserve time for a module in Calendar (the work-session flow). */
   export let onReserve: (value: Partial<Event>) => void = () => {};
   /** The module whose documents the sidebar shows: the last module opened on
@@ -113,11 +120,6 @@
   function dateLabel(day: string | null) {
     if (!day) return "No start date";
     return dateFormat.format(new Date(day + "T12:00:00Z"));
-  }
-  function tone(id: string) {
-    const index =
-      [...id].reduce((sum, char) => sum + char.charCodeAt(0), 0) % 4;
-    return ["sage", "blue", "sand", "rose"][index];
   }
   $: semesterOptions = ($workspace.snapshot?.semesters ?? []).map((row) => ({
     value: row.id,
@@ -192,7 +194,6 @@
   }
   const count = (n: number, word: string) =>
     `${n} ${word}${n === 1 ? "" : "s"}`;
-  const localZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const dayMonth = new Intl.DateTimeFormat("en-GB", {
     day: "numeric",
     month: "short",
@@ -224,7 +225,9 @@
       period(row),
       ...nextBreak(row, now),
       count(courses.length, "module"),
-      ...(row.data.timezone !== localZone ? [row.data.timezone] : []),
+      ...(row.data.timezone !== Intl.DateTimeFormat().resolvedOptions().timeZone
+        ? [row.data.timezone]
+        : []),
     ].join(" · ");
   }
   // A module opens in place on its project page: its schedule, and ways to
@@ -321,7 +324,7 @@
     title: "",
     starts_on: null,
     ends_on: null,
-    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
+    timezone: "UTC",
     breaks: [],
   };
   let course: Omit<Course, "semester_id"> & { semester_id: string } = {
@@ -338,7 +341,10 @@
     semester = row
       ? structuredClone(row.data)
       : {
-          ...semester,
+          timezone:
+            $workspace.snapshot?.settings.availability.timezone ||
+            Intl.DateTimeFormat().resolvedOptions().timeZone ||
+            "UTC",
           title: "",
           starts_on: null,
           ends_on: null,
@@ -408,22 +414,18 @@
 {/snippet}
 
 {#snippet modules()}
-  <div class="course-list-heading">
-    <h2 class="section-title">Modules</h2>
+  <div class="cp-section-head">
+    <h2>Modules</h2>
     <button
       disabled={locked}
       on:click={() => editCourse(null, currentSemester?.id || "")}
       >Add module</button
     >
   </div>
-  <section class="course-grid" aria-label="Modules">
+  <section class="cp-lines" aria-label="Modules">
     {#each courses as item (item.id)}
       {@const open = expanded.has(item.id)}
-      <article
-        class="course-card"
-        class:expanded={open}
-        style={`--course-tone: var(--ke-marker-${tone(item.id)})`}
-      >
+      <article class="cp-card">
         <button
           class="course-open"
           disabled={locked}
@@ -432,25 +434,31 @@
           aria-label={`${item.data.title} — ${open ? "Hide" : "Show"} schedule`}
           on:click={() => toggleModule(item.id)}
         >
-          <span class="mark" aria-hidden="true"
-            >{item.data.title.charAt(0)}</span
-          >
-          <span class="names">
-            <span class="title">{item.data.title}</span>
-            <span class="sub"
-              >{item.data.folder || "No resources folder yet"}</span
-            >
-          </span>
+          <Icon name={open ? "down" : "right"} size={14} />
+          <span class="course-title">{item.data.title}</span>
         </button>
-        <button
-          class="cp-icon course-edit"
-          title={`Edit ${item.data.title}`}
-          aria-label={`Edit ${item.data.title}`}
-          disabled={locked}
-          on:click={() => editCourse(item)}>{@render pencil()}</button
+        <div
+          class="module-schedule"
+          id={`module-schedule-${item.id}`}
+          hidden={!open}
         >
-        {#if open}{@const entries = courseTimeline(meetings, item.id)}
-          <div class="module-schedule" id={`module-schedule-${item.id}`}>
+          {#if open}{@const entries = courseTimeline(meetings, item.id)}
+            <div class="module-details">
+              {#if item.data.folder}
+                <dl class="module-folder">
+                  <dt>Resources folder</dt>
+                  <dd dir="auto">{item.data.folder}</dd>
+                </dl>
+              {:else}
+                <span class="cp-hint">No resources folder yet</span>
+              {/if}
+              <button
+                class="cp-text"
+                aria-label={`Edit module: ${item.data.title}`}
+                disabled={locked}
+                on:click={() => editCourse(item)}>Edit module</button
+              >
+            </div>
             <div class="module-actions">
               <button
                 class="mini"
@@ -512,7 +520,8 @@
                 disabled={eventsLoading}
                 on:click={() => loadEvents(true)}>More schedule entries</button
               >{/if}
-          </div>{/if}
+          {/if}
+        </div>
       </article>
     {:else}<p class="cp-empty">
         {currentSemester
@@ -570,7 +579,11 @@
 {/snippet}
 
 {#snippet projectList()}
-  <nav class="cp-side project-list" aria-label="Projects">
+  <nav
+    class="cp-side project-list"
+    aria-label="Projects"
+    use:navIndicator={".project-row.current"}
+  >
     <div class="list-head">
       <h2 class="section-title">Projects</h2>
     </div>
@@ -591,33 +604,41 @@
         aria-expanded={showFinished}
         on:click={() => (showFinished = !showFinished)}
         >Finished <span class="cp-count">{finished.length}</span></button
-      >{#if showFinished}<ul>
-          {#each finished as row (row.id)}{@render projectRow(row)}{/each}
-        </ul>{/if}{/if}
+      >
+      <ul use:disclosure={showFinished}>
+        {#each finished as row (row.id)}{@render projectRow(row)}{/each}
+      </ul>{/if}
   </nav>
 {/snippet}
 
 <div class="uni course-directory">
   <div class="collection-page" bind:this={root}>
-    {#if currentSemester}
-      <!-- The same head as the other pages: title, then the line under it
-           (here the way back to Projects), then the bar. -->
+    {#if currentSemester || (selectedSemester === "ungrouped" && projects.length)}
       <div class="cp-head project-head">
-        <div class="project-heading">
+        <div
+          class="project-heading"
+          use:detailPageFade={active ? selectedSemester : null}
+        >
           <div class="project-names">
-            <h1 class="cp-title">{currentSemester.data.title}</h1>
-            <p class="cp-status">{facts(currentSemester, now)}</p>
+            <h1 class="cp-title">
+              {currentSemester?.data.title ?? "Modules without a project"}
+            </h1>
+            <p class="cp-status">
+              {currentSemester
+                ? facts(currentSemester, now)
+                : count(courses.length, "module")}
+            </p>
           </div>
         </div>
         <div class="head-actions">
-          <button
-            class="cp-icon"
-            disabled={locked}
-            title="Edit project"
-            aria-label="Edit project"
-            on:click={() => edit(currentSemester || null)}
-            >{@render pencil()}</button
-          >
+          {#if currentSemester}<button
+              class="cp-icon"
+              disabled={locked}
+              title="Edit project"
+              aria-label="Edit project"
+              on:click={() => edit(currentSemester || null)}
+              >{@render pencil()}</button
+            >{/if}
           <!-- In the head's place where Research and Tasks keep theirs. -->
           <button
             class="cp-action"
@@ -627,23 +648,29 @@
         </div>
       </div>
       <div class="cp-bar">
-        <nav class="cp-pills" aria-label="Project views">
-          <button
-            class="cp-pill"
-            aria-pressed={!conversations}
-            on:click={() => (conversations = false)}>Overview</button
-          >
-          <button
-            class="cp-pill"
-            aria-pressed={conversations}
-            on:click={() => (conversations = true)}>Conversations</button
-          >
-        </nav>
+        {#if currentSemester}<nav class="cp-pills" aria-label="Project views">
+            <button
+              class="cp-pill"
+              aria-pressed={!conversations}
+              on:click={() => (conversations = false)}>Overview</button
+            >
+            <button
+              class="cp-pill"
+              aria-pressed={conversations}
+              on:click={() => (conversations = true)}>Conversations</button
+            >
+          </nav>{/if}
         {@render projectChooser()}
       </div>
       <div class="cp-item">
-        <div class="cp-main">
-          {#if conversations}
+        <div
+          class="cp-main"
+          use:detailPageFade={active
+            ? selectedSemester +
+              (conversations ? ":conversations" : ":overview")
+            : null}
+        >
+          {#if currentSemester && conversations}
             <ProjectConversations
               {workspace}
               projectId={currentSemester.id}
@@ -654,35 +681,18 @@
             />
           {:else}
             <section class="cp-section">{@render modules()}</section>
-            <ProjectTasks
-              projectId={currentSemester.id}
-              {active}
-              disabled={locked}
-              onOpen={onTask}
-              onAll={() => onTasks(currentSemester!.id)}
-              modules={courses.map((row) => ({
-                id: row.id,
-                title: row.data.title,
-              }))}
-            />
+            {#if currentSemester}<ProjectTasks
+                projectId={currentSemester.id}
+                {active}
+                disabled={locked}
+                onOpen={onTask}
+                onAll={() => onTasks(currentSemester!.id)}
+                modules={courses.map((row) => ({
+                  id: row.id,
+                  title: row.data.title,
+                }))}
+              />{/if}
           {/if}
-        </div>
-        {@render projectList()}
-      </div>
-    {:else if selectedSemester === "ungrouped" && projects.length}
-      <div class="cp-head">
-        <div>
-          <h1 class="cp-title">Modules without a project</h1>
-          <p class="cp-status">{count(courses.length, "module")}</p>
-        </div>
-        <button class="cp-action" disabled={locked} on:click={() => edit(null)}
-          >New project</button
-        >
-      </div>
-      <div class="cp-bar">{@render projectChooser()}</div>
-      <div class="cp-item">
-        <div class="cp-main">
-          <section class="cp-section">{@render modules()}</section>
         </div>
         {@render projectList()}
       </div>
@@ -714,6 +724,7 @@
               $workspace.snapshot?.semesters.find(
                 (row) => row.id === eventCourse?.data.semester_id,
               )?.data.timezone ||
+              $workspace.snapshot?.settings.availability.timezone ||
               Intl.DateTimeFormat().resolvedOptions().timeZone ||
               "UTC",
             kind: "appointment",
@@ -878,41 +889,41 @@
 </div>
 
 <style>
-  .course-list-heading {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    margin: 24px 0 8px;
+  .cp-head + .cp-section-head {
+    margin-top: 24px;
   }
-  .course-grid {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .course-card {
-    min-width: 0;
-    border-top: 1px solid var(--ke-border);
-  }
-  .course-card {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 10px;
-    padding: 9px 0;
-  }
-  /* An expanded module: its schedule under the row, a step smaller. */
   .module-schedule {
-    flex: 1 0 100%;
-    box-sizing: border-box;
+    border-top: 1px solid var(--ke-border);
+    padding: 12px 14px 14px clamp(14px, 6cqi, 38px);
+  }
+  .module-details {
+    display: flex;
+    align-items: end;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    margin-bottom: 12px;
+  }
+  .module-folder {
+    flex: 1 1 180px;
     min-width: 0;
-    padding: 2px 0 6px 42px;
+    margin: 0;
+  }
+  .module-folder dt {
+    color: var(--ke-text-secondary);
+    font-size: var(--ke-text-2xs);
+  }
+  .module-folder dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+    user-select: text;
   }
   .module-actions {
     display: flex;
     flex-wrap: wrap;
     gap: 6px;
   }
-  .module-schedule .cp-hint {
+  .module-schedule > .cp-hint {
     margin-top: 8px;
   }
   .module-schedule > .mini {
@@ -927,63 +938,33 @@
     margin: 0;
     font: 500 var(--ke-text-sm)/1.5 var(--ke-font-ui);
   }
-  .cp-main .course-list-heading {
-    margin-top: 0;
-  }
   .course-directory .course-open {
     display: flex;
-    flex: 1;
     align-items: center;
     gap: 10px;
-    min-width: 0;
-    min-height: 32px;
+    width: 100%;
+    min-height: 42px;
     margin: 0;
-    padding: 0;
+    padding: 7px 14px;
     border: 0;
-    border-radius: var(--ke-radius-sm);
+    border-radius: var(--ke-radius-lg);
     background: transparent;
-    color: var(--ke-text-primary);
-    font: inherit;
+    color: var(--ke-text-secondary);
     text-align: left;
   }
   .course-directory .course-open:hover:not(:disabled) {
-    background: transparent;
+    background: var(--ke-soft-fill);
   }
-  .mark {
-    display: grid;
-    flex: none;
-    place-items: center;
-    width: 32px;
-    height: 32px;
-    border-radius: 9px;
-    background: color-mix(in srgb, var(--course-tone) 15%, transparent);
-    color: var(--ke-text-secondary);
-    font: 16px/1 var(--ke-font-heading);
+  .course-directory .course-open[aria-expanded="true"] {
+    border-bottom-right-radius: 0;
+    border-bottom-left-radius: 0;
   }
-  .names {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
+  .course-title {
     min-width: 0;
-  }
-  .title,
-  .sub {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .title {
+    overflow-wrap: anywhere;
+    color: var(--ke-text-primary);
     font-size: var(--ke-text-sm);
     font-weight: 500;
-  }
-  .sub {
-    color: var(--ke-text-tertiary);
-    font-size: var(--ke-text-2xs);
-  }
-  .course-directory .course-edit {
-    width: 26px;
-    min-height: 26px;
-    margin: 0;
   }
   .course-directory .mini {
     min-height: 24px;
@@ -1087,6 +1068,13 @@
     background: var(--ke-surface-inset);
     color: var(--ke-text-primary);
     font-weight: 500;
+  }
+  .project-list:global(.has-nav-indicator) :is(.project-row, .finished-toggle) {
+    position: relative;
+    z-index: 1;
+  }
+  .project-list:global(.has-nav-indicator) .project-row.current {
+    background: transparent;
   }
   .finished-toggle {
     margin-top: 6px;

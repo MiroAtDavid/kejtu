@@ -1,14 +1,26 @@
 <script lang="ts">
   import ChatAvatar from "$lib/design/ChatAvatar.svelte";
   import { rotatingKejtu } from "$lib/design/theme";
+  import { onDestroy } from "svelte";
+  import type { RecentTool } from "$lib/api/wire.generated";
+  import { toolStatus } from "./tool-status";
+  import ActivityElapsed from "./ActivityElapsed.svelte";
   // Keep progress separate from the fixed cancellation target as labels change.
   export let label = "Preparing a response…";
   export let stopping = false;
   export let onStop: (() => void) | undefined = undefined;
   export let showMark = true;
   export let paused = false;
+  export let elapsedSeconds: number | undefined = undefined;
   /** Reply phase, so the mark shows the kind of work instead of spinning. */
   export let phase: string | null | undefined = undefined;
+  export let turnId = "";
+  export let recentTools: RecentTool[] = [];
+  let held: string | undefined;
+  const tools = toolStatus((text) => (held = text));
+  $: tools.observe(turnId, recentTools);
+  $: text = stopping ? "Stopping…" : paused ? label : (held ?? label);
+  onDestroy(tools.clear);
 </script>
 
 <div class="stream-status">
@@ -27,8 +39,15 @@
           ></span>
         </span>{/if}
     {/if}
-    <span class="activity-label">{stopping ? "Stopping…" : label}</span>
+    <span class="activity-label" title={stopping ? undefined : text}
+      >{text}</span
+    >
   </div>
+  <ActivityElapsed
+    seconds={paused || stopping || (held && held !== label)
+      ? undefined
+      : elapsedSeconds}
+  />
   {#if onStop}
     <button
       class="stop-reply"
@@ -62,7 +81,6 @@
     justify-content: center;
     width: 28px;
     height: 28px;
-    margin-left: auto;
     padding: 0;
     border-radius: var(--ke-radius-sm);
     cursor: pointer;

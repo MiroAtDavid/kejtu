@@ -1,6 +1,12 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import type { Workspace, View, Event, Source } from "./workspace";
+  import type {
+    Workspace,
+    View,
+    Event,
+    Source,
+    ProjectTaskOrigin,
+  } from "./workspace";
   import Week from "./Week.svelte";
   import Semesters from "./Semesters.svelte";
   import Course from "./Course.svelte";
@@ -21,7 +27,11 @@
   export let busy = false;
   export let active = true;
   export let navigationLocked = false;
-  export let onOpen: (view: View, id?: string) => void = () => {};
+  export let onOpen: (
+    view: View,
+    id?: string,
+    origin?: ProjectTaskOrigin,
+  ) => void = () => {};
   export let onConversation: (id: string) => void = () => {};
   export let onNewConversation: (
     projectId: string,
@@ -42,11 +52,12 @@
     courses = new Set([...courses, conversationModule]);
   let projectFilesModule = "";
   $: pageFiles =
-    view === "semesters" && $workspace.snapshot?.settings.university_enabled
-      ? projectFilesModule
-      : "";
+    view === "semesters" && $workspace.snapshot ? projectFilesModule : "";
   $: if (pageFiles) courses = new Set([...courses, pageFiles]);
   $: onPageFiles(pageFiles);
+  export function openCalendarSettings() {
+    week?.openCalendarSettings();
+  }
   export async function reserve(value: Partial<Event>) {
     onOpen("overview");
     await tick();
@@ -59,7 +70,7 @@
       class="workspace-nav"
       aria-label="Workspace views"
     >
-      {#if $workspace.snapshot?.settings.university_enabled}
+      {#if $workspace.snapshot}
         <button
           disabled={navigationLocked}
           aria-pressed={view === "overview"}
@@ -73,8 +84,7 @@
       {/if}
     </nav>{/if}
   {#if visited.has("overview")}<div
-      hidden={view !== "overview" ||
-        !$workspace.snapshot?.settings.university_enabled}
+      hidden={view !== "overview" || !$workspace.snapshot}
     >
       <Week
         bind:this={week}
@@ -86,8 +96,7 @@
       />
     </div>{/if}
   {#if visited.has("semesters")}<div
-      hidden={view !== "semesters" ||
-        !$workspace.snapshot?.settings.university_enabled}
+      hidden={view !== "semesters" || !$workspace.snapshot}
     >
       <Semesters
         active={active && view === "semesters"}
@@ -99,7 +108,7 @@
         listVisit={projectListVisit}
         scopeVisit={projectScopeVisit}
         onTasks={(id) => onOpen("tasks", "project:" + id)}
-        onTask={(ref) => onOpen("tasks", "task-ref:" + ref)}
+        onTask={(ref, origin) => onOpen("tasks", "task-ref:" + ref, origin)}
         onReserve={(value) => reserve(value)}
         onFilesModule={(id) => (projectFilesModule = id)}
       />
@@ -107,7 +116,7 @@
   {#each [...courses] as id (id)}{@const course =
       $workspace.snapshot?.courses.find((row) => row.id === id)}{#if course}<div
         hidden={!(view === "journal" && documentModule === id) ||
-          !$workspace.snapshot?.settings.university_enabled}
+          !$workspace.snapshot}
       >
         <Course
           bind:this={courseViews[id]}

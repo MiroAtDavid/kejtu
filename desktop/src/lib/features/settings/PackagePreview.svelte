@@ -95,10 +95,10 @@
             <p>
               {shelfEntry.publisher} · {shelfEntry.license} · {size(
                 shelfEntry.bytes,
-              )} download
+              )} package
             </p>
             <a href={shelfEntry.source_url} target="_blank" rel="noreferrer"
-              >View original package ↗</a
+              >View source ↗</a
             >{/if}
         </div>
       </div>
@@ -277,13 +277,13 @@
         </div>
         <div class="cp-row">
           <dt class="cp-key">Size</dt>
-          <dd>{size(shelfEntry.bytes)} download</dd>
+          <dd>{size(shelfEntry.bytes)} package</dd>
         </div>
         <div class="cp-row">
           <dt class="cp-key">Source</dt>
           <dd>
             <a href={shelfEntry.source_url} target="_blank" rel="noreferrer"
-              >View original package ↗</a
+              >View source ↗</a
             >
           </dd>
         </div>

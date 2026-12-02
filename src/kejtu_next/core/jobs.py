@@ -127,6 +127,10 @@ class JobDefinition:
         # owns the full reply reserve and effort; the existing Ledger will apply
         # these execution limits without changing a foreground profile.
 
+    def can_share_chat(self, provider):
+        """Hosted requests have separate transports. A local reply owns local inference."""
+        return self.kind == 'research' and not (self.profile.provider == provider == 'ollama')
+
     def record(self):
         value = asdict(self)
         # Existing immutable definitions retain their exact canonical digest.

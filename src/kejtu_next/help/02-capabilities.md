@@ -7,15 +7,15 @@ this guide is not confirmation that a service is connected.
 | You want to…             | Kejtu can help with…                                                                         | What to check                                     |
 | ------------------------ | -------------------------------------------------------------------------------------------- | ------------------------------------------------- |
 | Think or write           | Conversation, explanations, drafting, code, diagrams and structured answers                  | Models                                            |
-| Continue earlier work    | Search permitted conversation history and read exact originals; use a versioned notebook     | Notes; Permissions & recall                       |
-| Remember people          | Inspectable people and relationship records with sources                                     | Permissions & recall → People                     |
+| Continue earlier work    | Search permitted conversation history and read exact originals; use a versioned notebook     | Notes; Privacy & access                       |
+| Remember people          | Inspectable people and relationship records with sources                                     | Privacy & access → People                     |
 | Find current information | Search and read web pages; interactive browsing through a configured browser MCP             | Web; Connections                                  |
 | Work with local files    | Read, list, search, create, edit and move files in shared folders                            | Files and its installed runtime                   |
 | Organize a project | Expand modules and see open tasks on Overview. Find linked chats under Conversations. | Projects → choose a project |
 | Work on a document | Edit Markdown, preview Word, edit code or read a PDF beside chat. Ask about a passage in the same conversation. | Chat sidebar → Resources in a linked module |
 | Learn from material | Ask for an explanation, a hint or one practice question at a time. | Chat with a readable source, or Practise in the PDF reader |
 | Track your commitments   | Personal tasks, dates and open/done/cancelled states                                         | Personal tasks; task permission for chat          |
-| Set a reminder           | Explicit reminders with schedules and local acknowledgement                                  | Permissions & recall; reminders controls          |
+| Set a reminder           | Explicit reminders with schedules and local acknowledgement                                  | Privacy & access; reminders controls          |
 | Have research repeated   | Scheduled research with criteria, retained runs, reports and sources                         | Web; task permissions; Research in the sidebar      |
 | Extend a workflow        | Reusable skills and MCP tools with explicit grants                                           | Skills; Connections                               |
 

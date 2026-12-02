@@ -15,11 +15,19 @@ def browser_arguments(root):
     if sys.platform == 'win32':
         from .windows_reader import arguments
         return arguments(root)
-    from ..linux_sandbox import command
+    modules = root / '.state/mcp-runtime/playwright/node_modules'
+    return linux_browser_sandbox(root) + ['--', sys.executable, '-E', '-s', '-B',
+                   str(Path(__file__).with_name('reader_backend.py')), str(modules / 'playwright')]
+
+
+def linux_browser_sandbox(root, *, offline=False):
+    """Shared disposable filesystem for the Chromium readers; the preview also isolates networking."""
+    from ..linux_sandbox import browser_node_mount, command
     args = command(root, browser=True) + ['--unshare-user', '--unshare-pid', '--unshare-ipc',
             '--unshare-uts', '--die-with-parent', '--new-session', '--cap-drop', 'ALL',
             '--ro-bind', '/usr', '/usr', '--proc', '/proc', '--dev', '/dev',
             '--tmpfs', '/tmp', '--dir', '/etc', '--setenv', 'HOME', '/tmp']
+    args += browser_node_mount(root)
     for name in ('lib', 'lib64', 'bin', 'sbin'):
         path = Path('/') / name
         if path.is_symlink():
@@ -32,10 +40,14 @@ def browser_arguments(root):
             args += ['--ro-bind', str(path.resolve()), str(path)]
     runtime = root / '.state/mcp-runtime'
     modules = runtime / 'playwright/node_modules'
-    for path in (Path(sys.prefix), modules, runtime / 'browsers', Path(__file__).resolve().parent):
+    mounts = [modules, runtime / 'browsers', Path(__file__).resolve().parent]
+    if offline:
+        args.append('--unshare-net')
+    else:
+        mounts.insert(0, Path(sys.prefix))
+    for path in mounts:
         args += ['--ro-bind', str(path), str(path)]
-    return args + ['--remount-ro', '/', '--chdir', '/tmp', '--', sys.executable, '-E', '-s', '-B',
-                   str(Path(__file__).with_name('reader_backend.py')), str(modules / 'playwright')]
+    return args + ['--remount-ro', '/', '--chdir', '/tmp']
 
 
 class WebReader:

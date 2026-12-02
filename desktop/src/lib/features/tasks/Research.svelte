@@ -3,11 +3,14 @@
   import { onMount, tick } from "svelte";
   import Icon from "$lib/design/Icon.svelte";
   import { toPageTop } from "$lib/design/collection";
+  import { detailPageFade } from "$lib/design/page-fade";
+  import { navIndicator } from "$lib/design/nav-indicator";
   import { identity, NativeFailure, request } from "$lib/api/client";
   import {
     isNativeRequest,
     PROTOCOL,
     type Arguments,
+    type Results,
     type ResearchTask,
     type ResearchResult,
     type ResearchSearch,
@@ -15,6 +18,7 @@
   } from "$lib/api/wire.generated";
   import { when, runLabel } from "../background/editor";
 
+  import ResearchModelDialog from "./ResearchModelDialog.svelte";
   import FindingCard from "./FindingCard.svelte";
   import ResearchProse from "./ResearchProse.svelte";
   import KejtuMark from "$lib/design/KejtuMark.svelte";
@@ -30,8 +34,11 @@
     type FindingView,
     type ResearchTarget,
   } from "./research-view";
+  let modelOpen = false;
   export let target: ResearchTarget | null = null;
   export let stateId: string;
+  export let active = true;
+  $: if (!active) modelOpen = false;
   export let ownerBusy = false;
   export let navigationLocked = false;
   export let onDiscuss: (text: string) => void = () => {};
@@ -49,11 +56,9 @@
         operation: "research.disposition";
         args: Arguments["research.disposition"];
       };
-  let items: ResearchSearch[] = [],
-    findings: ResearchResult[] = [];
+  let items: ResearchSearch[] = [];
   let selected: ResearchTask | null = null;
-  let next: number | null = null,
-    findingsNext: number | null = null;
+  let next: number | null = null;
   let summary: string | null = null,
     coverage: string | null = null;
   let busy = false,
@@ -62,7 +67,6 @@
   let counts = emptyCounts(),
     allCounts = emptyCounts();
   let totalSearches = 0,
-    totalFindings = 0,
     offset = 0;
   let view: FindingView = "inbox",
     query = "",
@@ -81,8 +85,26 @@
   let notice = "";
   let findingsElement: HTMLDivElement | undefined;
   let findingsHeight = 0;
+  // The controls can change before the requested page arrives. Keep its cards,
+  // empty message and range together until their replacement is ready.
+  type FindingPage = Results["research.browse"] & {
+    view: FindingView;
+    query: string;
+    offset: number;
+  };
+  let loadedPage: FindingPage | null = null;
+  let shownPage: FindingPage | null = null;
+  $: if (!busy || !loadedPage) shownPage = loadedPage;
   // A finding has its own page: while it is open the list is not shown.
   let opened: ResearchResult | null = null;
+  // A search change clears the old record while reading its replacement.
+  // Keep one transition for the destination that actually arrives.
+  let destination = "searches";
+  $: if (selected) {
+    destination = opened
+      ? `finding:${selected.id}:${opened.id}`
+      : `search:${selected.id}`;
+  } else if (!busy) destination = "searches";
   let criteriaOpen = false,
     reportOpen = false;
   let root: HTMLElement;
@@ -102,15 +124,18 @@
     root?.querySelector<HTMLElement>(`[data-finding="${id}"] .open`)?.focus();
   }
   const journalKey = `kejtu-next.research.v1.${stateId}`;
-  $: navigationLocked = busy || pending !== null;
-  $: if (ready && !navigationLocked && target && target.token !== seenTarget) {
-    seenTarget = target.token;
+  let readingOnEntry = false;
+  $: navigationLocked = (busy && !readingOnEntry) || pending !== null;
+  async function readEntry(destination: ResearchTarget | null) {
+    if (destination) seenTarget = destination.token;
+    readingOnEntry = true;
+    await list();
+    const id = destination?.jobId ?? selected?.id ?? items[0]?.id;
+    if (id) await read(id, true, destination?.view);
+  }
+  $: if (ready && !busy && !pending && target && target.token !== seenTarget) {
     const destination = target;
-    void run(async () => {
-      await list();
-      const id = destination.jobId ?? selected?.id ?? items[0]?.id;
-      if (id) await read(id, true, destination.view);
-    });
+    void run(() => readEntry(destination));
   }
   function tabCount(value: FindingView, current: ResearchCounts) {
     return value === "inbox"
@@ -129,6 +154,7 @@
     } catch (caught) {
       error = caught instanceof Error ? caught.message : String(caught);
     } finally {
+      readingOnEntry = false;
       busy = false;
     }
   }
@@ -162,13 +188,25 @@
     if (reset) {
       query = searchText = "";
       offset = 0;
-      findings = [];
-      findingsHeight = 0;
-      selected = null;
+      // Keep this search visible while refreshing its findings. Another
+      // search must never inherit cards from the previous assignment.
+      if (selected?.id !== id) {
+        loadedPage = null;
+        findingsHeight = 0;
+        selected = null;
+      }
       opened = null;
       criteriaOpen = reportOpen = false;
     }
-    const value = await request("research.read", { job_id: id });
+    const value = await request("research.read", { job_id: id }).catch(
+      (cause) => {
+        if (reset) {
+          selected = null;
+          loadedPage = null;
+        }
+        throw cause;
+      },
+    );
     selected = value.task;
     summary = value.summary;
     coverage = value.coverage;
@@ -197,36 +235,41 @@
         Math.ceil(bottom - findingsElement.getBoundingClientRect().top),
       );
     }
-    findings = [];
-    let page = await request("research.browse", {
-      job_id: selected.id,
-      offset,
-      limit: pageSize,
-      view,
-      query,
-    });
-    // Removing the final item on a page returns to the last remaining page.
-    if (offset && offset >= page.total) {
-      offset = Math.max(0, Math.floor((page.total - 1) / pageSize) * pageSize);
-      page = await request("research.browse", {
+    try {
+      let page = await request("research.browse", {
         job_id: selected.id,
         offset,
         limit: pageSize,
         view,
         query,
       });
+      // Removing the final item on a page returns to the last remaining page.
+      if (offset && offset >= page.total) {
+        offset = Math.max(
+          0,
+          Math.floor((page.total - 1) / pageSize) * pageSize,
+        );
+        page = await request("research.browse", {
+          job_id: selected.id,
+          offset,
+          limit: pageSize,
+          view,
+          query,
+        });
+      }
+      counts = page.counts;
+      loadedPage = { ...page, view, query, offset };
+    } catch (cause) {
+      loadedPage = null;
+      throw cause;
     }
-    findings = page.items;
-    counts = page.counts;
-    totalFindings = page.total;
-    findingsNext = page.next_offset;
     if (opened) {
       // The open page follows the current record. Only this page of the list
       // was read: a finding missing from it may have left the view (reviewed,
       // dismissed) or moved to another page. Its page closes, since its
       // current record is not known, and the list says just that much.
       const title = opened.title;
-      opened = findings.find((item) => item.id === opened?.id) ?? null;
+      opened = loadedPage.items.find((item) => item.id === opened?.id) ?? null;
       if (!opened) notice = `“${title}” is no longer on this page.`;
     }
   }
@@ -311,8 +354,7 @@
     if (sent.operation === "research.delete") {
       selected = null;
       opened = null;
-      findings = [];
-      findingsNext = null;
+      loadedPage = null;
       summary = coverage = null;
       deleting = null;
       notice = "Task deleted.";
@@ -355,9 +397,11 @@
         pending = value;
         await send();
       }
-      await list();
-      if (!target && items[0]) await read(items[0].id, true);
-      ready = true;
+      try {
+        await readEntry(target);
+      } finally {
+        ready = true;
+      }
     });
   });
 </script>
@@ -365,6 +409,8 @@
 <section
   aria-label="Kejtu's research"
   class="research collection-page"
+  class:refreshing={readingOnEntry}
+  use:detailPageFade={active && ready && !readingOnEntry ? destination : null}
   bind:this={root}
 >
   {#if opened && selected}
@@ -377,7 +423,12 @@
         on:click={back}><Icon name="left" size={13} />{selected.title}</button
       >
       <div class="finding-head">
-        <h3 class="finding-title" tabindex="-1" bind:this={findingTitle}>
+        <h3
+          class="finding-title"
+          data-page-title
+          tabindex="-1"
+          bind:this={findingTitle}
+        >
           {opened.title}
         </h3>
         <div class="actions">
@@ -475,11 +526,16 @@
             >{/if}
         </p>
       </div>
-      <button
-        class="cp-action"
-        disabled={ownerBusy || busy || !!pending}
-        on:click={onNew}>New research</button
-      >
+      <div class="research-actions">
+        <button class="cp-action" on:click={() => (modelOpen = true)}
+          >Research model</button
+        >
+        <button
+          class="cp-action"
+          disabled={ownerBusy || busy || !!pending}
+          on:click={onNew}>New research</button
+        >
+      </div>
     </div>
     <!-- The same bar as the Shelf's: the selected search's Criteria and Report
          where the Shelf has its views, then Find and Refresh. -->
@@ -615,7 +671,11 @@
           <h3 class="search-context">{selected.title}</h3>
         {/if}
         <div class="cp-chips">
-          <nav class="cp-chip-group" aria-label="Finding views">
+          <nav
+            class="cp-chip-group"
+            aria-label="Finding views"
+            use:navIndicator={'.cp-chip[aria-pressed="true"]'}
+          >
             {#each tabs as tab}<button
                 class="cp-chip"
                 aria-pressed={view === tab.view}
@@ -715,11 +775,10 @@
               selected.last_run.status,
               selected.last_run.error_code,
             )}. {#if selected.last_run.status === "running" && selected.last_run.error_code === "research_paused"}Progress
-              is kept. Work resumes after your reply finishes and the app has
-              been idle for one minute.{/if}
+              is kept. Work resumes when the foreground operation finishes.{/if}
             {#if selected.last_run.status === "pending" && selected.last_run.error_code === "research_retry"}The
-              interrupted check will retry when the app is idle. Interruptions
-              do not count as completed checks.{/if}
+              interrupted check is queued to retry. Interruptions do not count
+              as completed checks.{/if}
             {#if ["failed", "cancelled", "interrupted", "deferred"].includes(selected.last_run.status)}This
               check did not finish. Existing findings below remain from earlier
               checks.{/if}
@@ -774,11 +833,18 @@
         <div
           class="finding-results"
           bind:this={findingsElement}
+          use:detailPageFade={active && ready && !readingOnEntry && shownPage
+            ? JSON.stringify([
+                shownPage.view,
+                shownPage.query,
+                shownPage.offset,
+              ])
+            : null}
           style:min-height={`${findingsHeight}px`}
         >
           {#if error}<p role="alert" class="cp-note">{error}</p>{/if}
           <div class="findings" aria-busy={busy}>
-            {#each findings as finding (finding.id)}<FindingCard
+            {#each shownPage?.items ?? [] as finding (finding.id)}<FindingCard
                 {finding}
                 disabled={ownerBusy || busy || !!pending}
                 onOpen={() => openFinding(finding)}
@@ -786,37 +852,41 @@
                 onDisposition={(value) => disposition(finding, value)}
               />{/each}
           </div>
-          {#if !busy && !error && !findings.length}<div class="empty">
+          {#if shownPage && !error && !shownPage.items.length}<div
+              class="empty"
+            >
               <h4>
-                {query
+                {shownPage.query
                   ? "No matching findings."
-                  : view === "inbox"
+                  : shownPage.view === "inbox"
                     ? "You’re caught up on findings."
-                    : view === "saved"
+                    : shownPage.view === "saved"
                       ? "No saved findings yet."
-                      : view === "dismissed"
+                      : shownPage.view === "dismissed"
                         ? "No dismissed findings."
-                        : view === "reviewed"
+                        : shownPage.view === "reviewed"
                           ? "No reviewed findings yet."
                           : "No findings yet."}
               </h4>
               <p>
-                {query
+                {shownPage.query
                   ? "Try another title, source or detail."
-                  : view === "inbox"
+                  : shownPage.view === "inbox"
                     ? "Reviewed items remain in All findings. Saved items stay in Saved."
-                    : view === "saved"
+                    : shownPage.view === "saved"
                       ? "Save a finding to keep it close."
                       : "Results from this search will stay together here."}
               </p>
             </div>{/if}
-          {#if !busy && !error && totalFindings > 0}<footer class="pagination">
+          {#if shownPage && !error && shownPage.total > 0}<footer
+              class="pagination"
+            >
               <span
-                >{offset + 1}–{Math.min(
-                  offset + findings.length,
-                  totalFindings,
+                >{shownPage.offset + 1}–{Math.min(
+                  shownPage.offset + shownPage.items.length,
+                  shownPage.total,
                 )} of
-                {totalFindings} findings</span
+                {shownPage.total} findings</span
               >
               <div class="actions">
                 <button
@@ -826,9 +896,9 @@
                     void run(findingPage);
                   }}>Previous</button
                 ><button
-                  disabled={busy || !!pending || findingsNext === null}
+                  disabled={busy || !!pending || shownPage.next_offset === null}
                   on:click={() => {
-                    offset = findingsNext ?? offset;
+                    offset = shownPage?.next_offset ?? offset;
                     void run(findingPage);
                   }}>Next</button
                 >
@@ -837,9 +907,17 @@
         </div>
       </article>{/if}
   {/if}
+  {#if modelOpen}<ResearchModelDialog
+      onClose={() => (modelOpen = false)}
+    />{/if}
 </section>
 
 <style>
+  .research-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
   .research {
     margin: 0 0 2rem;
   }

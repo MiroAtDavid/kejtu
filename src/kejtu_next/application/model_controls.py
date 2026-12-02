@@ -17,6 +17,7 @@ class ModelControls:
     def status(self):
         return {'revision': self.saved.revision, 'active': self.saved.active,
                 'profiles': {name: asdict(profile) for name, profile in self.saved.profiles.items()},
+                **({'research_model': dict(self.saved.research_model)} if self.saved.research_model else {}),
                 'key_statuses': dict(self.session.key_statuses),
                 'providers': [spec.settings_descriptor() for spec in PROVIDERS.values()]}
 
@@ -26,6 +27,10 @@ class ModelControls:
         if operation == 'models.chatgpt.read':
             return self.chatgpt.status()
         async with self.lock:
+            if operation == 'models.research':
+                # Running research already owns its admitted profile.
+                self.saved.save_research(args['selection'], args['expected_revision'])
+                return self.status()
             await self.app.titles.cancel()
             # A key/profile change never changes an admitted foreground or
             # scheduled operation midway through its work.

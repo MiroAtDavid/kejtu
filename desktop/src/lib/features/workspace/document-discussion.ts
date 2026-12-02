@@ -41,6 +41,7 @@ export type DocumentDiscussionState = {
   available: boolean;
   pending: boolean;
   phase: string;
+  elapsedSeconds?: number;
   /** What the Kejtu mark shows while an edit request runs; null when idle. */
   kejtu: KejtuState | null;
 };

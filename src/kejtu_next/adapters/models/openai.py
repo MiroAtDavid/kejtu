@@ -5,14 +5,16 @@ phase/order travel through the existing private reasoning-state owner, never the
 visible answer. The saved profile and shared ledger retain budget authority.
 """
 import asyncio
+from http.client import IncompleteRead
 import json
 import sys
 from urllib.error import HTTPError, URLError
 from urllib.request import ProxyHandler, Request as HttpRequest, build_opener
 
 from ...core.providers import provider
-from ...core.records import Failure, ModelProgress, Profile, Reply, Request
+from ...core.records import Failure, ModelProgress, OutputLimitExceeded, Profile, Reply, Request
 from ...core.vision import wire_content, MAX_REQUEST_IMAGES
+from ._failures import RequestFailure, subscription_failure
 from ._secrets import CredentialText, credential_echo, validate_key
 from ._streaming import sse, invalid
 from ._responses_output import ResponseOutput
@@ -28,27 +30,6 @@ def bearer(value, subscription=False):
     if not isinstance(value, str) or not 1 <= len(value) <= 16384 or any(not 33 <= ord(c) <= 126 for c in value):
         raise Failure('credential_required', 'Sign in to ChatGPT in Settings → Models.')
     return value
-
-
-def subscription_failure(code, status=None):
-    messages = {
-        'subscription_sharing_usage_limit_exceeded': 'The ChatGPT plan or Kejtu usage limit was reached. Manage usage in ChatGPT settings.',
-        'subscription_sharing_user_not_eligible': 'ChatGPT plan usage is unavailable for this account or workspace.',
-        'subscription_sharing_usage_unavailable': 'ChatGPT could not check plan usage. Try again later.',
-        'subscription_sharing_user_unavailable': 'ChatGPT account information is temporarily unavailable. Try again later.',
-        'subscription_sharing_unsupported_capability': 'ChatGPT rejected an unsupported request capability.',
-        'subscription_sharing_route_not_supported': 'ChatGPT plan usage is not enabled for this request route.',
-        'subscription_sharing_invalid_user': 'ChatGPT could not validate this account. Check the connection in Settings → Models.',
-        'chatpass_v2_scope_not_authorized': 'This ChatGPT connection does not grant the required permission.',
-        'chatpass_v2_invalid_authorization_context': 'ChatGPT rejected the connection’s authorization context.',
-        'context_length_exceeded': 'The request exceeds this ChatGPT model’s context window.',
-    }
-    reason = ('provider_context_limit' if code == 'context_length_exceeded' else
-              'chatgpt_usage_limit' if code == 'subscription_sharing_usage_limit_exceeded' else 'chatgpt_request')
-    message = messages.get(code, 'ChatGPT could not complete this request. Check your account connection and try again.')
-    suffix = f' ({code})' if code in messages else f' (HTTP {status})' if status else ''
-    return Failure(reason, message + suffix + ' No automatic retry or API billing fallback was used.')
-
 
 
 def _output(items, *, allow_tools, names, maximum, incomplete=False, subscription=False):
@@ -133,10 +114,16 @@ def decode_reply(body, *, allow_tools=False, names=('read_reference',), maximum=
         if not isinstance(usage, dict):
             raise ValueError('invalid usage')
         counts = [usage.get(key) for key in ('input_tokens', 'output_tokens', 'total_tokens')]
-        if any(n is not None and (type(n) is not int or n < 0) for n in counts):
+        if any(n is not None and (type(n) is not int or not 0 <= n <= 2**63 - 1) for n in counts):
             raise ValueError('invalid token counter')
         if all(n is not None for n in counts) and counts[2] != counts[0] + counts[1]:
             raise ValueError('inconsistent token counters')
+        input_details = usage.get('input_tokens_details')
+        cached = input_details.get('cached_tokens') if isinstance(input_details, dict) else None
+        # Cache telemetry is optional. A broken breakdown must not discard a
+        # usable completion or become a fabricated zero in comparisons.
+        if type(cached) is not int or counts[0] is None or not 0 <= cached <= counts[0]:
+            cached = None
         details = usage.get('output_tokens_details')
         if details is not None:
             if not isinstance(details, dict):
@@ -149,7 +136,7 @@ def decode_reply(body, *, allow_tools=False, names=('read_reference',), maximum=
         state = json.dumps(dict(format='chatgpt_responses_v1' if subscription else STATE_FORMAT, output=result['output']),
                            ensure_ascii=False, separators=(',', ':')) if result['output'] else ''
         return Reply(text, 'length' if status == 'incomplete' else 'tool_calls' if calls else 'stop',
-                     state, counts[0], counts[1], calls)
+                     state, counts[0], counts[1], calls, cached_input_tokens=cached)
     except Failure:
         raise
     except (ValueError, TypeError, KeyError, AttributeError, UnicodeError):
@@ -266,6 +253,8 @@ def response_stream(response, packet, progress):
                     raise subscription_failure(event.get('code'))
                 raise Failure('provider_filtered' if 'refusal' in kind else 'provider_interrupted',
                               'OpenAI did not complete this response; no retry was sent.')
+        if packet['profile']['provider'] == 'chatgpt':
+            raise RequestFailure('provider_interrupted', 'ChatGPT')
         raise invalid()
     except (ValueError, TypeError, KeyError, AttributeError, UnicodeError):
         raise invalid() from None
@@ -358,8 +347,11 @@ def exchange(packet, *, opener=None, progress=None):
             reply = decode_reply(body, allow_tools=bool(packet.get('allow_tool_calls')),
                 names=tuple(s['function']['name'] for s in native), maximum=packet.get('operation_limit', 1), subscription=packet['profile']['provider'] == 'chatgpt')
             _check_secret(reply, key)
-            if subscription and (reply.output_tokens is None or reply.output_tokens > profile.generation_limit):
-                raise Failure('provider_limit', 'ChatGPT output exceeded the saved reply allowance or omitted usage. No tool calls from this response were executed. This connection cannot impose a server-side generation cap.')
+            if subscription:
+                if reply.output_tokens is None:
+                    raise RequestFailure('provider_usage_missing', 'ChatGPT')
+                if reply.output_tokens > profile.generation_limit:
+                    raise OutputLimitExceeded(reply.output_tokens, profile.generation_limit)
             if progress is not None:
                 tail = guard.finish()
                 if tail:
@@ -371,7 +363,7 @@ def exchange(packet, *, opener=None, progress=None):
             envelope = json.loads(raw) if len(raw) <= 8192 else {}
             if isinstance(envelope, dict) and isinstance(envelope.get('error'), dict):
                 detail = envelope['error']
-        except (ValueError, OSError):
+        except (ValueError, RecursionError, IncompleteRead, OSError):
             pass
         finally:
             error.close()
@@ -387,8 +379,12 @@ def exchange(packet, *, opener=None, progress=None):
         elif status == 429 and code in ('insufficient_quota', 'billing_hard_limit_reached'):
             reason = 'provider_balance'
         raise Failure(reason, 'OpenAI rejected the request; no retry was sent.') from None
-    except (URLError, TimeoutError, OSError):
-        raise Failure('provider_unavailable', 'OpenAI transport failed; no retry was sent.') from None
+    except IncompleteRead:
+        raise RequestFailure('provider_interrupted', provider(profile.provider).label) from None
+    except OSError as error:
+        cause = error.reason if isinstance(error, URLError) else error
+        reason = 'provider_network_timeout' if isinstance(cause, TimeoutError) else 'provider_connection'
+        raise RequestFailure(reason, provider(profile.provider).label) from None
     return body
 
 

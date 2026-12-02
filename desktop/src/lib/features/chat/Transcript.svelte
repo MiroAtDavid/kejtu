@@ -83,7 +83,10 @@
    * inside its own body is never re-run when a body extent arrives, and the
    * entry's question would render empty forever.
    */
-  $: turnViews = turns.map((turn, index) => {
+  // Retain the original turn list for paging and the next message's predecessor.
+  $: visibleTurns = turns.filter((turn) =>
+    turn.reason !== "coding_update" && turn.reason !== "codex_auto_followup");
+  $: turnViews = visibleTurns.map((turn, index) => {
     const userRefs = turn.bodies.filter((ref) => ref.role === "user");
     return {
       turn,
@@ -97,7 +100,7 @@
       time: entryTime(turn.created_at),
       day: dayKey(turn.created_at),
       heading: dayHeading(turn.created_at),
-      previousDay: index > 0 ? dayKey(turns[index - 1]?.created_at) : "",
+      previousDay: index > 0 ? dayKey(visibleTurns[index - 1]?.created_at) : "",
     };
   });
 
@@ -829,10 +832,13 @@
                       <Activity
                         showMark={!$rotatingKejtu}
                         paused={progressPaused}
+                        turnId={view.turn.id}
+                        recentTools={live?.recent_tools ?? []}
                         phase={live?.phase}
+                        elapsedSeconds={live?.activity?.elapsed_seconds}
                         label={progressPaused
                           ? "Progress unavailable"
-                          : phaseLabel(live?.phase)}
+                          : phaseLabel(live?.phase, live?.activity)}
                         {stopping}
                         {onStop}
                       />
@@ -866,13 +872,26 @@
         </TranscriptBatch>
       {/each}
       {#if working && !turnViews.some((view) => view.turn.status === "running" && !collapsed[view.turn.id])}
+        {@const local =
+          stream?.status === "running" &&
+          turns.some((turn) => turn.id === stream?.turn_id)
+            ? stream
+            : null}
         <!-- Keep cancellation reachable when the active answer is collapsed or
              the reader has opened another conversation. Never duplicate it. -->
         <Activity
           paused={progressPaused}
-          label={turns.some((turn) => turn.status === "running")
-            ? "Preparing a response…"
-            : "Preparing a response in another conversation…"}
+          turnId={local?.turn_id ?? ""}
+          recentTools={local?.recent_tools ?? []}
+          phase={local?.phase}
+          elapsedSeconds={local?.activity?.elapsed_seconds}
+          label={progressPaused
+            ? "Progress unavailable"
+            : local
+              ? phaseLabel(local.phase, local.activity)
+              : turns.some((turn) => turn.status === "running")
+                ? "Preparing a response…"
+                : "Preparing a response in another conversation…"}
           {stopping}
           {onStop}
         />

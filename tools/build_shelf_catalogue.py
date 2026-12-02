@@ -17,13 +17,39 @@ from urllib.parse import quote
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'src'))
 from kejtu_next.adapters.skills.bundles import read_files
-from kejtu_next.adapters.skills.catalogue import digest, validate, MAX_FILES
+from kejtu_next.adapters.skills.catalogue import digest, validate, MAX_FILES, bundled_file
 from kejtu_next.adapters.web.skill_github import fetch
 from kejtu_next.core.skills import MAX_FILE, MAX_PACKAGE, path as relative
 from kejtu_next.interfaces.native_wire import matches
 
 
 def build(source, get=fetch, *, refresh=False):
+    if 'bundled' in source:
+        if (not isinstance(source.get('id'), str) or
+                not re.fullmatch(r'[a-z0-9][a-z0-9-]{0,63}', source['id']) or
+                source['bundled'] != source['id'] or source['path'] != ''):
+            raise ValueError('Invalid bundled Shelf package identity.')
+        upstream = relative(source['upstream_path'])
+        if not upstream or upstream != source['upstream_path']:
+            raise ValueError('Invalid upstream package path.')
+        root = ROOT / 'src/kejtu_next/shelf' / source['id']
+        files = {name: bundled_file(root, name, MAX_FILE) for name in ('LICENSE', 'PROVENANCE.md', 'SKILL.md')}
+        total = sum(map(len, files.values()))
+        if total > MAX_PACKAGE:
+            raise ValueError('Package exceeds 8 MiB.')
+        phrase = {'MIT': 'Permission is hereby granted, free of charge', 'Apache-2.0': 'Apache License', 'ISC': 'Permission to use, copy, modify'}[source['license']]
+        if source['license_files'] != ['LICENSE'] or phrase not in files['LICENSE'].decode('utf-8'):
+            raise ValueError('Licence evidence does not match the selected declaration.')
+        pins = [dict(path=p, bytes=len(b), sha256=hashlib.sha256(b).hexdigest(),
+                     git_blob=hashlib.sha1(b'blob ' + str(len(b)).encode() + b'\0' + b).hexdigest(),
+                     mode='100644') for p, b in files.items()]
+        found = read_files(files, dict(kind='bundled', catalogue_id=source['id'], path=''))['description']
+        if not matches(found, 'shelf_description') or not found['installable']:
+            raise ValueError('The package preview is not supported or installable.')
+        entry = dict(source, files=pins, bytes=total, package=found,
+                     source_url=source['repository']+'/tree/'+source['commit']+'/'+upstream)
+        entry['digest'] = digest(entry)
+        return validate(entry)
     repo = source['repository']
     if not re.fullmatch(r'https://github.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', repo):
         raise ValueError('Use an original public GitHub repository.')

@@ -2,14 +2,18 @@
 
 The experimental Linux prerelease includes packages for 64-bit Intel and AMD
 computers. Download the file for your distribution, then open a terminal in the
-folder where you saved it. [Download Kejtu for Linux](https://github.com/MiroAtDavid/kejtu/releases/tag/v0.0.1-preview.2).
+folder where you saved it. In the commands below, replace `PACKAGE` with the
+downloaded file's name. [Download Kejtu for Linux](https://github.com/MiroAtDavid/kejtu/releases).
+
+The Linux packages include a compatible Node.js runtime for Kejtu’s browser
+tools. Other programs continue to use your distribution’s Node.js.
 
 ## Debian-based systems
 
 Download the `.deb` file. This build requires glibc 2.39 or newer.
 
 ```sh
-sudo apt install ./kejtu_0.0.1+20261122165426.g0cab185-1_amd64.deb
+sudo apt install ./PACKAGE.deb
 ```
 
 ## Arch-based systems
@@ -17,7 +21,15 @@ sudo apt install ./kejtu_0.0.1+20261122165426.g0cab185-1_amd64.deb
 Download the `.pkg.tar.zst` file.
 
 ```sh
-sudo pacman -U ./kejtu-0.0.1+20261122165426.g0cab185-1-x86_64.pkg.tar.zst
+sudo pacman -U ./PACKAGE.pkg.tar.zst
+```
+
+## Fedora
+
+Download the x86-64 RPM. Install it with DNF so Fedora can resolve its dependencies.
+
+```sh
+sudo dnf install ./PACKAGE.rpm
 ```
 
 Open **Kejtu** from your applications menu. The welcome screen helps you connect
@@ -28,7 +40,7 @@ conversation history without setting up an embedding model.
 
 Searching by meaning can find an earlier conversation even when you use different
 words. This optional feature uses Ollama on your computer, including when an
-online model writes your replies. The Debian and Arch packages leave Ollama and
+online model writes your replies. The Linux packages leave Ollama and
 the embedding model for you to install separately.
 
 1. Install Ollama on the same computer as Kejtu and start it at its default local
@@ -46,15 +58,24 @@ the embedding model for you to install separately.
 
 Kejtu checks the model's full digest before using it. If the model is missing,
 has a different digest, or cannot run, keyword search still works. This
-prerelease has no supported CPU fallback for search by meaning. Its package
-tests used a simulated model and did not exercise GPU memory search.
+prerelease supports search by meaning on a compatible GPU. The installer tests
+use a simulated chat model. The release notes describe the separate embedding
+checks and the hardware used.
 [Required model and digest](../src/kejtu_next/core/recall.py).
 
 ## Updates and backups
 
 Save your drafts and finish active work before updating. Install the newer
-package with the same `apt install` or `pacman -U` command, using the new file
+package with the same `apt install`, `pacman -U` or `dnf install` command, using the new file
 name. Reopen Kejtu from your applications menu.
+
+On the first launch after an update that changes the archive format, Kejtu
+backs up and checks your archive before opening your conversations. This can
+take a few minutes on a large archive. Each user gets their own private
+`archive-upgrade-*` folder beside `runtime` in their Kejtu data folder.
+It contains the pre-update database and verification receipts. Keep that folder
+if you need to recover the earlier version. Later launches open the updated
+archive directly. [Archive recovery instructions](../UPGRADE.md).
 
 The packages keep your data under `~/.local/share/kejtu` by default. Run
 `kejtu status` to see the location for your installation. With Kejtu closed, run

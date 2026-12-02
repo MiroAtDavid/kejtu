@@ -1,10 +1,12 @@
-"""Whole-history admission and sequential native operations under one ledger."""
+"""Whole-history admission and foreground native operations under one ledger."""
+import asyncio
 import json
 import re
 from dataclasses import replace
 
 from ..core.budget import message_cost
 from ..core.history import POLICY
+from ..core.web import MAX_PARALLEL_READS
 from ..core.records import Failure, Message
 from ..ports.store import Store
 from .context import summary_fits
@@ -30,6 +32,41 @@ class HistoryTurn(OperationLoop):
 
     def start_operation(self, ordinal, call, **kwargs):
         self.store.start_operation(self.snapshot, ordinal, call, **kwargs)
+
+    async def read_web_group(self, calls, parsed, index, allowance):
+        # A saved-page continuation, repeated URL (including refresh) or other
+        # tool is an ordering boundary. Only group model-requested URL reads.
+        urls = set()
+        end = index + MAX_PARALLEL_READS
+        for call, args in zip(calls[index:end], parsed[index:end]):
+            if call.name != 'web_read' or 'url' not in args or args['url'] in urls:
+                break
+            urls.add(args['url'])
+        size = len(urls)
+        if size < 2:
+            return {}
+        first = self.ledger.reads + 1
+        clock = asyncio.get_running_loop().time
+        self.web.check()
+        for _ in range(size):
+            self.ledger.reserve_history_operation(clock())
+        self.start_operation(first, calls[index], following_web_reads=calls[index + 1:index + size])
+        if self.progress:
+            self.progress.activity(self.origin_id, 'reading', operation='web_read', count=size)
+        tasks = [asyncio.create_task(self.web.operation('web_read', args, allowance, None))
+                 for args in parsed[index:index + size]]
+        try:
+            pages = await asyncio.gather(*tasks)
+            return {index + i: (first + i, page) for i, page in enumerate(pages)}
+        finally:
+            # Join every reader on Stop or a fatal authority failure before
+            # releasing the foreground turn or dispatching a later tool.
+            for task in tasks:
+                if not task.done():
+                    task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            if self.progress:
+                self.progress.activity(self.origin_id, 'preparing', operation='tool_result')
 
     def prepare_operation(self, ordinal, result):
         self.store.prepare_operation(self.snapshot, ordinal, result)

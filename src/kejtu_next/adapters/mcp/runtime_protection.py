@@ -12,7 +12,7 @@ import time
 
 from ...core.records import Failure
 
-MAX_ENTRIES = 100_000
+MAX_ENTRIES = 1_000_000
 MAX_SECONDS = 5
 
 
@@ -38,30 +38,39 @@ SETUPTOOLS_FILES = {
 }
 
 
-def _unavailable():
-    _refuse('Writable-folder and Python startup safety could not be checked within '
-            'the scan limits. Choose a smaller accessible folder or read-only access. '
-            'No tool was started.')
-
-
 class _Budget:
     """Cooperative limits; an individual filesystem operation can still block."""
     def __init__(self, cancelled=None):
         self.deadline = time.monotonic() + MAX_SECONDS
         self.cancelled = cancelled
         self.count = 0
+        self.stage = 'Python startup files'
+        self.folder = None
+
+    def refuse(self, reason):
+        # Only name an operator-selected root. Cache locations, individual files
+        # encountered during the walk and system errors stay out of chat.
+        subject = self.stage
+        hint = ''
+        if self.folder is not None:
+            label = repr(str(self.folder))
+            if len(label) > 512:
+                label = label[:252] + '…' + label[-252:]
+            subject = 'the writable folder ' + label
+            hint = ' Choose a smaller writable folder or share it read-only.'
+        _refuse(f'{reason} while checking {subject}.{hint} No tool was started.')
 
     def check(self):
         if self.cancelled is not None and self.cancelled():
             _refuse('Writable-folder safety checking was cancelled. No tool was started.')
         if time.monotonic() >= self.deadline:
-            _unavailable()
+            self.refuse(f'The safety scan reached its {MAX_SECONDS:g}-second limit')
 
     def entry(self):
         self.check()
         self.count += 1
         if self.count > MAX_ENTRIES:
-            _unavailable()
+            self.refuse(f'The safety scan exceeded its {MAX_ENTRIES:,}-entry limit')
 
 
 def _expanded(path, *, _budget=None):
@@ -194,7 +203,7 @@ def _pth_targets(*, _budget=None):
                     budget.check()
                     count += 1
                     if count > MAX_PTH_ENTRIES:
-                        _unavailable()
+                        budget.refuse(f'The startup scan exceeded its {MAX_PTH_ENTRIES:,}-entry limit')
                     if not entry.name.endswith('.pth') or entry.name.startswith('.'):
                         continue
                     path = Path(entry.path)
@@ -362,51 +371,59 @@ def _validate_links(row, writes, cache, *, data=None, _budget=None):
     private = [Path(value) for value in row.get('private_paths', [])]
     dependencies = [Path(value) for value in row.get('read_paths', [])]
     shared = row.get('shared_folders')
-    grants = sorted(shared or [], key=lambda grant: len(Path(grant['path']).parts))
+    grants = {Path(grant['path']): grant['access'] for grant in shared or []}
     desktop = [Path(value) for value in row.get('desktop_private_paths', {}).values()]
 
-    def masked(path, cached):
+    for roots, stage in ((writes, None), ([cache] if cache else [], 'the connection cache'),
+                         ([data] if data else [], 'the package data folder')):
+        if not roots:
+            continue
+        cached = stage is not None
+        budget.stage = stage or 'the writable folders'
         masks = desktop if cached else private + (dependencies if shared is not None else [])
-        return any(_within(path, value) for value in masks)
-
-    def writable(path, cached):
-        if masked(path, cached):
-            return False
-        if cached or shared is None:
-            return True  # Legacy write mounts follow read mounts.
-        mode = None
-        for grant in grants:
-            if _within(path, Path(grant['path'])):
-                mode = grant['access']
-        return mode == 'write'
-
-    for roots, cached in ((writes, False), ([cache] if cache else [], True), ([data] if data else [], True)):
-        seen, walked, linked = set(), set(), {}
+        stops = {str(mask) for mask in masks}
+        if not cached:
+            stops.update(str(path) for path, access in grants.items() if access != 'write')
+        walked, linked = set(), {}
         # Visit every explicit write root. A RO/private subtree is never walked;
         # an explicit write below a RO parent is reached directly instead. Seen
         # names and walked directories keep overlapping grants from double counts.
         for value in sorted(set(roots), key=lambda value: len(Path(value).parts)):
+            budget.folder = None if cached else value
             budget.check()
             path = Path(value)
             if str(path.resolve()) != value or not path.is_dir():
-                _unavailable()
-            pending = [path]
+                budget.refuse('The approved directory is missing or has changed location')
+            if any(_within(path, mask) for mask in masks):
+                continue
+            # Start each explicit root with its effective access. Below a visible
+            # writable directory only a mount at the child's exact name can
+            # change that access. A deeper explicit write gets its own walk.
+            if not cached and shared is not None:
+                mode = next((grants[parent] for parent in (path, *path.parents) if parent in grants), None)
+                if mode != 'write':
+                    continue
+            if value in walked:
+                continue
+            budget.entry()
+            pending = [value]
             while pending:
                 parent = pending.pop()
-                if parent in walked or not writable(parent, cached):
+                if parent in walked:
                     continue
                 walked.add(parent)
-                if parent not in seen:
-                    seen.add(parent)
-                    budget.entry()
                 try:
                     with os.scandir(parent) as entries:
+                        # A directory is visited once, even with overlapping grants.
+                        # Keep duplicate names local to this listing. Only hard
+                        # links and directory paths need to survive the listing.
+                        seen_names = set()
                         for entry in entries:
-                            budget.check()
-                            item = Path(entry.path)
-                            if item in seen or not writable(item, cached):
+                            item = entry.path
+                            if entry.name in seen_names or item in stops:
+                                budget.check()
                                 continue
-                            seen.add(item)
+                            seen_names.add(entry.name)
                             budget.entry()
                             info = entry.stat(follow_symlinks=False)
                             if stat.S_ISDIR(info.st_mode):
@@ -415,10 +432,13 @@ def _validate_links(row, writes, cache, *, data=None, _budget=None):
                                 key = (info.st_dev, info.st_ino)
                                 expected, names = linked.setdefault(key, (info.st_nlink, []))
                                 if expected != info.st_nlink:
-                                    _unavailable()
+                                    budget.refuse('A file’s hard-link count changed')
                                 names.append(item)
+                except PermissionError:
+                    budget.refuse('Permission was denied')
                 except OSError:
-                    _unavailable()
+                    budget.refuse('A directory entry could not be inspected')
+        budget.folder = None
         for key, (expected, names) in linked.items():
             if len(names) != expected:
                 _refuse('A writable folder or connection cache contains hard links to '
@@ -427,8 +447,8 @@ def _validate_links(row, writes, cache, *, data=None, _budget=None):
             for item in names:
                 budget.check()
                 try:
-                    info = item.lstat()
+                    info = Path(item).lstat()
                 except OSError:
-                    _unavailable()
+                    budget.refuse('A file could not be inspected again')
                 if (info.st_dev, info.st_ino, info.st_nlink) != (*key, expected):
-                    _unavailable()
+                    budget.refuse('A file changed during inspection')

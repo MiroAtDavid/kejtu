@@ -6,6 +6,10 @@ from .providers import provider
 from .execution import HistoryPolicy
 
 
+# Older archives contain synthetic turns emitted by the retired coding pilot.
+WORKER_REPORT_REASONS = frozenset({'codex_auto_followup', 'coding_update'})
+
+
 def message_byte_limit(context_limit: int) -> int:
     """Existing raw-message admission bound, separate from context/token fit."""
     return context_limit * 4
@@ -18,6 +22,16 @@ class Failure(Exception):
         super().__init__(detail)
         self.code = code
         self.detail = detail
+
+
+class OutputLimitExceeded(Failure):
+    def __init__(self, output_tokens: int, limit: int):
+        self.output_tokens = output_tokens
+        super().__init__('provider_limit',
+            f'This model call used {output_tokens:,} output tokens including thinking. '
+            f'The saved per-call reply allowance was {limit:,}. '
+            'Kejtu stopped before running any tools from this response. '
+            'For a new conversation, you can adjust this limit in Settings → Models → Advanced.')
 
 
 @dataclass(frozen=True)
@@ -125,6 +139,7 @@ class Reply:
     input_tokens: int | None = None
     output_tokens: int | None = None
     tool_calls: tuple[ToolCall, ...] = ()
+    cached_input_tokens: int | None = None
 
 
 @dataclass(frozen=True)
@@ -156,6 +171,7 @@ class Conversation:
     tasks_enabled: bool = False
     reminders_enabled: bool = False
     people_mode: str = 'off'
+    archived_worker_chat: bool = False
 
     @property
     def needs_reasoning_history(self) -> bool:

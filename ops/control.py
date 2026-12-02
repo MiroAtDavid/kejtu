@@ -25,6 +25,7 @@ import time
 
 ROOT=Path(__file__).resolve().parents[1]
 if str(ROOT/'src') not in sys.path:sys.path.insert(0,str(ROOT/'src'))
+from kejtu_next import __version__
 from kejtu_next.adapters.mcp.layout import installed as _installed,installed_data,state_folder
 
 INSTALLED=_installed(ROOT)
@@ -276,14 +277,13 @@ def start(*, initialize=False):
     env=os.environ.copy();saved=launch/'desktop-environment.json'
     if saved.exists():
         for key,value in json.loads(saved.read_text()).items():
-            if key in ('DISPLAY','XAUTHORITY','DBUS_SESSION_BUS_ADDRESS','XDG_RUNTIME_DIR','GDK_BACKEND','WINIT_UNIX_BACKEND','WEBKIT_DISABLE_DMABUF_RENDERER'):
-                # The saved desktop backend must not change with the terminal
-                # launching us. Switching X11/Wayland loses position support and
-                # can overwrite the same window-state file with different bounds.
-                if key in ('GDK_BACKEND','WINIT_UNIX_BACKEND','WEBKIT_DISABLE_DMABUF_RENDERER'):
-                    env[key]=value
-                else:
-                    env.setdefault(key,value)
+            # Keep the selected backend and renderer across launches. Reuse the
+            # current login session for the display and its credentials.
+            if key in ('GDK_BACKEND','WINIT_UNIX_BACKEND','WEBKIT_DISABLE_DMABUF_RENDERER',
+                       'WEBKIT_DISABLE_COMPOSITING_MODE'):
+                env[key]=value
+            elif key in ('DISPLAY','XAUTHORITY','DBUS_SESSION_BUS_ADDRESS','XDG_RUNTIME_DIR'):
+                env.setdefault(key,value)
     env.pop('WAYLAND_DISPLAY',None)
     log=OPERATIONS/'desktop.log'
     with log.open('ab') as output:
@@ -595,12 +595,11 @@ def restore(source):
 
 
 def status():
-    rows=owned();value=dict(root=str(ROOT),installed=INSTALLED,data=str(STATE.parent),running=bool(rows),
+    rows=owned();value=dict(root=str(ROOT),version=__version__,installed=INSTALLED,data=str(STATE.parent),running=bool(rows),
         owned_processes=len(rows),archive=str(STATE/'core.sqlite3'))
     if INSTALLED:
         manifest=json.loads((ROOT/'kejtu-package.json').read_text())
-        from kejtu_next import __version__
-        value.update(version=__version__,source=manifest['source']['commit'])
+        value['source']=manifest['source']['commit']
     if (STATE/'core.sqlite3').exists():
         with closing(archive()) as db:
             value.update(schema=db.execute('PRAGMA user_version').fetchone()[0],

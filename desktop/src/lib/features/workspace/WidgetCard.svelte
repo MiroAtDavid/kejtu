@@ -174,8 +174,8 @@
           ? "Loading…"
           : value.status === "empty"
             ? "Choose content with the ··· menu."
-            : value?.status === "disabled"
-              ? "Disabled in Workspace settings."
+            : value?.status === "disabled" && widget.kind === "calendar"
+              ? "External calendars are off in Calendar settings."
               : value?.reason || "Unavailable under current access."}
       </p>{/if}
     {#if widget.kind === "note" || widget.kind === "tasks"}<button

@@ -4,10 +4,11 @@
 
 New desktop installations start with **Web access on** and **Tavily** selected.
 Tavily supports free, rate-limited search without a key; add an account key for
-your account's quota. Open **Settings → Everyday → Web** to change the
+your account's quota. Open **Settings → Web** to change the
 provider or turn access off. Supported connections include SearxNG, Brave and Tavily. Providers
 have their own endpoint/key requirements; enter credentials in the panel.
-Reading pages uses the installed extraction/browser runtime. A configured search
+In chat, Kejtu can read up to three independent links at once using the installed page reader.
+Each page keeps its own source. A link discovered on a page can be followed next. A configured search
 provider does not guarantee every page is readable: login, blocking, scripts,
 timeouts and unsupported content can prevent a complete read.
 
@@ -73,7 +74,7 @@ view; cache links must stay within that connection’s cache. Links to other fil
 need independent copies or read-only access. Read-only/private subfolders are
 excluded; deeper explicit writable grants are checked directly without listing
 read-only siblings. Directory entries are checked incrementally, with a limit of
-100,000 distinct writable names and a cooperative five-second budget including
+1,000,000 distinct writable names and a cooperative five-second budget including
 Python startup inspection. An individual filesystem operation can take longer.
 Launch checks run off the request event loop. Cancelling during preflight prevents
 worker launch, but a blocked filesystem call may continue until it returns. If a check cannot
@@ -121,14 +122,18 @@ Complete main instructions must fit the current context or refuse explicitly.
 ## Shelf
 
 **Shelf** in the main sidebar opens **Browse**, the catalogue of optional packages.
-Select a package to see its source and parts.
+The 11 starter listings are available offline. With Web access enabled, choose
+**Refresh** in Browse to download the signed list from Kejtu's public catalogue.
+Opening Shelf, searching and paging all use the list on your computer. Each click
+sends the same request to GitHub. It carries no account, search, installation
+or usage data. GitHub sees your connection's IP address. If the download fails,
+the saved list stays available. Choose an individual package to see its source and parts.
 
 Choose **Installed** to see your packages alongside standalone skills and MCP
 connections, including ones switched off. Each package appears once.
 Use **Find** to search by name or description. Searching for a package part also
 finds its package. Open a package to see its parts or choose the **Skills** or
-**Connections** filter to go straight to an individual item. The shortcuts in
-**Settings → Skills & connections** open those same filters. A local import appears
+**Connections** filter to go straight to an individual item. A local import appears
 on your own Shelf.
 Names on the Shelf read as words: a skill called `lab-writing` shows as
 **Lab writing**, and a package's own connection shows the package's title. Each
@@ -201,8 +206,14 @@ Node.js package to **22.12 or newer**, then turn on Terminal Use again. Quick
 Terminal works while you keep your current Node.js version.
 
 Each terminal starts in its own sandbox with network access off. To work on your
-files, open **Settings → Privacy & access → Files**, choose the terminal, and save
+files, open **Settings → Files**, choose the terminal, and save
 your folder choices. If you shared a working folder with it, commands start there.
+
+Terminal Use follows the read and write choices in Files. Removing its access there
+also removes its access to your shared folders. Its Shelf page shows the folders
+it can use. If an earlier Terminal Use setting limits writing, Files lists the
+affected location under **Terminal Use read-only limits**. Choose **Use Files
+access** beside it when you want your Files setting to apply.
 
 ### Windows test-build connections
 

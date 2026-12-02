@@ -69,6 +69,7 @@
   {#if $model?.asking && !working}
     <Activity
       label={$model.phase}
+      elapsedSeconds={$model.elapsedSeconds}
       stopping={$model.stopped}
       onStop={() => {
         void actions.stop();

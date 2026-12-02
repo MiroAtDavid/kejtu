@@ -9,6 +9,28 @@ import { defineTool } from '../ToolDefinition.js';
 
 const pools = new WeakMap();
 const wait = ms => new Promise(resolveWait => setTimeout(resolveWait, ms));
+const monotonicMs = () => Number(process.hrtime.bigint() / 1_000_000n);
+
+function commandDeadline(request, now) {
+    const requested = request.params.timeout_seconds;
+    const deadline = request.meta?.['dev.kejtu/commandDeadlineMs'];
+    // Older standalone clients have no Kejtu message to supply a deadline.
+    if (deadline === undefined) return now + Math.min(requested ?? 30, 45) * 1000;
+    if (!Number.isFinite(deadline) || deadline <= now)
+        throw new Error('The message time limit was reached before this command could start.');
+    return requested === undefined ? deadline : Math.min(deadline, now + requested * 1000);
+}
+
+function armTimeout(record, deadline) {
+    const remaining = deadline - monotonicMs();
+    if (remaining <= 0) {
+        record.ending = 'timed_out';
+        kill(record);
+    } else {
+        // Node timers accept signed 32-bit delays. A long model profile may need several.
+        record.timer = setTimeout(() => armTimeout(record, deadline), Math.min(remaining, 2_147_483_647));
+    }
+}
 const outputSchema = {
     max_output_bytes: z.number().int().min(256).max(16000).optional()
         .describe('Maximum bytes in this output page, 256..16000; default 6000. Full output remains in log_path.'),
@@ -31,14 +53,14 @@ function kill(record) {
 function metadata(record) {
     return {
         command_id: record.id, status: record.status, exit_code: record.exitCode,
-        signal: record.signal, cwd: record.cwd, log_path: record.log,
+        signal: record.signal, cwd: record.cwd, log_path: record.log, timeout_seconds: record.timeout,
         duration_seconds: ((record.finished ?? Date.now()) - record.started) / 1000
     };
 }
 
 function persist(record) {
     writeFileSync(record.log + '.json', JSON.stringify({
-        ...metadata(record), command: record.command, timeout_seconds: record.timeout
+        ...metadata(record), command: record.command
     }, null, 2));
 }
 
@@ -71,7 +93,7 @@ export const run = defineTool({
     schema: {
         command: z.string().min(1).max(64000).describe('Shell command; pipelines and coherent command batches are supported.'),
         cwd: z.string().min(1).max(4096).optional().describe('Working directory inside granted folders; defaults to the configured terminal directory.'),
-        timeout_seconds: z.number().int().min(1).max(45).optional().describe('Hard command lifetime, 1..45 seconds; default 30. Expiry stops its process group.'),
+        timeout_seconds: z.number().int().positive().optional().describe('Optional shorter command lifetime in seconds. Omit to use the remaining message time. Expiry stops the command and its descendants.'),
         ...outputSchema
     },
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
@@ -84,13 +106,15 @@ export const run = defineTool({
             records.delete(oldest.id); // Full output/metadata files remain available.
         }
         const args = request.params;
+        const now = monotonicMs();
+        const deadline = commandDeadline(request, now);
         const cwd = resolve(args.cwd ?? context.defaults.cwd ?? process.cwd());
         const directory = existsSync('/mcp-cache') ? '/mcp-cache/terminal-logs' : join(cwd, '.state', 'terminal-logs');
         mkdirSync(directory, { recursive: true });
         const id = randomUUID().replaceAll('-', '');
         const log = join(directory, id + '.log');
         const fd = openSync(log, 'wx');
-        const record = { id, cwd, log, command: args.command, timeout: args.timeout_seconds ?? 30,
+        const record = { id, cwd, log, command: args.command, timeout: (deadline - now) / 1000,
             status: 'running', exitCode: null, signal: null, started: Date.now() };
         records.set(id, record);
         let settle;
@@ -117,10 +141,7 @@ export const run = defineTool({
             });
             record.child.once('error', error => finish(null, null, error));
             record.child.once('close', (code, signal) => finish(code, signal));
-            record.timer = setTimeout(() => {
-                record.ending = 'timed_out';
-                kill(record);
-            }, record.timeout * 1000);
+            armTimeout(record, deadline);
             persist(record);
         } catch (error) {
             finish(null, null, error);

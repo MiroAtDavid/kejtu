@@ -90,6 +90,10 @@
   background: var(--ke-surface);
   color: var(--ke-text-primary);
 }
+.uni select {
+  min-height: var(--ke-control-height);
+  padding-block: var(--ke-space-1);
+}
 .uni input[type="checkbox"] {
   margin-right: 7px;
 }

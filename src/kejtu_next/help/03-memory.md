@@ -10,21 +10,19 @@ originals before making specific claims about what was said.
 
 The notebook holds separately authored, versioned notes. Kejtu may save useful
 continuity when note writing is allowed; a note is not necessarily a verbatim
-message or an independently verified fact. Open **Settings → This conversation
-→ Notes** to inspect current notes, revisions and available origins. The message
+message or an independently verified fact. Open **Settings → This conversation** to inspect current notes, revisions and available origins. The message
 menu's **Save a memory…** lets you write a note linked to that question.
 The historical notebook collection appears only when older imported notes are
 available. A fresh installation has no old notebook entry.
 
 People stores structured information about people and relationships with source
-links. **Permissions & recall** controls its conversational access. Being able to
+links. **Privacy & access** controls its conversational access. Being able to
 remember a name does not grant access to email, contacts or somebody else's files.
 
 ## Your controls
 
-**Settings → Privacy & access → Permissions & recall** contains People, reminder,
-task and preference-recall choices. Notes and conversation controls have their
-own panels. A permission setting and a record's existence are separate: turning
+**Settings → Privacy & access** contains People, reminder,
+task and preference-recall choices. Notes and conversation controls share the **This conversation** page. A permission setting and a record's existence are separate: turning
 access off does not delete the record. Existing conversations and per-source
 access still matter. Kejtu should not infer that it has unrestricted memory.
 

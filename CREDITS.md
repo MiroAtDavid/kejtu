@@ -19,6 +19,9 @@ Connected tools use the [MCP Python SDK license](ops/mcp/LICENSE-python-sdk),
 [Exact versions and source records](ops/mcp/NOTICE-SOURCES.json) and the
 [Python](ops/mcp/requirements.lock), [browser](ops/mcp/package-lock.json) and
 [Files](ops/mcp/filesystem/package-lock.json) locks are included.
+The Linux packages include Node.js for the isolated Playwright browser tools.
+The executable and its upstream license and third-party notices are installed
+together in `.state/mcp-runtime/browser-node/` under `/opt/kejtu`.
 [Terminal Use](https://github.com/computer-agent-labs/terminal-use) 0.2.1 by Computer
 Agent Labs, Inc. is MIT licensed. Kejtu adds three command tools. The installed
 package retains its MIT license, the JetBrains Mono font license in

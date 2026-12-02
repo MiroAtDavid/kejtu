@@ -19,6 +19,7 @@ import os
 from pathlib import Path
 import re
 import stat
+import subprocess
 import sys
 import time
 
@@ -63,9 +64,63 @@ def _pacman_desc(text):
     return values
 
 
+# rpm keeps its record in a database only rpm reads, so it is asked, briefly. Its
+# transaction lock is a POSIX write lock on this file (Fedora: /var/lib/rpm links here).
+RPM_QUERY = '%{NAME} %{VERSION}-%{RELEASE}\n'
+RPM_LOCKS = ('usr/lib/sysimage/rpm/.rpm.lock', 'var/lib/rpm/.rpm.lock')
+RPM_SECONDS = 10
+
+
+def _rpm(text, locked):
+    versions = [line.split(' ', 1)[1].strip() for line in text.splitlines()
+                if line.startswith('kejtu ') and line.split(' ', 1)[1].strip()]
+    if not versions:
+        return None
+    # During an upgrade rpm records the new version once its files are written and drops
+    # the old one afterwards; the lock is held until the whole transaction has ended.
+    return dict(manager='rpm', settled=len(versions) == 1 and not locked,
+                version=versions[0] if len(versions) == 1 else None)
+
+
+def _write_locked(path):
+    """Whether another process holds a write lock on path, read with F_GETLK so rpm is
+    never blocked. None when the file is absent; True when it cannot be checked."""
+    try:
+        import fcntl
+        import struct
+        descriptor = os.open(path, os.O_RDONLY | os.O_CLOEXEC)
+    except FileNotFoundError:
+        return None
+    except (OSError, ImportError):
+        return True
+    try:
+        layout = 'hhqqi4x'  # struct flock on 64-bit Linux
+        probe = struct.pack(layout, fcntl.F_RDLCK, os.SEEK_SET, 0, 0, 0)
+        return struct.unpack(layout, fcntl.fcntl(descriptor, fcntl.F_GETLK, probe))[0] == fcntl.F_WRLCK
+    except OSError:
+        return True
+    finally:
+        os.close(descriptor)
+
+
+def _rpm_record(system):
+    program = system / 'usr/bin/rpm'
+    if not program.is_file():
+        return None
+    locked = next((held for held in (_write_locked(system / path) for path in RPM_LOCKS) if held is not None), False)
+    try:
+        answer = subprocess.run([str(program), '--root', str(system), '-q', '--qf', RPM_QUERY, 'kejtu'],
+                                stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=RPM_SECONDS)
+    except subprocess.TimeoutExpired:
+        return dict(manager='rpm', settled=False, version=None)
+    except OSError:
+        return None
+    return _rpm(answer.stdout, locked)
+
+
 def package_record(system_root='/'):
-    """The kejtu package as dpkg or pacman records it: manager, settled, version; None when
-    neither knows it (an unpacked folder)."""
+    """The kejtu package as dpkg, pacman or rpm records it: manager, settled, version; None
+    when none knows it (an unpacked folder)."""
     system = Path(system_root)
     status = system / 'var/lib/dpkg/status'
     try:
@@ -79,10 +134,10 @@ def package_record(system_root='/'):
         entries = [_pacman_desc((entry / 'desc').read_text(errors='replace'))
                    for entry in local.iterdir() if entry.name.startswith('kejtu-')]
     except OSError:
-        return None
+        entries = []
     versions = [entry.get('VERSION') for entry in entries if entry.get('NAME') == 'kejtu']
     if not versions:
-        return None
+        return _rpm_record(system)
     # One entry, and no transaction holding pacman's lock.
     return dict(manager='pacman', settled=len(versions) == 1 and not (system / 'var/lib/pacman/db.lck').exists(),
                 version=versions[0] if len(versions) == 1 else None)
@@ -333,6 +388,8 @@ class InstalledUpdate:
                 if not await self._wait_settled(max(0, end - self.clock())):
                     return self._fail('work_still_running')
             end = self.clock() + HELPER_SECONDS
+            # A page may still have JavaScript timers after its last UI request.
+            await asyncio.wait_for(self.app.close_html_preview(), HELPER_SECONDS)
             while package_children(self.root):
                 if self.clock() >= end:
                     return self._fail('helper_still_running')
@@ -360,8 +417,8 @@ class InstalledUpdate:
 
     def _check_package(self):
         """complete → updated (Relaunch). unchanged → back to normal only when the package
-        manager shows the transaction is over (pacman: its lock is free) or the package step
-        asked to resume after dpkg restored this version. Otherwise stay held."""
+        manager shows the transaction is over (pacman, rpm: its lock is free) or the package
+        step asked to resume after dpkg restored this version. Otherwise stay held."""
         if self.phase not in ('held', 'failed', 'holding', 'stopping'):
             return
         record = package_record(self.system_root)
@@ -371,8 +428,8 @@ class InstalledUpdate:
         if result == 'complete' and (self.phase == 'held' or self.phase == 'failed' and self.settled()):
             self.phase, self.detail = 'updated', None
             self._report()
-        elif result == 'unchanged' and (self.resume_requested or record is not None and record['manager'] == 'pacman'
-                                        and self.phase in ('held', 'failed')):
+        elif result == 'unchanged' and (self.resume_requested or record is not None
+                                        and record['manager'] in ('pacman', 'rpm') and self.phase in ('held', 'failed')):
             self.resume()
 
     def resume(self):

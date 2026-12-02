@@ -9,18 +9,20 @@ from tzlocal import reload_localzone
 from ..core.records import Message
 
 
+def computer_timezone():
+    """Read the current OS zone, including changes made while Kejtu is open."""
+    try:
+        zone = reload_localzone()
+    except (OSError, ValueError, ZoneInfoNotFoundError):
+        zone = None
+    name = getattr(zone, 'key', None)
+    return zone, name if name != 'local' else None
+
+
 class ClockContext:
     def __init__(self, started, monotonic):
         self.started, self.monotonic = started, monotonic
-        try:
-            # The library handles Linux, macOS and Windows. Reload per turn so
-            # travel/settings changes do not retain a process-cached timezone.
-            self.zone = reload_localzone()
-        except (OSError, ValueError, ZoneInfoNotFoundError):
-            self.zone = None
-        self.zone_name = getattr(self.zone, 'key', None)
-        if self.zone_name == 'local':
-            self.zone_name = None
+        self.zone, self.zone_name = computer_timezone()
 
     def snapshot(self):
         local = datetime.now(timezone.utc).astimezone(self.zone)

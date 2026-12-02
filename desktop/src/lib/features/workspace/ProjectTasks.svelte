@@ -5,11 +5,12 @@
   import TaskRows from "$lib/features/tasks/TaskRows.svelte";
   import ChoicePicker from "$lib/design/ChoicePicker.svelte";
   import "$lib/design/collection.css";
+  import type { ProjectTaskOrigin } from "./workspace";
 
   export let projectId: string;
   export let active: boolean;
   export let disabled: boolean;
-  export let onOpen: (ref: string) => void;
+  export let onOpen: (ref: string, origin: ProjectTaskOrigin) => void;
   export let onAll: () => void;
   /** The project's modules in page order, for the module column and sorting. */
   export let modules: { id: string; title: string }[] = [];
@@ -79,7 +80,7 @@
 </script>
 
 <section class="cp-section project-tasks" aria-label="Open project tasks">
-  <div class="task-heading">
+  <div class="cp-section-head">
     <h2>Open tasks</h2>
     <button {disabled} on:click={onAll}>Project tasks</button>
   </div>
@@ -117,7 +118,7 @@
       completion={false}
       {disabled}
       placementLabel={order === "module" ? () => "" : moduleTitle}
-      onOpen={(task) => onOpen(task.read_ref)}
+      onOpen={(task) => onOpen(task.read_ref, { projectId, taskId: task.id })}
     />
     {#if next !== null}<button
         class="more-tasks"
@@ -129,22 +130,10 @@
 </section>
 
 <style>
-  .task-heading {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    margin-bottom: 8px;
-  }
   .task-order {
     margin-bottom: 4px;
   }
   .more-tasks {
     margin-top: 10px;
-  }
-  .project-tasks h2 {
-    margin: 0;
-    color: var(--ke-text-primary);
-    font: 500 var(--ke-text-sm)/1.5 var(--ke-font-ui);
   }
 </style>

@@ -1,5 +1,5 @@
 //! Package updates of the installed Linux app, on the native side:
-//! - Do not start while dpkg or pacman is replacing Kejtu's files.
+//! - Do not start while dpkg, pacman or rpm is replacing Kejtu's files.
 //! - Relaunch the new version when the person chooses it.
 //! The backend holds work and reports the update (application/installed_update.py).
 //! Both sides apply one rule for "in progress / complete / unchanged", checked against
@@ -67,14 +67,118 @@ fn pacman_desc(text: &str) -> (Option<String>, Option<String>) {
     (name, version)
 }
 
-/// The kejtu package as dpkg or pacman records it; None for an unpacked folder.
+/// rpm keeps its record in a database only rpm reads, so it is asked, briefly. Its
+/// transaction lock is a POSIX write lock on one of these files (Fedora: /var/lib/rpm
+/// links to /usr/lib/sysimage/rpm).
+const RPM_QUERY: &str = "%{NAME} %{VERSION}-%{RELEASE}\n";
+const RPM_LOCKS: [&str; 2] = ["usr/lib/sysimage/rpm/.rpm.lock", "var/lib/rpm/.rpm.lock"];
+const RPM_WAIT: Duration = Duration::from_secs(10);
+
+fn rpm(text: &str, locked: bool) -> Option<Record> {
+    let versions: Vec<&str> = text
+        .lines()
+        .filter_map(|line| line.strip_prefix("kejtu "))
+        .map(str::trim)
+        .filter(|version| !version.is_empty())
+        .collect();
+    if versions.is_empty() {
+        return None;
+    }
+    // During an upgrade rpm records the new version once its files are written and drops
+    // the old one afterwards; the lock is held until the whole transaction has ended.
+    Some(Record {
+        settled: versions.len() == 1 && !locked,
+        version: if versions.len() == 1 {
+            Some(versions[0].to_string())
+        } else {
+            None
+        },
+    })
+}
+
+/// Whether another process holds a write lock on path, read with F_GETLK so rpm is never
+/// blocked. None when the file is absent; true when it cannot be checked.
+#[cfg(target_os = "linux")]
+fn write_locked(path: &Path) -> Option<bool> {
+    use std::os::fd::AsRawFd;
+    let file = match fs::File::open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return None,
+        Err(_) => return Some(true),
+    };
+    // SAFETY: flock is plain data; F_GETLK only writes into it.
+    let mut probe: libc::flock = unsafe { std::mem::zeroed() };
+    probe.l_type = libc::F_RDLCK as libc::c_short;
+    probe.l_whence = libc::SEEK_SET as libc::c_short;
+    if unsafe { libc::fcntl(file.as_raw_fd(), libc::F_GETLK, &mut probe) } != 0 {
+        return Some(true);
+    }
+    Some(probe.l_type == libc::F_WRLCK as libc::c_short)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn write_locked(_path: &Path) -> Option<bool> {
+    None
+}
+
+fn rpm_record(system: &Path) -> Option<Record> {
+    let program = system.join("usr/bin/rpm");
+    if !program.is_file() {
+        return None;
+    }
+    let locked = RPM_LOCKS
+        .iter()
+        .find_map(|path| write_locked(&system.join(path)))
+        .unwrap_or(false);
+    let busy = Record {
+        settled: false,
+        version: None,
+    };
+    let mut child = match std::process::Command::new(&program)
+        .arg("--root")
+        .arg(system)
+        .args(["-q", "--qf", RPM_QUERY, "kejtu"])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+    {
+        Ok(child) => child,
+        Err(_) => return None,
+    };
+    let deadline = Instant::now() + RPM_WAIT;
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(20)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Some(busy);
+            }
+        }
+    }
+    let mut text = String::new();
+    if let Some(mut out) = child.stdout.take() {
+        use std::io::Read;
+        if out.read_to_string(&mut text).is_err() {
+            return Some(busy);
+        }
+    }
+    rpm(&text, locked)
+}
+
+/// The kejtu package as dpkg, pacman or rpm records it; None for an unpacked folder.
 pub(crate) fn package_record(system: &Path) -> Option<Record> {
     if let Ok(text) = fs::read_to_string(system.join("var/lib/dpkg/status")) {
         if let Some(record) = dpkg(&text) {
             return Some(record);
         }
     }
-    let entries = fs::read_dir(system.join("var/lib/pacman/local")).ok()?;
+    let entries = match fs::read_dir(system.join("var/lib/pacman/local")) {
+        Ok(entries) => entries,
+        Err(_) => return rpm_record(system),
+    };
     let versions: Vec<Option<String>> = entries
         .flatten()
         .filter(|entry| entry.file_name().to_string_lossy().starts_with("kejtu-"))
@@ -84,7 +188,7 @@ pub(crate) fn package_record(system: &Path) -> Option<Record> {
         .map(|(_, version)| version)
         .collect();
     if versions.is_empty() {
-        return None;
+        return rpm_record(system);
     }
     Some(Record {
         settled: versions.len() == 1 && !system.join("var/lib/pacman/db.lck").exists(),

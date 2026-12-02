@@ -1,6 +1,7 @@
 """Finite native workspace controls; UI layout never grants model authority."""
 import json
 
+from .clock import computer_timezone
 from ..core.workspace import encoded
 from ..core.planner import suggestions, study_preferences
 from ..core.records import Failure
@@ -20,6 +21,9 @@ FIELDS={
     'calendar.view':({'first','last'},{'deadline_offset','timezone'}),
     'calendar.preview':({'kind','data'},{'id'}),
     'calendar.suggest':({'first','last','minutes'},{'count','availability'}),
+    'day.record':({'first','last'},{'timezone'}),
+    'materials.preview':({'course_id','path','session','data'},set()),
+    'materials.screenshot':({'action'},{'path','width','height','theme','x','y','dx','dy','key','text','include_image'}),
     'materials.document':({'course_id','path'},{'offset','sha256'}),
     'materials.save_code':({'course_id','path','opened_path','sha256','draft_sha256','upload_id','offset','total','chunk_b64'},set()),
     'materials.list':({'course_id'},{'path','offset','limit'}),
@@ -67,12 +71,23 @@ def decode(action,raw):
         raise Failure('workspace_arguments',str(error)) from None
 
 
+def planning_settings(store):
+    """Resolve an automatic zone only for calendar consumers, never for permission checks."""
+    snapshot = store.settings()
+    hours = snapshot['settings']['availability']
+    if hours['timezone_mode'] == 'computer':
+        _, name = computer_timezone()
+        hours['timezone'] = name or 'UTC'
+    return snapshot
+
+
 class WorkspaceControls:
-    def __init__(self,app,*,materials,media):
+    def __init__(self,app,*,materials,media,html_preview=None):
         self.app=app
         self.store=app.store.planner
         self.materials=materials
         self.media=media
+        self.html_preview=html_preview
 
     async def dispatch(self,action,raw):
         args=decode(action,raw)
@@ -98,8 +113,8 @@ class WorkspaceControls:
             return store.assign_conversation(args['conversation_id'],args['project_id'],args['expected_revision'],args['mutation_key'],module_id=args.get('module_id'))
         if action=='conversation.page':return store.project_conversations(args['project_id'],module_id=args.get('module_id'),offset=args.get('offset',0),limit=args.get('limit',25))
         if action=='snapshot':
-            return dict(**store.settings(),semesters=store._all('semester'),courses=store._all('course'))
-        if action=='settings.read':return store.settings()
+            return dict(**planning_settings(store),semesters=store._all('semester'),courses=store._all('course'))
+        if action=='settings.read':return planning_settings(store)
         if action=='layout.save':return store.save_layout(args['widgets'],args['expected_revision'],args['mutation_key'])
         if action=='settings.save':
             previous=store.settings()['settings']
@@ -147,7 +162,7 @@ class WorkspaceControls:
             from zoneinfo import ZoneInfo
             from ..core.schedules import instant
             first,last=instant(args['first']),instant(args['last'])
-            zone=ZoneInfo(args.get('timezone',store.settings()['settings']['availability']['timezone']))
+            zone=ZoneInfo(args['timezone'] if 'timezone' in args else planning_settings(store)['settings']['availability']['timezone'])
             offset=args.get('deadline_offset',0)
             if type(offset) is not int or not 0<=offset<=10000:
                 raise Failure('workspace_arguments','Invalid deadline page.')
@@ -165,11 +180,20 @@ class WorkspaceControls:
                         deadline_next_offset=offset+100 if len(rows)>100 else None,
                         calendar_scope='Kejtu timetable only; external calendars shown in widgets are not included.',
                         reminder_notice='Reminder scheduling runs while Kejtu is open and coalesces missed occurrences on return. Home reminder presentation is muted; due reminders may be mentioned naturally during conversation; there is no operating-system alarm.')
+        if action=='day.record':
+            # Reads the stores that already record these things; the reader's
+            # timezone only decides which calendar day an instant belongs to.
+            from zoneinfo import ZoneInfo
+            zone=ZoneInfo(args['timezone'] if 'timezone' in args else planning_settings(store)['settings']['availability']['timezone'])
+            return self.app.store.daybook.read(args['first'],args['last'],zone)
         if action=='calendar.suggest':
-            saved=store.settings()['settings']['availability']
             # Retired weekly-window settings must not silently constrain a plan
             # after their editor is removed. Only this request can supply hours.
-            preferences=args.get('availability',dict(saved,windows=[]))
+            if 'availability' in args:
+                preferences=args['availability']
+            else:
+                saved=planning_settings(store)['settings']['availability']
+                preferences=dict(timezone=saved['timezone'],buffer_minutes=saved['buffer_minutes'],windows=[])
             effective=study_preferences(preferences)
             provisional=not preferences['windows']
             result=suggestions(args['first'],args['last'],effective,store.calendar(args['first'],args['last']),
@@ -179,6 +203,10 @@ class WorkspaceControls:
                         calendar_scope='Checked against Kejtu timetable only; external calendar appointments may still conflict.',
                         notice=('Trying 09:00–18:00 each day, including weekends, in '+effective['timezone']+
                                 '. These are tentative suggestions; check that the times suit you. Describe different hours in chat.') if provisional else None)
+        if action=='materials.preview':
+            if self.html_preview is None:
+                raise Failure('material_preview','The local browser is unavailable in this workspace.')
+            return await self.html_preview.control(args['course_id'],args['path'],args['session'],args['data'])
         if action=='materials.document':
             return self.materials.document(args['course_id'],args['path'],offset=args.get('offset',0),sha256=args.get('sha256'))
         if action=='materials.save_code':
@@ -200,8 +228,7 @@ class WorkspaceControls:
         kind=widget['kind']
         if kind=='bookmarks':return dict(status='ready',kind=kind,data=widget['config'])
         if kind=='university':
-            return dict(status='ready' if settings['university_enabled'] else 'disabled',kind=kind,
-                        data=dict(semesters=self.store._all('semester'),courses=self.store._all('course')) if settings['university_enabled'] else None)
+            return dict(status='ready',kind=kind,data=dict(semesters=self.store._all('semester'),courses=self.store._all('course')))
         if kind=='tasks':
             return dict(status='ready',kind=kind,data=self.app.store.personal_tasks.execute(
                 dict(action='list',outcome='open',attention='active',offset=args.get('offset',0),limit=5)))

@@ -73,10 +73,9 @@
 </script>
 
 <div class="execution-panel">
-  <h2 class="settings-title">Tools and time</h2>
+  <h3>Limits per message</h3>
   <p class="muted">
-    Give longer research more room. Changes apply to the next message, including
-    in existing conversations.
+    These limits apply to your next message in any conversation.
   </p>
   {#if error}<p role="alert">{error}</p>{/if}
   {#if notice}<p role="status">{notice}</p>{/if}
@@ -106,9 +105,9 @@
         /></label
       >
       <p class="muted">
-        Includes thinking, tools and the final answer. Leave empty to use the
-        conversation’s model profile. For example, 900 seconds allows 15
-        minutes.
+        Thinking, tool calls and the final answer share this time. Terminal Use
+        commands can run for the time left in the message. Leave empty to use
+        the conversation’s model profile.
       </p>
     </fieldset>
     <p class="muted">

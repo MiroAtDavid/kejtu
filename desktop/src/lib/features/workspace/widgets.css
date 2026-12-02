@@ -200,6 +200,10 @@
   font-size: var(--ke-text-xs);
   box-sizing: border-box;
 }
+.journal-widget-editor select {
+  min-height: var(--ke-control-height);
+  padding-block: var(--ke-space-1);
+}
 .widget-fold {
   display: block;
   margin: 12px 0;

@@ -12,7 +12,9 @@
   <div class="identity">
     <PackageIcon name={icon} {category} />
     <div class="caption">
-      <svelte:element this={tag} class="item-title">{title}</svelte:element>
+      <svelte:element this={tag} class="item-title" data-page-title
+        >{title}</svelte:element
+      >
       {#if subtitle}<p class="cp-hint">{subtitle}</p>{/if}
     </div>
   </div>

@@ -9,6 +9,8 @@ mod pdf_copy;
 mod private_file;
 mod transport;
 mod web_links;
+#[cfg(target_os = "linux")]
+mod window_frame;
 mod wire;
 
 use backend::Backend;

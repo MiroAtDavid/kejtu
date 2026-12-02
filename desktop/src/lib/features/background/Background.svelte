@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { navIndicator } from "$lib/design/nav-indicator";
+  import { detailPageFade } from "$lib/design/page-fade";
   import Care from "./Care.svelte";
   import Reflection from "./Reflection.svelte";
   import Jobs from "./Jobs.svelte";
@@ -32,29 +34,33 @@
       Quiet work while Kejtu is open and idle. Each activity has its own
       settings and results.
     </p>
-    <nav class="settings-tabs" aria-label="Background activities">
+    <nav
+      class="settings-tabs"
+      aria-label="Background activities"
+      use:navIndicator={"button.selected"}
+    >
       <button
         class:selected={selected === "tidy"}
         aria-pressed={selected === "tidy"}
-        disabled={locked}
+        disabled={locked && selected !== "tidy"}
         on:click={() => choose("tidy")}>Notebook tidy</button
       >
       <button
         class:selected={selected === "reflection"}
         aria-pressed={selected === "reflection"}
-        disabled={locked}
+        disabled={locked && selected !== "reflection"}
         on:click={() => choose("reflection")}>Reflection</button
       >
       <button
         class:selected={selected === "interests"}
         aria-pressed={selected === "interests"}
-        disabled={locked}
+        disabled={locked && selected !== "interests"}
         on:click={() => choose("interests")}>Interests</button
       >
       <button
         class:selected={selected === "advanced"}
         aria-pressed={selected === "advanced"}
-        disabled={locked}
+        disabled={locked && selected !== "advanced"}
         on:click={() => choose("advanced")}>Advanced</button
       >
     </nav>
@@ -63,35 +69,37 @@
     Close Settings and leave the message box empty to allow background work.
     Chat always takes priority.
   </p>
-  <!-- Retain mounted controllers: hiding a tab cannot discard an uncertain save. -->
-  {#if visited.has("tidy")}<div hidden={selected !== "tidy"}>
-      <Care {stateId} {profile} {busy} bind:navigationLocked={careLock} />
-    </div>{/if}
-  {#if visited.has("reflection")}<div hidden={selected !== "reflection"}>
-      <Reflection
-        {stateId}
-        {profile}
-        {busy}
-        bind:navigationLocked={reflectionLock}
-      />
-    </div>{/if}
-  {#if visited.has("interests")}<div hidden={selected !== "interests"}>
-      <Interests
-        {stateId}
-        {profile}
-        {busy}
-        bind:navigationLocked={interestsLock}
-      />
-    </div>{/if}
-  {#if visited.has("advanced")}<div hidden={selected !== "advanced"}>
-      <Jobs
-        {stateId}
-        {conversationId}
-        {profile}
-        {busy}
-        bind:navigationLocked={jobsLock}
-      />
-    </div>{/if}
+  <div use:detailPageFade={selected}>
+    <!-- Retain mounted controllers: hiding a tab cannot discard an uncertain save. -->
+    {#if visited.has("tidy")}<div hidden={selected !== "tidy"}>
+        <Care {stateId} {profile} {busy} bind:navigationLocked={careLock} />
+      </div>{/if}
+    {#if visited.has("reflection")}<div hidden={selected !== "reflection"}>
+        <Reflection
+          {stateId}
+          {profile}
+          {busy}
+          bind:navigationLocked={reflectionLock}
+        />
+      </div>{/if}
+    {#if visited.has("interests")}<div hidden={selected !== "interests"}>
+        <Interests
+          {stateId}
+          {profile}
+          {busy}
+          bind:navigationLocked={interestsLock}
+        />
+      </div>{/if}
+    {#if visited.has("advanced")}<div hidden={selected !== "advanced"}>
+        <Jobs
+          {stateId}
+          {conversationId}
+          {profile}
+          {busy}
+          bind:navigationLocked={jobsLock}
+        />
+      </div>{/if}
+  </div>
 </section>
 
 <style>

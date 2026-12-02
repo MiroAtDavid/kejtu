@@ -190,6 +190,15 @@
               ? "Output unknown"
               : `${number(attempt.output_tokens)} generated`}
           </p>
+          {#if attempt.cached_input_tokens != null && attempt.input_tokens != null}
+            <p>
+              {number(attempt.cached_input_tokens)} cached · {number(
+                attempt.input_tokens - attempt.cached_input_tokens,
+              )} uncached input tokens
+            </p>
+          {:else}
+            <p>Cache usage unknown</p>
+          {/if}
           {#if allocation}
             <p>
               {number(allocation.context_limit)} token window · {number(

@@ -133,6 +133,21 @@ def command(root=ROOT, *, browser=False):
     return [runtime['executables']['browser' if browser else 'tools']]
 
 
+def browser_node_mount(root):
+    """Use the package's pinned Node inside the browser's read-only system mount."""
+    # The native launcher verifies this package marker before starting the backend.
+    if not (Path(root) / 'kejtu-package.json').is_file():
+        return []
+    executable = Path(root) / '.state/mcp-runtime/browser-node/node'
+    real_file(executable, executable=True)
+    # Distributions can expose the system tool through a symlink under /usr.
+    # Overlay its target only in this browser namespace.
+    target = Path('/usr/bin/node').resolve(strict=True)
+    if not target.is_relative_to('/usr'):
+        raise ValueError('The system Node path is outside the browser system mount.')
+    return ['--ro-bind', str(executable), str(target)]
+
+
 def staging(directory, *, root=ROOT):
     """The mount profile for a package's dependency step: one writable folder, the read-only system, network.
 

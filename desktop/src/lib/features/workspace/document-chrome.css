@@ -112,14 +112,6 @@
   border-radius: var(--ke-radius-pill);
   background-clip: padding-box;
 }
-/* MDXEditor's diff plugin inserts two wrappers with auto height. Both must carry
- * the workbench height through to the rich scroller, or long documents expand
- * behind the clipped pane and Write mode can never scroll. */
-.markdown-editor .rich-writing .mdxeditor-diff-source-wrapper,
-.markdown-editor .rich-writing .mdxeditor-rich-text-editor {
-  height: 100%;
-  min-height: 0;
-}
 .markdown-editor .surface .mdxeditor-root-contenteditable,
 .markdown-editor .surface .cm-scroller,
 .markdown-editor .surface .preview {
@@ -145,4 +137,14 @@
 .markdown-editor .surface .cm-content {
   width: 100%;
   margin: 0;
+}
+.markdown-editor .comparison .cm-content {
+  width: auto;
+  min-width: 0;
+  flex: 1;
+}
+.markdown-editor .comparison .cm-gutters {
+  color: var(--ke-text-secondary);
+  background: var(--ke-surface);
+  border-color: var(--ke-border);
 }

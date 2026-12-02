@@ -134,6 +134,10 @@ class McpHost:
     def settings(self):
         return self.files.settings()
 
+    def status(self):
+        """The operator's editable folders; launch and backup use the complete saved configuration."""
+        return self.connections.status(program_reads=self.files.program_reads)
+
     def manifest(self):
         value = self.settings()
         return dict(revision=value['revision'], servers=[dict(id=name, description=row['description'],
@@ -260,7 +264,7 @@ class McpHost:
         if value['revision'] != revision:
             raise Failure('mcp_conflict', 'Connections changed. Refresh before setting up included tools.')
         if name in value['servers']:
-            return self.connections.status()
+            return self.status()
         if name == 'playwright':
             return self.add_browser(revision)
         from .terminals import NAMES, terminal
@@ -387,7 +391,7 @@ class McpHost:
         if credential_refs(value['servers'].get(name, {})) and not keys_handled:
             # Its saved keys would be left in the keyring. Replacing a keyed connection
             # goes through the import entry, which deletes them once it is replaced.
-            raise Failure('mcp_credentials', 'This connection has saved keys. Replace or remove it in Settings → Connections first.')
+            raise Failure('mcp_credentials', 'This connection has saved keys. Replace or remove it in Shelf → Installed → Connections first.')
         if name not in value['servers'] and len(value['servers']) >= 16:
             raise Failure('mcp_configuration', 'At most 16 connections can be configured.')
         if name in value['servers'] and 'files' in value:
@@ -403,7 +407,7 @@ class McpHost:
         self.connections.save(value, revision)
         self.inspections.pop(name, None)
         self.catalogues.pop(name, None)
-        return self.connections.status()
+        return self.status()
 
     async def register_package(self, name, row, expected, publish, settle=None):
         """Use the credential owner's staged replacement, with a final ownership check.
@@ -597,18 +601,18 @@ class McpHost:
         caller that deletes them (``keys_handled``). ``import_configuration`` does both.
         """
         self._save_import(text, revision, references, keys_handled)
-        return self.connections.status()
+        return self.status()
 
     def _save_import(self, text, revision, references, keys_handled):
         """The settings write of an import, and nothing after it: once this returns, it is published."""
         additions, value = self._additions(text)
         if not keys_handled and any(credential_refs(value['servers'].get(name, {})) for name in additions):
-            raise Failure('mcp_credentials', 'Replace this connection in Settings → Connections so its saved keys are deleted too.')
+            raise Failure('mcp_credentials', 'Replace this connection in Shelf → Installed → Connections so its saved keys are deleted too.')
         for name, row in additions.items():
             fields, given = credential_fields(row), (references or {}).get(name, {})
             if {field for field, text_value in row[fields].items() if text_value} != set(given):
                 raise Failure('mcp_credentials', 'Credential values are kept in the desktop keyring. '
-                              'Add this connection in Settings → Connections; nothing was saved.')
+                              'Add this connection in Shelf → Installed → Connections; nothing was saved.')
             if given:
                 row[fields] = {field: text_value for field, text_value in row[fields].items() if not text_value}
                 row['secrets'] = dict(given)
@@ -662,7 +666,7 @@ class McpHost:
                 await self._forget_unreferenced(staged + old, quiet=True)
                 raise
             await self._forget_unreferenced(old)
-            return self.connections.status()
+            return self.status()
 
     async def change(self, args, *, before_save=lambda: None):
         """One connection change. Removing a connection also deletes its keyring values.
@@ -695,7 +699,7 @@ class McpHost:
                 await self._forget_unreferenced(old, quiet=True)
                 raise
             await self._forget_unreferenced(old)
-            return self.connections.status()
+            return self.status()
 
     async def configure_inputs(self, args, before_save=lambda: None):
         """Fill only declared fields, through the existing staged credential owner.
@@ -734,7 +738,7 @@ class McpHost:
             self.catalogues.pop(name, None)
 
         await self.register_package(name, row, original, publish)
-        return self.connections.status()
+        return self.status()
 
     async def _forget_unreferenced(self, identities, *, quiet=False):
         """Delete, of these keyring values, the ones the saved settings provably do not reference.
@@ -764,7 +768,7 @@ class McpHost:
 
     def update(self, args, *, keys_handled=False):
         self._apply(args, keys_handled=keys_handled)
-        return self.connections.status()
+        return self.status()
 
     def _apply(self, args, *, keys_handled=False):
         """The settings write of one change, and nothing after it: once this returns, it is published."""
@@ -776,7 +780,7 @@ class McpHost:
         if action == 'remove':
             if credential_refs(row) and not keys_handled:
                 # ``change`` deletes this connection's keyring values once it is removed.
-                raise Failure('mcp_credentials', 'Remove this connection in Settings → Connections so its saved keys are deleted too.')
+                raise Failure('mcp_credentials', 'Remove this connection in Shelf → Installed → Connections so its saved keys are deleted too.')
             del value['servers'][args['server']]
             if 'files' in value:
                 value['files']['servers']=[name for name in value['files']['servers'] if name!=args['server']]
@@ -809,13 +813,20 @@ class McpHost:
                 raise Failure('mcp_access', 'Local file access applies only to local servers.')
             try:
                 reads, writes = paths(args['read_paths']), paths(args['write_paths'])
+                # Keep existing program mounts even when an older editor sends a replacement list.
+                # Only a previously approved mount is retained. An argument or server name cannot add one.
+                fixed = self.files.program_reads(row)
+                reads = paths(list(dict.fromkeys([*fixed, *reads])))
             except ValueError as error:
                 raise Failure('mcp_access', str(error)) from None
             if 'files' in value and writes:
                 raise Failure('files_managed','Manage writable folders in Settings → Files.')
+            if 'files' in value and args['server'] == 'terminal-use' and set(reads) != set(row['read_paths']):
+                raise Failure('files_managed', 'Manage Terminal Use folders and earlier read-only limits in Settings → Files.')
             self.files.validate_connection_paths(reads,writes)
-            row.update(network=args['network'], read_paths=reads, write_paths=writes,
-                enabled=False, allowed_tools=[], repeatable_tools=[])
+            # Saving folder and network grants invalidates earlier sessions through the
+            # revision below. The separate on/off switch and named tool choices keep their values.
+            row.update(network=args['network'], read_paths=reads, write_paths=writes)
         else:
             raise Failure('mcp_action', 'Unknown connection action.')
         self.connections.save(value, args['expected_revision'])

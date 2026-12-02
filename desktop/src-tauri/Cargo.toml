@@ -1,6 +1,6 @@
 [package]
 name = "kejtu-next-development"
-version = "0.0.1"
+version = "0.1.5"
 description = "Kejtu Next isolated native development pipeline"
 license = "MIT"
 edition = "2021"
@@ -24,6 +24,7 @@ tokio = { version = "1", features = ["sync", "time"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.18.2"
+webkit2gtk = { version = "2", features = ["v2_16"] }
 # Installed builds only: a second launch shows the open window. 2.4.0 is the
 # newest release that supports the pinned Tauri 2.11.
 tauri-plugin-single-instance = "=2.4.0"

@@ -7,7 +7,7 @@ import time
 from typing import Callable
 from .providers import provider
 
-from .records import Failure, Message, Profile, Reply, Request, message_record
+from .records import Failure, Message, OutputLimitExceeded, Profile, Reply, Request, message_record
 from .reference import tool_schema
 from .tools import schemas
 from .execution import ExecutionLimits, HistoryPolicy, TurnLimits, select_history_policy
@@ -530,8 +530,10 @@ class Ledger:
         if len((reply.text + reply.reasoning).encode()) > self.response_bytes:
             raise Failure('response_size', 'Provider output exceeded the inherited byte bound.')
         if reply.output_tokens is not None:
-            if type(reply.output_tokens) is not int or not 0 <= reply.output_tokens <= self.profile.generation_limit:
-                raise Failure('provider_limit', 'Provider reported output beyond the requested combined generation limit.')
+            if type(reply.output_tokens) is not int or not 0 <= reply.output_tokens <= 2**63 - 1:
+                raise Failure('invalid_response', 'The model reported an invalid output token count.')
+            if reply.output_tokens > self.profile.generation_limit:
+                raise OutputLimitExceeded(reply.output_tokens, self.profile.generation_limit)
             self.generation_debit -= self.profile.generation_limit - reply.output_tokens
         self._settled += 1
 
@@ -584,7 +586,7 @@ class Ledger:
                 'Even a reference receipt does not fit with the final reserve; no read ran.')
         return room
 
-    def fit_read_result(self, messages: tuple[Message, ...], template: Message, result: dict) -> dict | None:
+    def fit_read_result(self, messages: tuple[Message, ...], template: Message, result: dict, *, shares: int = 1) -> dict | None:
         """Fit only this unsubmitted exact page, never the frozen input prefix.
 
         Binary search is over Unicode characters of the already bounded page;
@@ -594,7 +596,10 @@ class Ledger:
         already reserved minimal refusal, never discard earlier input instead.
         """
         room = self.remaining_input(messages) - 128
+        shared = self.search_budget(messages, template, shares=shares) if shares > 1 else None
         def fits(page):
+            if shared is not None:
+                return shared.fits(page)
             text = json.dumps(page, ensure_ascii=False, separators=(',', ':'))
             if self.accounting:
                 return self.remaining_input(messages + (replace(template, content=text),)) >= 128

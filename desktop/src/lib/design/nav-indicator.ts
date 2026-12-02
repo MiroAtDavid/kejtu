@@ -1,8 +1,8 @@
 /**
- * One soft highlight that slides to the current destination of a navigation
- * column. The current row keeps its own `aria-current`/class state; this only
- * draws the shared background so moving between destinations shows where you
- * went. It follows rows that appear, disappear, wrap or scroll, and it never
+ * One soft highlight for a navigation list or a group of filter chips.
+ * The controls keep their own selection state; this only draws the shared
+ * background so moving between choices shows where you went.
+ * It follows controls that appear, disappear, wrap or scroll, and it never
  * moves focus, changes layout or blocks input.
  */
 export function navIndicator(node: HTMLElement, selector: string) {
@@ -23,6 +23,7 @@ export function navIndicator(node: HTMLElement, selector: string) {
     window.cancelAnimationFrame?.bind(window) ?? window.clearTimeout;
   let shown = false;
   let pending = 0;
+  let observedTarget: HTMLElement | null = null;
 
   function place() {
     pending = 0;
@@ -34,6 +35,12 @@ export function navIndicator(node: HTMLElement, selector: string) {
       shown = false;
     }
     const target = node.querySelector<HTMLElement>(selector);
+    // A chip can change width without its group changing size (e.g. font metrics).
+    if (sizes && target !== observedTarget) {
+      if (observedTarget) sizes.unobserve(observedTarget);
+      if (target) sizes.observe(target, { box: "border-box" });
+      observedTarget = target;
+    }
     // A hidden row (collapsed sidebar, compact layout) has no box to follow.
     if (!target || !target.getClientRects().length) {
       marker.style.opacity = "0";
@@ -49,7 +56,7 @@ export function navIndicator(node: HTMLElement, selector: string) {
       marker.style.transition = reducedMotion?.matches
         ? "none"
         : "opacity var(--ke-motion-base) var(--ke-motion-ease)";
-    marker.style.transform = `translate(${box.left - host.left + node.scrollLeft}px, ${box.top - host.top + node.scrollTop}px)`;
+    marker.style.transform = `translate(${box.left - host.left - node.clientLeft + node.scrollLeft}px, ${box.top - host.top - node.clientTop + node.scrollTop}px)`;
     marker.style.width = `${box.width}px`;
     marker.style.height = `${box.height}px`;
     marker.style.borderRadius = getComputedStyle(target).borderRadius;
@@ -72,7 +79,13 @@ export function navIndicator(node: HTMLElement, selector: string) {
     subtree: true,
     childList: true,
     attributes: true,
-    attributeFilter: ["class", "aria-current", "hidden", "disabled"],
+    attributeFilter: [
+      "class",
+      "aria-current",
+      "aria-pressed",
+      "hidden",
+      "disabled",
+    ],
   });
   const sizes =
     typeof ResizeObserver === "undefined" ? null : new ResizeObserver(schedule);

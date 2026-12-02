@@ -203,9 +203,8 @@ button {
   }
 }
 
-/* One sliding highlight for navigation columns (design/nav-indicator.ts). It
-   draws the current row's background, so moving between destinations shows
-   where you went. Rows stay above it and keep their own text state. */
+/* One sliding highlight for navigation lists and filter groups
+   (design/nav-indicator.ts). Controls stay above it and keep their own state. */
 .nav-indicator {
   position: absolute;
   top: 0;
@@ -231,5 +230,8 @@ button {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+  .nav-indicator {
+    transition-property: none;
   }
 }

@@ -21,7 +21,7 @@ MAX_BYTES = 2_000_000
 def sandbox(row):
     if sys.platform == 'win32':
         raise Failure('mcp_unavailable', 'Local connected tools are not available in this Windows test build yet. No tool was started.')
-    from ..linux_sandbox import ROOT, browser_identity, command
+    from ..linux_sandbox import ROOT, browser_identity, browser_node_mount, command
     from .runtime_protection import validate_runtime_writes
     # The parent checked inode aliases before launch. Recheck mount authority in
     # this process with its actual import roots before starting any local tool.
@@ -34,6 +34,7 @@ def sandbox(row):
                 raise ValueError('The browser launch identity changed.')
             browser = True
         executable = command(ROOT, browser=browser)
+        node_mount = browser_node_mount(ROOT) if browser else []
     except (OSError, ValueError, KeyError, StopIteration):
         raise Failure('mcp_sandbox_installation', 'The Linux tool sandbox or included browser setup is incomplete or changed. Repair this installation before using the connection.') from None
     args = executable + ['--unshare-user', '--unshare-pid', '--unshare-ipc',
@@ -42,6 +43,7 @@ def sandbox(row):
             '--tmpfs', '/tmp', '--dir', '/etc', '--clearenv',
             '--setenv', 'HOME', '/tmp', '--setenv', 'PATH', '/usr/bin:/bin',
             '--setenv', 'LANG', 'C.UTF-8']
+    args += node_mount
     if not row['network']:
         args += ['--unshare-net']
     if row.get('cache'):
@@ -283,7 +285,7 @@ async def main():
                     # cause hidden retries, model requests, logins or consent.
                     dispatched = True
                     response = await client.session.call_tool(request['tool'], request['arguments'],
-                        read_timeout_seconds=request['timeout'], allow_input_required=True)
+                        read_timeout_seconds=request['timeout'], meta=request.get('meta'), allow_input_required=True)
                     if not isinstance(response, CallToolResult):
                         raise ValueError('The server requested additional input; no automatic continuation was executed. Check the service before retrying.')
                     result = {'result': dump(response)}

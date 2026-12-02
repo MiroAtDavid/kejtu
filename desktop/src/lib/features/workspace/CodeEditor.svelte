@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
+  import HtmlPreview from "./HtmlPreview.svelte";
   import Icon from "$lib/design/Icon.svelte";
   import { identity } from "$lib/api/client";
   import { readCourseDocument } from "./document-bytes";
@@ -17,6 +18,12 @@
   export let onOriginal: () => void = () => {};
 
   let host: HTMLElement;
+  let viewport: HTMLElement;
+  let preview: HtmlPreview | undefined;
+  let previewReady = false;
+  let mode: "preview" | "source" = "preview";
+  $: html = /\.html?$/i.test(file);
+  $: showingPreview = html && mode === "preview";
   let view: CodeView | undefined;
   let original: { path: string; sha256: string; writable: boolean } | undefined;
   let text = "",
@@ -53,13 +60,18 @@
     onChange(dirty || saving);
     refreshReaderDrafts();
   }
-  $: if (active && host) {
+  $: if (active && viewport) {
+    void tick().then(measure);
+  }
+
+  function showSource() {
+    mode = "source";
     void tick().then(measure);
   }
 
   function measure() {
-    if (disposed || !active || !host?.getClientRects().length) return;
-    height = documentViewportHeight(host);
+    if (disposed || !active || !viewport?.getClientRects().length) return;
+    height = documentViewportHeight(viewport);
     view?.measure();
   }
   export async function confirmDiscard() {
@@ -156,6 +168,14 @@
       if (!disposed) saving = false;
     }
   }
+  async function switchToPreview() {
+    if (loading || saving || !original) return;
+    if (text !== saved) {
+      await save();
+      if (disposed || text !== saved) return;
+    }
+    mode = "preview";
+  }
   function discuss(whole: boolean) {
     menu = false;
     if (busy || !view || !original) return;
@@ -184,7 +204,7 @@
       typeof ResizeObserver === "undefined"
         ? null
         : new ResizeObserver(measure);
-    if (host.parentElement) observer?.observe(host.parentElement);
+    if (viewport.parentElement) observer?.observe(viewport.parentElement);
     void open();
     return () => {
       disposed = true;
@@ -204,22 +224,48 @@
 />
 <section class="source-pane" aria-label="Code file">
   <div class="document-toolbar">
-    <button
-      class="icon"
-      type="button"
-      title="Save file (Ctrl/⌘+S)"
-      aria-label="Save code file"
-      disabled={!original?.writable || !dirty || saving || loading}
-      on:click={save}><Icon name="save" size={16} /></button
-    >
-    <button
-      type="button"
-      title={selected
-        ? "Discuss the selected lines"
-        : "Select lines to ask in chat"}
-      disabled={!selected || busy}
-      on:click={() => discuss(false)}>Ask in chat</button
-    >
+    {#if html}
+      <div role="group" aria-label="HTML view">
+        <button
+          type="button"
+          data-preview-mode
+          aria-pressed={showingPreview}
+          disabled={loading || saving || !original}
+          on:click={switchToPreview}
+          >{dirty ? "Save & preview" : "Preview"}</button
+        >
+        <button
+          type="button"
+          aria-pressed={!showingPreview}
+          on:click={showSource}>Source</button
+        >
+      </div>
+    {/if}
+    {#if showingPreview}
+      <button
+        type="button"
+        disabled={!previewReady || busy || loading}
+        title="Attach the displayed page to the chat draft"
+        on:click={() => preview?.share()}>Show Kejtu</button
+      >
+    {:else}
+      <button
+        class="icon"
+        type="button"
+        title="Save file (Ctrl/⌘+S)"
+        aria-label="Save code file"
+        disabled={!original?.writable || !dirty || saving || loading}
+        on:click={save}><Icon name="save" size={16} /></button
+      >
+      <button
+        type="button"
+        title={selected
+          ? "Discuss the selected lines"
+          : "Select lines to ask in chat"}
+        disabled={!selected || busy}
+        on:click={() => discuss(false)}>Ask in chat</button
+      >
+    {/if}
     {#if original && !original.writable}<span class="state">Read only</span
       >{/if}
     <span class="state" role="status"
@@ -250,7 +296,24 @@
     </details>
   </div>
   {#if error}<p class="error" role="alert">{error}</p>{/if}
-  <div class="code-surface" bind:this={host} style:height={height + "px"}></div>
+  <div
+    class="document-viewport"
+    bind:this={viewport}
+    style:height={height + "px"}
+  >
+    <div class="code-surface" bind:this={host} hidden={showingPreview}></div>
+    {#if showingPreview && active && original && !loading}
+      {#key original}
+        <HtmlPreview
+          bind:this={preview}
+          {courseId}
+          {file}
+          sha256={original.sha256}
+          onReady={(ready) => (previewReady = ready)}
+        />
+      {/key}
+    {/if}
+  </div>
 </section>
 
 <style>
@@ -261,9 +324,13 @@
     --ke-code-string: light-dark(#32624a, #9fc6ad);
     --ke-code-literal: light-dark(#835822, #d8b487);
   }
+  .document-viewport,
   .code-surface {
     min-width: 0;
     overflow: hidden;
+  }
+  .code-surface {
+    height: 100%;
   }
   .code-surface > :global(div),
   .code-surface :global(.cm-editor) {

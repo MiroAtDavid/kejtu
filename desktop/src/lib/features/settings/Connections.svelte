@@ -13,7 +13,7 @@
     type ShelfOwner,
   } from "./shelf-library";
   import ConnectionSchema from "./ConnectionSchema.svelte";
-  import { request } from "$lib/api/client";
+  import { chooseFolder, request } from "$lib/api/client";
   import type {
     McpStatus,
     McpServer,
@@ -61,6 +61,7 @@
   export let saved: McpStatus | null = null;
   let files: FilesStatus | null = null;
   let readingFiles = false;
+  let filesRead = 0;
   let error = "";
   let notice = "";
   /** On the Shelf, the page's Add connection button opens the import window. */
@@ -74,8 +75,8 @@
   let allowed: string[] = [];
   let repeatable: string[] = [];
   let inspected = false;
-  let readPaths = "";
-  let writePaths = "";
+  let readPaths: string[] = [];
+  let writePaths: string[] = [];
   let localNetwork = false;
   let advanced = false;
   let toolFilter = "";
@@ -100,6 +101,21 @@
     }
   }
   $: server = saved?.servers.find((row) => row.id === selected);
+  $: editableLocalAccess =
+    server?.transport === "stdio" && !server.address.startsWith("@kejtu/");
+  $: accessChanged =
+    server &&
+    (localNetwork !== server.network ||
+      foldersChanged(readPaths, server.read_paths) ||
+      (files?.configured === false &&
+        foldersChanged(writePaths, server.write_paths)));
+  function foldersChanged(draft: string[], saved: string[]) {
+    const original = new Set(saved);
+    return (
+      original.size !== draft.length ||
+      draft.some((path) => !original.has(path))
+    );
+  }
   // A connection saved before keys moved to the keyring; never an included tool,
   // whose own launch settings are not credentials.
   $: keysInSettings =
@@ -134,8 +150,8 @@
     if (current) {
       allowed = [...current.allowed_tools];
       repeatable = [...current.repeatable_tools];
-      readPaths = current.read_paths.join("\n");
-      writePaths = current.write_paths.join("\n");
+      readPaths = [...new Set(current.read_paths)];
+      writePaths = [...new Set(current.write_paths)];
       localNetwork = current.network;
     }
   }
@@ -156,12 +172,13 @@
     }
   }
   async function readFiles() {
+    const read = ++filesRead;
     readingFiles = true;
-    try {
-      files = await request("files.status", {});
-    } catch {
-      files = null;
-    } finally {
+    files = null;
+    const status = await request("files.status", {}).catch(() => null);
+    // Returning from Files can start a newer read while this one is in flight.
+    if (read === filesRead) {
+      files = status;
       readingFiles = false;
     }
   }
@@ -171,7 +188,7 @@
       if (focus.name) selected = focus.name;
       receive(value);
       checked = {};
-      await readFiles();
+      void readFiles();
     });
   }
   function choose(row: McpServer) {
@@ -181,14 +198,30 @@
     inspected = false;
     allowed = [...row.allowed_tools];
     repeatable = [...row.repeatable_tools];
-    readPaths = row.read_paths.join("\n");
-    writePaths = row.write_paths.join("\n");
+    readPaths = [...new Set(row.read_paths)];
+    writePaths = [...new Set(row.write_paths)];
     localNetwork = row.network;
     advanced = false;
     toolFilter = "";
     toolLimit = 32;
     error = "";
     notice = "";
+  }
+  async function addFolder(writable: boolean, form?: HTMLFormElement) {
+    await action(async () => {
+      const paths = writable ? writePaths : readPaths;
+      const path = form
+        ? String(new FormData(form).get("path") ?? "").trim()
+        : await chooseFolder(paths.at(-1) ?? files?.home ?? "");
+      if (!path) return;
+      if (paths.includes(path)) {
+        notice = "This folder is already listed.";
+        return;
+      }
+      if (writable) writePaths = [...paths, path];
+      else readPaths = [...paths, path];
+      form?.reset();
+    });
   }
   async function discover(row: McpServer) {
     if (!saved) throw new Error("Refresh connections first.");
@@ -226,7 +259,21 @@
     if (ownerBusy && args.action !== "disable") return;
     await action(async () => {
       await saveUpdate(args);
-      notice = "Connection updated.";
+      notice =
+        args.action === "access"
+          ? "Access settings saved."
+          : "Connection updated.";
+    });
+  }
+  function saveAccess() {
+    if (!server || !saved || !files) return;
+    return update({
+      action: "access",
+      server: server.id,
+      expected_revision: saved.revision,
+      network: localNetwork,
+      read_paths: readPaths,
+      write_paths: files.configured ? [] : writePaths,
     });
   }
   async function enable(row: McpServer, all = false) {
@@ -372,6 +419,52 @@
           })
         : enable(row)}>{row.enabled ? "On" : "Off"}</button
   >
+{/snippet}
+
+{#snippet folders(label: string, paths: string[], writable: boolean)}
+  <fieldset class="folder-list" disabled={busy || ownerBusy}>
+    <legend>{label}</legend>
+    {#if paths.length}
+      <ul>
+        {#each paths as path (path)}
+          <li>
+            <span>{path}</span>
+            <button
+              type="button"
+              aria-label={"Remove " + path}
+              on:click={() => {
+                if (writable) writePaths = writePaths.filter((p) => p !== path);
+                else readPaths = readPaths.filter((p) => p !== path);
+              }}>Remove</button
+            >
+          </li>
+        {/each}
+      </ul>
+    {:else}
+      <p class="hint">No folders added here.</p>
+    {/if}
+    {#if linux}
+      <button
+        type="button"
+        aria-label={writable ? "Add writable folder" : "Add read-only folder"}
+        on:click={() => addFolder(writable)}>Add folder…</button
+      >
+    {:else}
+      <form
+        class="folder-entry"
+        on:submit|preventDefault={(event) =>
+          addFolder(writable, event.currentTarget)}
+      >
+        <input
+          name="path"
+          aria-label="Folder path"
+          placeholder="Full folder path"
+          required
+        />
+        <button type="submit">Add folder</button>
+      </form>
+    {/if}
+  </fieldset>
 {/snippet}
 
 <section class="connections">
@@ -612,10 +705,45 @@
             access. The folder restrictions in Files apply to Kejtu’s built-in
             Files tools.
           </p>
-        {:else if ["gridcraft", "pdfcraft", "wordcraft", "craft_files", ...bundledTerminals].includes(server.id)}
+        {:else if editableLocalAccess && server.id === "terminal-use" && files?.configured}
+          {#if files.terminal_access?.folders.length}
+            <details class="folder-list">
+              <summary
+                >Folders from Files ({files.terminal_access.folders
+                  .length})</summary
+              >
+              <ul>
+                {#each files.terminal_access.folders as folder (folder.path)}
+                  <li>
+                    <span>{folder.path}</span><span class="folder-mode"
+                      >{folder.access === "write"
+                        ? "Read & write"
+                        : "Read only"}</span
+                    >
+                  </li>
+                {/each}
+              </ul>
+            </details>
+          {:else}
+            <p class="hint">
+              No personal folders are shared with Terminal Use.
+            </p>
+          {/if}
+          {#if files.terminal_access?.read_only_limits.length}
+            <p class="hint">
+              An earlier Terminal Use setting limits writing. You can review it
+              in Files.
+            </p>
+          {/if}
+          <button disabled={busy} on:click={onOpenFiles}
+            >{!advanced &&
+            (!files.enabled || !files.servers.includes(server.id))
+              ? "Choose folders in Files"
+              : "Manage folders in Files"}</button
+          >
+        {:else if editableLocalAccess && (!advanced || !files?.configured) && ["gridcraft", "pdfcraft", "wordcraft", "craft_files", ...bundledTerminals].includes(server.id)}
           <p class="hint">
-            Choose which folders this connection can use in Settings → Privacy
-            &amp; access → Files.
+            Choose which folders this connection can use in Settings → Files.
           </p>
           {#if !files?.enabled || !files.servers.includes(server.id)}<button
               disabled={busy}
@@ -643,6 +771,67 @@
           available tools” checks and enables its complete current set.
         </p>
         {#if advanced}
+          <h4>Connection access</h4>
+          <p class="hint">
+            {server.transport === "stdio" ? "Local program" : "Remote service"}: {server.address}
+          </p>
+          {#if server.credential_fields.length}<p class="hint">
+              Configured credential fields: {server.credential_fields.join(
+                ", ",
+              )}.
+              {#if server.credential_storage === "keyring"}Values are kept in
+                the system keyring and hidden here.{:else if keysInSettings}Values
+                are hidden. Some are still stored in Kejtu’s connection settings
+                file, as an earlier version saved them. Importing the
+                configuration again moves them to the system keyring.{:else}Values
+                are hidden.{/if}
+              Import the configuration again to replace credentials or the connection
+              address.
+            </p>{/if}
+          {#if editableLocalAccess}
+            <label class="check"
+              ><input
+                type="checkbox"
+                bind:checked={localNetwork}
+                disabled={busy || ownerBusy}
+              />Allow network access</label
+            >
+            <p class="hint">Kejtu manages its own program folders.</p>
+            {#if server.id !== "terminal-use" || files?.configured === false}
+              {@render folders("Folders the server may read", readPaths, false)}
+            {/if}
+            {#if readingFiles}
+              <p class="hint" role="status">Loading folder settings…</p>
+            {:else if !files}
+              <p class="hint" role="status">
+                Folder settings couldn’t be loaded.
+              </p>
+              <button disabled={busy} on:click={readFiles}
+                >Retry folder settings</button
+              >
+            {:else if files.configured}
+              {#if server.id !== "terminal-use"}
+                <p class="hint">
+                  Manage shared writable folders in Settings → Files.
+                </p>
+                <button disabled={busy} on:click={onOpenFiles}
+                  >Manage folders in Files</button
+                >
+              {/if}
+            {:else}
+              {@render folders(
+                "Folders the server may change",
+                writePaths,
+                true,
+              )}
+            {/if}
+            {#if accessChanged}
+              <button
+                disabled={busy || ownerBusy || !files}
+                on:click={saveAccess}>Save changes</button
+              >
+            {/if}
+          {/if}
           <h4>Tool selection</h4>
           <p class="hint">
             {server.allowed_tools.length} tools allowed. Select fewer tools here if
@@ -728,77 +917,6 @@
                   allowed_tools: allowed,
                   repeatable_tools: repeatable,
                 })}>Save selection and enable</button
-            >
-          {/if}
-          <h4>Connection access</h4>
-          <p class="hint">
-            {server.transport === "stdio" ? "Local program" : "Remote service"}: {server.address}
-          </p>
-          {#if server.credential_fields.length}<p class="hint">
-              Configured credential fields: {server.credential_fields.join(
-                ", ",
-              )}.
-              {#if server.credential_storage === "keyring"}Values are kept in
-                the system keyring and hidden here.{:else if keysInSettings}Values
-                are hidden. Some are still stored in Kejtu’s connection settings
-                file, as an earlier version saved them. Importing the
-                configuration again moves them to the system keyring.{:else}Values
-                are hidden.{/if}
-              Import the configuration again to replace credentials or the connection
-              address.
-            </p>{/if}
-          {#if server.transport === "stdio" && !server.address.startsWith("@kejtu/")}
-            <label class="check"
-              ><input type="checkbox" bind:checked={localNetwork} />Allow
-              network access</label
-            >
-            <label
-              >Folders the server may read<textarea
-                rows="2"
-                bind:value={readPaths}
-              ></textarea></label
-            >
-            {#if files?.configured}
-              <p class="hint">
-                Writable folders are managed in Settings → Files, even when file
-                access is off. Read-only program folders can still be edited
-                here.
-              </p>
-              <button disabled={busy} on:click={onOpenFiles}
-                >Manage folders in Files</button
-              >
-            {:else}
-              <label
-                >Folders the server may change<textarea
-                  rows="2"
-                  bind:value={writePaths}
-                ></textarea></label
-              >
-            {/if}
-            <p class="hint">
-              One absolute folder path per line. Manage shared writable folders
-              in Files. Changing access disables the connection and clears tool
-              permissions.
-            </p>
-            <button
-              disabled={busy || ownerBusy}
-              on:click={() =>
-                update({
-                  action: "access",
-                  server: selected,
-                  expected_revision: saved!.revision,
-                  network: localNetwork,
-                  read_paths: readPaths
-                    .split("\n")
-                    .map((p) => p.trim())
-                    .filter(Boolean),
-                  write_paths: files?.configured
-                    ? []
-                    : writePaths
-                        .split("\n")
-                        .map((p) => p.trim())
-                        .filter(Boolean),
-                })}>Save access and disable</button
             >
           {/if}
           <p class="hint">
@@ -914,6 +1032,47 @@
     box-sizing: border-box;
     width: 100%;
     font-family: var(--ke-font-mono);
+  }
+  .folder-list {
+    min-width: 0;
+    border: 0;
+    padding: 0;
+    margin: 1rem 0;
+  }
+  .folder-list legend {
+    padding: 0;
+    font-weight: 600;
+  }
+  .folder-list ul {
+    list-style: none;
+    padding: 0;
+    margin: 0.35rem 0 0.6rem;
+  }
+  .folder-list li,
+  .folder-entry {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+  }
+  .folder-list li {
+    justify-content: space-between;
+    padding-block: 0.4rem;
+    border-bottom: 1px solid var(--ke-border);
+  }
+  .folder-list li span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .folder-mode {
+    flex: none;
+    color: var(--ke-text-secondary);
+  }
+  .folder-list .hint {
+    margin: 0.3rem 0 0.5rem;
+  }
+  .folder-entry input {
+    min-width: 0;
+    flex: 1;
   }
   .tool {
     border-bottom: 1px solid var(--ke-border);

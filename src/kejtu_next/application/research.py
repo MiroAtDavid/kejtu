@@ -18,12 +18,14 @@ from .mcp import McpSession
 
 
 class ResearchSession:
-    def __init__(self, port: ResearchPort, conversation_id, turn_id, ledger):
+    def __init__(self, port: ResearchPort, conversation_id, turn_id, ledger, *, on_use=None):
         self.port,self.cid,self.tid,self.ledger=port,conversation_id,turn_id,ledger
-        self.revision=port.epoch();self.reads=set()
+        self.on_use = on_use
+        self.revision = None
+        self.reads = set()
 
     def check(self):
-        if self.port.epoch()!=self.revision:
+        if self.revision is not None and self.port.epoch()!=self.revision:
             raise Failure('research_state_changed','Research assignments changed outside this turn. Saved effects remain; read current state in a new turn.')
 
     def observe(self,args,result):
@@ -33,6 +35,10 @@ class ResearchSession:
         if args['action']=='findings':self.reads.update(r['read_ref'] for r in result['items'])
 
     def operation(self,args,maximum,budget):
+        if self.revision is None:
+            if self.on_use is not None:
+                self.on_use()
+            self.revision = self.port.epoch()
         self.check()
         key=hashlib.sha256(json.dumps(['research',self.tid,args],sort_keys=True,ensure_ascii=False).encode()).hexdigest()[:32]
         try:

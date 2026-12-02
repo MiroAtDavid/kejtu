@@ -222,7 +222,7 @@ export function runLabel(
   reason?: string | null,
 ): string {
   if (status === "running" && reason === "research_paused")
-    return "Waiting for idle";
+    return "Waiting for foreground work";
   if (status === "completed" && reason === "job_review_limited")
     return "Partial review";
   return {

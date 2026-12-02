@@ -6,7 +6,29 @@
 2. To use the conversation you are already in, open the project selector beside the message field and choose the project and its module. The conversation sidebar shows **Current module** and a collapsible **Resources** file list.
 3. Expand **Resources** and click a file. It opens in a tab to the right of the conversation. If you just added a file to the module folder, use **Refresh folder**. The plus button, **New Markdown document**, opens a blank draft.
 
+Git patch files (`.patch` and `.diff`) open as read-only text. Large diffs have numbered pages. Use the arrows or enter a page number to move through the file.
+
 The file list shows the module’s assigned folder. If the list is empty, check which module the conversation is linked to and which Resources folder that module uses. Drag the divider to resize the document pane, or focus it and use the arrow keys. **Close document pane** hides the pane and keeps its open tabs and drafts. Drag tabs to reorder them, or focus a tab and press Alt+Shift+Left or Right.
+
+## Preview an HTML page
+
+Open an `.html` or `.htm` file in Resources to see it beside chat. **Preview**
+runs the page and its local JavaScript in a separate offline browser. Styles,
+scripts and images can load from the module’s shared folder. Click the page to
+interact, use Tab to move through it, and press Escape to return to the toolbar.
+Drag the divider to try a narrower layout.
+
+Choose **Source** to edit the HTML. **Save & preview** saves your edits and
+opens the updated page. **Show Kejtu** attaches the view you are looking at to
+the chat draft. Add a question and send it with a model that accepts images.
+
+You can also ask Kejtu to check a page itself. For example, “Open
+`site/index.html`, click Return, and check how it looks at phone width.”
+Select the module in chat, share its Resources folder under Files, and use a
+model that accepts images. Workspace read access is enough. Kejtu opens the
+saved page in its own offline browser, runs local JavaScript, and sends each
+requested view to that model. It can click, scroll, type, and resize the page
+throughout the reply. The browser closes when the reply ends.
 
 ## Edit Markdown or ask about a passage
 
@@ -44,10 +66,14 @@ When editing a module on Linux, **Browse folder…** selects an existing Resourc
 
 A new document’s save dialog starts in the assigned module folder when available. For a module without a folder, **Choose or create a module folder…** lets you assign one. **Save elsewhere…** starts in the system Documents folder when available, otherwise in your home folder. Choosing a destination for a copy grants no additional Files access.
 
-In **Settings → Planning → Workspace**, **Kejtu’s help in conversation** controls whether Kejtu may read and update your workspace, read it only, or have that access switched off. Fresh installations start with Projects and read-and-update access. **Use recommended setup** stages those choices alongside the computer timezone and a 15-minute planning buffer. **Save workspace settings** applies them. External calendars and Files have their own permissions. The included **Projects** and **Learning & study** packages provide guidance you can switch off in Shelf.
+Open **Settings → Privacy & access → Projects and calendar** to choose what Kejtu can do in conversation. New installations allow Kejtu to read and update the workspace. You can choose read-only access or turn it off. You can always open Projects and Calendar yourself. External calendar appointments and shared files have their own permissions. The included **Projects** and **Learning & study** packages provide guidance you can switch off in Shelf.
 
 ## Calendar and practice
 
-The local Calendar holds commitments, project schedules and work or study sessions. Suggested slots become commitments when saved. In Workspace, choose a timezone or **Use computer timezone**, then **Save workspace settings**. **Planning preferences** contains the break/travel buffer. Describe preferred work hours in chat. To display read-only desktop calendars, enable **Show desktop calendar appointments** under **External calendars**, choose **Save and find calendars**, select calendars and save. External appointments are not automatically included in scheduling conflict checks.
+The local Calendar holds commitments, project schedules and work or study sessions. Suggested slots become commitments when saved. Open **Calendar → Calendar settings** to set the break or travel buffer, choose which desktop calendars Kejtu may read, or change the time zone.
+
+New installations follow the computer’s time zone, including when you travel. You can choose a fixed zone instead. Upgrades keep previously saved zones. Choose **Follow computer time zone** to switch an existing calendar to automatic. Events you already scheduled keep their own time zones.
+
+To allow read-only access to desktop appointments, open **External calendars** in Calendar settings, enable access, save and find calendars, then choose the calendars Kejtu may read. The Calendar grid and scheduling conflict checks use Kejtu events. You can describe preferred work hours in chat.
 
 To practise, open material beside chat and ask for a hint, a source-linked question or feedback on your attempt. In a PDF, **Practise** starts from the displayed page. Confidence ratings record how the practice felt to you.

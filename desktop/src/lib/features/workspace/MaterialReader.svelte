@@ -87,6 +87,7 @@
     sourceDetails.open = false;
   }
   $: pdf = /\.pdf$/i.test(file);
+  $: patchFile = /\.(patch|diff)$/i.test(file);
   $: count = body?.page_count;
   $: source = current?.source;
   $: canUse = !!source && !loading && !busy;
@@ -146,6 +147,7 @@
         );
       body = append
         ? {
+            ...previous,
             ...result,
             content: (previous?.content || "") + (result.content || ""),
           }
@@ -154,7 +156,10 @@
     } catch (caught) {
       if (generation === readGeneration) {
         error = String(caught);
-        if (body) view = body.image ? "image" : "text";
+        if (body) {
+          view = body.image ? "image" : "text";
+          page = body.source.page || 1;
+        }
       }
     } finally {
       if (generation === readGeneration) loading = false;
@@ -324,6 +329,8 @@
               ><Icon name="text" size={17} /></button
             >
           </div>
+        {/if}
+        {#if !retained && (pdf || (patchFile && count && count > 1))}
           <form
             class="page-navigation"
             on:submit|preventDefault={() => navigate(page)}
@@ -338,7 +345,7 @@
               ><Icon name="left" size={16} /></button
             >
             <input
-              aria-label="PDF page"
+              aria-label={pdf ? "PDF page" : "Patch page"}
               type="number"
               min="1"
               max={count || 100000}

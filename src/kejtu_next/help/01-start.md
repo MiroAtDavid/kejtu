@@ -7,7 +7,7 @@ before a model is connected.
 
 ## 1. Connect a model
 
-Open **Settings → Everyday → Models**. Choose a supported connection, enter your
+Open **Settings → Models**. Choose a supported connection, enter your
 own API key there if required, check the connection, and save/activate the profile.
 Choose from Ollama, Anthropic, DeepSeek, Kimi, OpenAI API and ChatGPT plan connections.
 The model panel shows the available models and thinking settings. With Ollama,
@@ -28,10 +28,12 @@ conversation to verify inference. Manage account/app limits through **Manage
 ChatGPT usage**. Requests never fall back to API billing. Sign-out and additional
 accounts are available in the same panel.
 
-This connection cannot impose a server-side generation cap. The reply allowance
-is checked on completion; excessive output stops before its tool calls run.
-Requests can still consume more than that allowance. Time and response-size
-bounds remain enforced. Only the models supported by this Kejtu version can be
+Under **Models → Advanced**, **Output tokens per model call (includes thinking)**
+sets how much room Kejtu reserves each time it asks the model. ChatGPT can generate
+more. When a call finishes, Kejtu checks the reported count before using the
+response or running its tools. An overrun shows both counts. If the count is
+missing, the chat explains that Kejtu could not verify it. Time and response-size
+bounds still apply. Only the models supported by this Kejtu version can be
 selected. ChatGPT conversations and ChatGPT memory are not imported.
 
 ## The welcome window
@@ -69,7 +71,7 @@ Choose **I’m ready** above that conversation when you are comfortable. The
 introduction and its temporary instructions disappear, even after restarting. Your
 conversation stays. Setup instructions are not saved as a notebook note, and the
 introduction does not grant access to files or other tools. You can always return
-to **Settings → Help → Guide**.
+to **Settings → Help**.
 
 ## 2. Try a small request
 
@@ -92,15 +94,14 @@ a draft for you to send; it does not make a model request by itself.
 ## 3. Enable what your task needs
 
 - For current information: new installations start with Tavily search and Web
-  access enabled. **Everyday → Web** changes that choice. The standard
+  access enabled. **Settings → Web** changes that choice. The standard
   setup also enables a temporary browser under **Connections** and includes the
   **topic-research** skill for source research and comparisons.
-- For your documents: configure **Privacy & access → Files**, select only the
+- For your documents: configure **Settings → Files**, select only the
   folders you want to share, and choose read or write access.
-- For projects: open **Planning → Workspace**, show Projects and review the
-  separate conversational read/change permissions.
-- For People, reminders or personal tasks: review **Privacy & access →
-  Permissions & recall**. Local controls and model permissions are distinct.
+- Open **Projects** or **Calendar** directly from the sidebar. To change what
+  Kejtu can do there in chat, open **Settings → Privacy & access**.
+- For People, reminders or personal tasks: review **Settings → Privacy & access**. Local controls and model permissions are distinct.
 
 Optional runtime installation is still part of this source preview's setup.
 An enabled checkbox cannot install a missing browser, MCP worker or file server.
@@ -111,13 +112,21 @@ Open **Shelf → Installed → Connections** to see your connected tools.
 **Home** is in the sidebar above **Conversations**. The sidebar also opens
 Calendar, Projects, Research, Shelf and Tasks. In narrow windows, use the sidebar toggle.
 
+Home is the page of today. One line runs through the day: what already happened
+(conversations you were in, tasks you finished, what a search found) sits above
+**Now**, what is still planned sits below it. When nothing more is planned, Home
+offers one open task at a time under **Whenever you like**; **Another task** turns
+to the next. The strip above shows this week: filled marks for what happened,
+open circles for tasks due and diamonds for exams and deadlines. Choose an
+earlier day of the week to read its page, and today to come back.
+
 - In **Projects**, open a project to see its modules and open tasks, or switch to **Conversations** for its chats.
 - In **Tasks**, open a saved task to read its description in Preview. **New task** opens in Write.
 - In **Research**, choose a saved search for findings, criteria and reports. **New research** starts a chat draft.
 - Open **Shelf** to browse optional packages. Choose **Installed** to manage your packages, skills and connections.
 
 **Settings** is at the bottom of the sidebar, beside a gear icon. It opens a dialog
-for connections, permissions and preferences. Choose **Close** to return to the
+on Appearance. Choose another page from the list to change preferences or permissions. Choose **Close** to return to the
 same conversation or project, with your scroll position and draft retained.
 To work on a file, open **Projects**, choose a project, expand its module and
 choose **Conversation**. Or select the module beside the message field of an

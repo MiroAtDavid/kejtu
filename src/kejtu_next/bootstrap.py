@@ -46,18 +46,11 @@ def initialize_desktop_terminals(host):
 
 def initialize_desktop_workspace(store):
     """Fresh desktop choices; never replace an existing saved workspace policy."""
-    from .application.clock import ClockContext
-
     current = store.planner.settings()
     if current['revision'] != 0:
         return
     settings = current['settings']
-    settings.update(university_enabled=True, model_read=True, model_write=True)
-    # Reuse the application clock's portable named-zone lookup. Persist this
-    # once; later travel or startup must not overwrite the saved calendar zone.
-    zone = ClockContext(0, lambda: 0).zone_name
-    if zone:
-        settings['availability']['timezone'] = zone
+    settings.update(model_read=True, model_write=True)
     store.planner.save_settings(settings, current['revision'], uuid.uuid4().hex,
                                 layout_revision=current['layout_revision'])
 
@@ -147,10 +140,12 @@ def workspace_controls(app):
     """Composition root: application owners receive current concrete adapters."""
     from .adapters.mcp.course_material import CourseMaterials
     from .adapters.web.media.runtime import CalendarRuntime
+    from .adapters.web.html_preview import HtmlPreview
     from .application.media import CalendarControls
     from .application.workspace import WorkspaceControls
-    return WorkspaceControls(app,materials=CourseMaterials(app.store,getattr(app.mcp_host,'files',None)),
-        media=CalendarControls(app,CalendarRuntime()))
+    materials=CourseMaterials(app.store,getattr(app.mcp_host,'files',None))
+    return WorkspaceControls(app,materials=materials,media=CalendarControls(app,CalendarRuntime()),
+        html_preview=HtmlPreview(materials))
 
 
 def native_main(argv=None) -> int:
@@ -229,6 +224,9 @@ def native_main(argv=None) -> int:
             wire_chatgpt(model, saved_models)
         from .adapters.mcp.host import McpHost
         from .adapters.skills.packages import PackageImporter
+        from .adapters.storage.shelf_catalogue import ShelfCatalogue
+        from .adapters.web.skill_github import fetch_catalogue
+        from .interfaces.native_wire import matches
         from .adapters.web.providers import WebBackends
         from .adapters.mcp.secrets import ConnectionSecrets, MAX_VALUE_BYTES, credential_value
         from .adapters.models.credentials import SecretItem
@@ -253,6 +251,8 @@ def native_main(argv=None) -> int:
                                         hybrid_memory=True,
                                         task_tools=True, saved_models=saved_models, mcp_host=mcp_host,
                                         skill_importer=PackageImporter(),
+                                        shelf_catalogue=ShelfCatalogue(args.state_dir / 'shelf-catalogue.json',
+                                            fetch_catalogue, lambda entry: matches(entry, 'shelf_catalogue_entry')),
                                         web_backends=WebBackends(Path(sys.prefix).parent,
                                             keyrings={name: DesktopKeyring(spec=spec) for name, spec in SEARCH_PROVIDERS.items()
                                                 if spec.requires_key or spec.optional_key} if args.profile is not None else None),
@@ -552,9 +552,12 @@ def skill_import_main():
         def check():
             if time.monotonic()>deadline:raise ValueError('Skill import reached its time limit.')
         if args['kind']=='catalogue':
-            from .adapters.skills.catalogue import selected, download as download_package
-            from .adapters.web.skill_github import fetch
-            result = download_package(selected(args['identity'], args['digest']), check, get=fetch)
+            from .adapters.skills.catalogue import download as download_package
+            from .adapters.web.skill_github import fetch, fetch_catalogue
+            from .core.shelf_catalogue import install_manifest
+            entry = install_manifest(args['identity'], args['digest'], check=check, get=fetch_catalogue,
+                                     deadline=deadline, preview=args.get('preview'))
+            result = download_package(entry, check, get=fetch)
             for package in result['packages'].values():
                 package['files'] = {p: base64.b64encode(b).decode('ascii') for p, b in package['files'].items()}
             result['ok'] = True

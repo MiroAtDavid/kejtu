@@ -602,7 +602,6 @@
     white-space: nowrap;
   }
   .compact .choice-trigger {
-    min-height: 32px;
     padding: 5px 8px;
     font-size: var(--ke-text-2xs);
     background: transparent;
@@ -627,14 +626,15 @@
     justify-content: space-between;
     gap: 20px;
     width: 100%;
-    min-height: 38px;
-    padding: 8px 12px;
+    min-height: var(--ke-control-height);
+    padding: var(--ke-space-1) 12px;
     border: 1px solid transparent;
     border-radius: var(--ke-radius-sm);
     background: color-mix(in srgb, var(--ke-marker-sage) 10%, transparent);
     color: var(--ke-text-primary);
     font: inherit;
     font-size: var(--ke-text-sm);
+    line-height: 1.5;
     text-align: left;
     cursor: pointer;
   }

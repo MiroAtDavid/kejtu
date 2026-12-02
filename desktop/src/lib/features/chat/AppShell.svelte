@@ -143,6 +143,7 @@
   let collapsedSettingsTrigger: HTMLButtonElement;
   let settingsDialog: HTMLDialogElement;
   let settingsHeading: HTMLHeadingElement;
+  let pressedBackdrop = false;
   let settingsReturnFocus: HTMLElement | null = null;
   let destroyed = false;
   onDestroy(() => {
@@ -164,6 +165,7 @@
       // Tab still reaches Close first and uses its normal keyboard focus ring.
       settingsHeading?.focus({ preventScroll: true });
     } else if (!open && settingsDialog.open) {
+      pressedBackdrop = false;
       settingsDialog.close();
       void tick().then(() => {
         if (destroyed || settingsDialog.open) return;
@@ -180,9 +182,24 @@
       });
     }
   }
+  // Native dialogs send backdrop pointer events to the dialog itself. Check
+  // both ends of the gesture so a drag out of a field keeps Settings open.
+  function onSettingsBackdrop(event: MouseEvent) {
+    if (event.target !== settingsDialog || event.button !== 0) return false;
+    const box = settingsDialog.getBoundingClientRect();
+    return (
+      event.clientX < box.left ||
+      event.clientX >= box.right ||
+      event.clientY < box.top ||
+      event.clientY >= box.bottom
+    );
+  }
+  function settingsClick(event: MouseEvent) {
+    const dismiss = pressedBackdrop && onSettingsBackdrop(event);
+    pressedBackdrop = false;
+    if (dismiss) closeSettings();
+  }
   function closeSettings() {
-    // Escape and the visible close control share the existing permission and
-    // pending-operation lock. Never bypass recovery by dismissing the dialog.
     if (!settingsLocked) onToggleSettings();
   }
   // A panel already visible at startup must not steal the composer’s focus.
@@ -268,8 +285,6 @@
       if (event.target instanceof HTMLElement) onReadingFocus(event.target);
     }}
   >
-    <!-- The grid's empty right track keeps every page where the former widget
-         column left it; nothing is rendered there. -->
     <div
       class="journal-grid"
       bind:this={grid}
@@ -394,6 +409,9 @@
     id="workspace-settings"
     class="settings-dialog"
     aria-labelledby="settings-dialog-title"
+    on:pointerdown={(event) => (pressedBackdrop = onSettingsBackdrop(event))}
+    on:pointercancel={() => (pressedBackdrop = false)}
+    on:click={settingsClick}
     on:cancel|preventDefault={closeSettings}
   >
     <header class="settings-dialog-heading">

@@ -2,7 +2,8 @@
 
 ## Personal tasks are your commitments
 
-Open **Tasks** in the main sidebar to see the list. Click a task title to open
+Open **Tasks** in the main sidebar to see the list. A dot beside **Tasks** means
+an open task is due today or earlier. Click a task title to open
 its page. An existing description opens in **Preview**, where you can read it or
 tick a checklist item. Choose **Write** to edit the Markdown. **New task** opens
 with the title ready for typing and the description in Write. Give it a title,
@@ -35,7 +36,7 @@ Changing it does not create a reminder or start work.
 ## Reminders ask you to act
 
 Ask for a reminder in chat, or open a saved task and choose **Remind me**.
-**Permissions & recall** controls conversational reminder access. A reminder can
+**Privacy & access** controls conversational reminder access. A reminder can
 stand on its own; it does not need a task. The task control saves a one-time
 reminder and leaves the task's due date unchanged.
 
@@ -96,8 +97,14 @@ For repeated research, give complete criteria and the schedule you intend:
 > Each Monday, check the official release notes for this project and save a
 > report of relevant changes with sources. Use these criteria…
 
-Kejtu's research assignments use the saved model profile, allowed tools and a
-bounded work allowance. Search requires an enabled provider; reading shared
+Each time a search starts, Research uses the model currently selected for new
+chats in **Settings → Models**. This applies to existing searches too. To give
+all searches a specific model, open **Research → Research model**, choose a
+provider and model, and save. **Load available models** checks the provider's
+inventory. If your chosen research model becomes unavailable, pick another one
+here or save **Use current model**. A run in progress keeps the model it started with.
+
+Research uses the assignment's allowed tools and a bounded work allowance. Search requires an enabled provider; reading shared
 files or using MCP tools requires their current grants. One-off browsing does
 not authorize a recurring task. Research can read permitted internal context,
 but it cannot write notebook, People, reminders or personal tasks as a side effect
@@ -109,8 +116,9 @@ message when you are ready. To read results, choose an existing search by
 name. **Criteria** opens its matching rules and controls. **Report** opens
 the saved report when available. Choose **To review**, **All**, **Saved**,
 **Reviewed** or **Dismissed**, then open a finding to read its details and source.
-Home counts **findings to review**, names the searches, and separates **new**
-from **changed** findings. Open a named search to go straight to its findings.
+Home lists a check on the day's line at the time it finished, when it found
+something: the search, how many finds are **new** or **changed**, and the first
+of them by name. Open the entry to go to that search.
 The count beside **Research** in the sidebar shows the same **findings to review**:
 new or changed
 findings that have not been dismissed. Reviewing or dismissing findings updates
@@ -156,29 +164,33 @@ but cannot by itself recognize the same listing on a different site.
 
 ## When work runs
 
-The scheduler belongs to the open app; there is no always-on background service.
-Idle observation, permissions, drafts/dialogs and foreground work affect when it
-can run. Normal research waits for observed idle time and yields to conversation.
-Closing Kejtu stops its scheduler. Missed work follows the saved catch-up policy;
-it is not a guarantee of execution at an exact minute while the app is closed.
-An uncertain external action is never automatically repeated just to obtain a
-cleaner report.
+While Kejtu is open, due research enters the background queue, including while
+you type, read another chat or leave the window in the background. Kejtu runs
+one background job at a time. Research uses the selected research model and its saved search provider
+and can finish during a chat reply. If both need local inference, the reply
+gets priority and research resumes on the next scheduler check. If a reply is
+reading research records, the worker waits to publish until that reply finishes
+so its source pages stay consistent.
+
+Closing Kejtu stops the worker. On reopening, missed schedules follow their
+saved catch-up policy. An interrupted assignment can continue when its recorded
+actions are safe to retry. Other idle jobs still use observed activity.
 
 Fresh installations enable daily **Notebook tidy** while Kejtu is open and idle,
 using the configured model and computer's timezone. Automatic cleanup follows the
 note-writing permission and keeps originals recoverable with Undo. Pause it under
-**Settings → Planning → Background work → Notebook tidy**, then choose
+**Settings → Background work → Notebook tidy**, then choose
 **Save notebook care**. Updates keep existing schedules and disabled choices.
 
 Fresh installations enable daily **Reflection** while Kejtu is open and idle,
 using the configured model and computer's timezone. Change its frequency or turn
-it off under **Settings → Planning → Background work → Reflection**, then choose **Save reflection**.
+it off under **Settings → Background work → Reflection**, then choose **Save reflection**.
 Existing saved schedules and disabled choices are preserved on updates.
 
 **Review leftover reminders** is a daily idle job, using the same scheduler and
 reminder tool. It can inspect accessible conversations to clear already-handled
 or clearly obsolete occurrences, leaving useful or uncertain ones pending. Its
-report stays private in **Settings → Planning → Background work → Advanced jobs**.
+report stays private in **Settings → Background work → Advanced jobs**.
 It sends no chat messages and cannot create reminders, change schedules or finish
 tasks. Reminder source permissions and recall exclusions still apply. Runs with
 no eligible due reminders make no model request. Change its schedule, saved model

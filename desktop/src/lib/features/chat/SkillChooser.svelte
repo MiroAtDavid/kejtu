@@ -194,7 +194,7 @@
         {#if !filtered.length}<p>
             {items.length
               ? "No matching skills."
-              : "No enabled skills. Add them in Settings → Skills."}
+              : "No enabled skills. Add them in Shelf → Installed → Skills."}
           </p>{/if}
       {/if}
     </div>{/if}

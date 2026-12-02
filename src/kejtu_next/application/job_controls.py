@@ -112,8 +112,8 @@ class JobControls:
                     definition = JobDefinition.from_record(args['definition'])
                 except (ValueError, TypeError) as error:
                     raise Failure('job_definition', str(error)) from None
-                if definition.enabled and not self.runner.owns_provider(definition.profile.provider):
-                    raise Failure('job_provider', 'Enable this job only in a session owning its saved provider.')
+                if definition.enabled and not self.runner.owns_provider(self.runner.profile_for(definition).provider):
+                    raise Failure('job_provider', 'Enable this job in a session that supports its selected provider.')
                 result = self.jobs.save(definition, mutation_key=key, now=now,
                     job_id=args.get('job_id'), expected_revision=args.get('expected_revision'))
             elif operation == 'jobs.cancel':

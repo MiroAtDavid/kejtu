@@ -188,7 +188,7 @@
   }
 </script>
 
-{#if snapshot?.settings.university_enabled}
+{#if snapshot}
   <span class="conversation-project">
     <ChoicePicker
       id={`conversation-project-${conversationId || "new"}`}

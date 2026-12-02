@@ -4,6 +4,8 @@ import re
 from .records import Failure
 
 CATEGORIES = ('general', 'web', 'news', 'reference', 'maps', 'science', 'software', 'video', 'music')
+MAX_PARALLEL_READS = 3
+
 GUIDE = '''Web access is enabled for this conversation turn through web_search and web_read.
 Use these native tools for explicit searches and current external information.
 
@@ -50,7 +52,9 @@ switching pools cannot restore access and must not be used to evade it. You may
 read a relevant supplied or actually discovered URL independently of SearXNG;
 otherwise give clearly labelled background knowledge and offer to retry later.
 
-Reading pages: web_read with url opens a public HTML/text page in an isolated
+Reading pages: When several independent links are worth checking, issue their web_read calls
+together in one tool batch. Follow a link learned from a page in a later batch.
+web_read with url opens a public HTML/text page in an isolated
 browser. It can render JavaScript, but offers no clicks, logins, forms, downloads
 or local-network access. Read actual returned links or user-supplied URLs, not
 guessed listing paths. The response contains extracted text, useful links and

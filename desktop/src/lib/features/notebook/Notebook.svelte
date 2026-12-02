@@ -320,7 +320,7 @@
 </script>
 
 <section class="notebook" aria-label="Notebook">
-  <h2 class="settings-title">Notes</h2>
+  <h3>Notes</h3>
   <p class="panel-intro muted">Notes available to this conversation.</p>
   <div class="actions">
     <button

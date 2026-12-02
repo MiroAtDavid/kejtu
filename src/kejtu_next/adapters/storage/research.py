@@ -60,7 +60,7 @@ class ResearchStore:
     def continuation(self, when):
         """Keep a safely interrupted occurrence queued until it can finish.
 
-        Each attempt is bounded, with ordinary idle/cooldown admission. No attempt
+        Each attempt is bounded, with schedule and cooldown admission. No attempt
         count or age silently drops interrupted work. Technical failures and
         explicit cancellation stay terminal; uncertain effects are never replayed.
         Changed memory starts a fresh transcript, with newly granted reads; no
