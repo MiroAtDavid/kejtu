@@ -22,4 +22,4 @@ This release covers changes since the November 22 public preview.
 - Fedora now has an x86-64 RPM alongside the Debian and Arch packages. All three include desktop software catalogue metadata. The bundled browser runtime works on Ubuntu 24.04.
 - Linux upgrades back up and verify an older supported archive on first reopen. Chats, notes and permissions carry forward.
 
-[Downloads and install commands](https://github.com/MiroAtDavid/kejtu/releases/tag/v0.1.5-preview.1#downloads) · [Installation and upgrades](docs/install.md) · [Report a bug](https://github.com/MiroAtDavid/kejtu/issues) · [Report a security issue privately](SECURITY.md)
+[Downloads and install commands](https://github.com/MiroAtDavid/kejtu/releases/tag/v0.1.5-preview.1) · [Installation and upgrades](docs/install.md) · [Report a bug](https://github.com/MiroAtDavid/kejtu/issues) · [Report a security issue privately](SECURITY.md)
