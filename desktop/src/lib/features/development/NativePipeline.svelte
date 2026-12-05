@@ -605,7 +605,6 @@
   import "$lib/design/chat.css";
   import Notebook from "$lib/features/notebook/Notebook.svelte";
   import AppShell from "$lib/features/chat/AppShell.svelte";
-  import Latest from "$lib/features/chat/Latest.svelte";
   import {
     readBookmark,
     writeBookmark,
@@ -709,7 +708,6 @@
   let indexOpen = false;
   let scrollElement: HTMLElement | undefined;
   let transcript: Transcript | undefined;
-  let following = true;
   const readingPositions = new Map<string, ReadingPosition>();
   function rememberReading(id: string, position: ReadingPosition) {
     if (id === selected && loaded && !loading) {
@@ -2110,10 +2108,6 @@
       </Home>
     {/if}
     <div class="kept-chat" hidden={workspacePage !== "journal"}>
-      <!-- Middle slot: the current surface. The composer stays inside this block
-         with the transcript, never as a column-wide footer, so a future
-         document or terminal surface can occupy the column without inheriting a
-         chat bar. -->
       {#if noticeStatus}
         <div class="notice">
           A reminder or check-in needs attention.
@@ -2183,7 +2177,6 @@
           onRemember={rememberReading}
           canEarlier={!!before}
           onEarlier={earlier}
-          bind:following
           {selected}
           imported={selectedConversation?.imported ??
             turns.some((turn) => turn.imported)}
@@ -2356,13 +2349,6 @@
   {/if}
 
   <!-- Settings keeps its controllers mounted inside the shell dialog. -->
-  <svelte:fragment slot="footer">
-    <Latest
-      visible={workspacePage === "journal" && !following && turns.length > 0}
-      onLatest={() => transcript?.toLatest()}
-    />
-  </svelte:fragment>
-
   <svelte:fragment slot="surface">
     <Operations
       active={settingsOpen}

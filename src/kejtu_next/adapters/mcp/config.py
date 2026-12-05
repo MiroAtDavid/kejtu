@@ -250,8 +250,9 @@ def imported(text):
 
 
 class Connections:
-    def __init__(self, directory):
+    def __init__(self, directory, *, root=None):
         self.path = Path(directory) / 'mcp-settings.json'
+        self.root = root
 
     def read(self):
         try:
@@ -311,6 +312,10 @@ class Connections:
                             or type(auth['connected']) is not bool or not isinstance(auth['secret'], str)
                             or not re.fullmatch('[0-9a-f]{32}', auth['secret'])):
                         raise ValueError('Invalid saved account sign-in.')
+            if self.root is not None:
+                from .presets import resolve_saved_document
+                for name, row in value['servers'].items():
+                    resolve_saved_document(self.root, name, row)
             return value
         except (ValueError, TypeError, KeyError, AttributeError, OSError):
             raise Failure('mcp_configuration', 'MCP settings could not be validated. Connections are unavailable until repaired.') from None

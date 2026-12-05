@@ -62,6 +62,7 @@
     ...(linux ? (["quick-terminal"] as const) : []),
   ];
   let tools: McpStatus | null = null;
+  let toolsRead = 0;
   let toolsError = "";
   let toolsBusy = false;
   let toolsTried = false;
@@ -78,6 +79,24 @@
     caught instanceof Error ? caught.message : String(caught);
 
   $: if (dialog) void sync(open);
+  // Creating the working folder changes the same revision used to set up tools.
+  // Read the choices when their step opens, after the folder decision.
+  $: showingTools = open && step >= 3;
+  $: if (showingTools) void refreshTools();
+
+  async function refreshTools() {
+    if (toolsBusy) return;
+    const read = ++toolsRead;
+    tools = null;
+    toolsError = "";
+    try {
+      const current = await request("mcp.status", {});
+      if (read === toolsRead) tools = current;
+    } catch (caught) {
+      if (read === toolsRead) toolsError = message(caught);
+    }
+  }
+
   async function sync(show: boolean) {
     if (!dialog) return;
     if (show && !dialog.open) {
@@ -91,15 +110,10 @@
   // Read again each time the window returns, so a key saved or a folder set up
   // in Settings shows here at once.
   async function refresh() {
-    const [modelRead, filesRead, toolsRead] = await Promise.allSettled([
+    const [modelRead, filesRead] = await Promise.allSettled([
       request("models.read", {}),
       request("files.status", {}),
-      request("mcp.status", {}),
     ]);
-    if (toolsRead.status === "fulfilled") {
-      if (!toolsBusy) tools = toolsRead.value;
-      toolsError = "";
-    } else toolsError = message(toolsRead.reason);
     if (modelRead.status === "fulfilled") {
       models = modelRead.value;
       modelsError = "";

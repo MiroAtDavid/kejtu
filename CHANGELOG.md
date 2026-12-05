@@ -1,5 +1,11 @@
 # Kejtu changelog
 
+## 0.1.6
+
+- The message field stays visible at the bottom of the conversation when you scroll up. Adding a line with Shift+Enter keeps your reading position steady. The project and skill controls sit below the field.
+- Conversations, Home, Tasks, Projects, Research, Shelf and Calendar stay centered when you open or close the sidebar.
+- First-run setup can enable PDFs alongside the other included tools. The Linux packages also update GridCraft, PdfCraft and WordCraft.
+
 ## 0.1.5
 
 This release covers changes since the November 22 public preview.

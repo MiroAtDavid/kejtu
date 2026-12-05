@@ -205,7 +205,7 @@
     min-width: 0;
     max-width: 100%;
   }
-  /* The chosen skill is a chip like the conversation's project. */
+  /* The chosen skill is a quiet note like the conversation's project. */
   .selection {
     display: inline-flex;
     align-items: center;
@@ -216,7 +216,6 @@
     padding: 0 3px 0 10px;
     box-sizing: border-box;
     border-radius: var(--ke-radius-md);
-    background: var(--ke-soft-fill);
     font-size: var(--ke-text-xs);
     color: var(--ke-text-secondary);
   }
@@ -242,7 +241,7 @@
     background: transparent;
   }
   .clear:hover:not(:disabled) {
-    background: var(--ke-surface-inset);
+    background: var(--ke-soft-fill);
     color: var(--ke-text-primary);
   }
   button:disabled {

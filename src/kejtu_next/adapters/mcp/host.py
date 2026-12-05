@@ -27,7 +27,7 @@ def backup_settings(directory, root, browser=None):
     name of an entry never decides. A saved file that cannot be read safely
     raises: the caller must not copy it as it is.
     """
-    connections = Connections(directory)
+    connections = Connections(directory, root=root)
     if not connections.path.exists() and not connections.path.is_symlink():
         return None
 
@@ -43,14 +43,14 @@ def backup_settings(directory, root, browser=None):
 
 class McpHost:
     def __init__(self, directory, *, factory=None, root=None, secrets=None, trees=None):
-        self.connections = Connections(directory)
+        self.root = Path(root) if root else Path(__file__).resolve().parents[4]
+        self.connections = Connections(directory, root=self.root)
         # Credential values live in the desktop keyring (``secrets``). The launch
         # owner reads them itself, right before its worker starts.
         self.secrets = secrets
         from .oauth import RemoteSignIn
         self.oauth = RemoteSignIn(self)
         self.factory = factory or (lambda row: Connection(row, secrets=self.secrets, authorize=self.oauth.authorize))
-        self.root = Path(root) if root else Path(__file__).resolve().parents[4]
         # Program trees of Shelf packages, beside the included tools' runtimes.
         self.trees = trees if trees is not None else PackageTrees(
             self.root, data=private_data(self.connections.path.parent, self.root))

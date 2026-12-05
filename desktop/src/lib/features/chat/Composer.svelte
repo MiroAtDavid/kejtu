@@ -50,7 +50,6 @@
   /** The draft cannot be submitted right now (locked, empty, or work running). */
   export let readOnly = false;
   export let sending = false;
-  export let empty = false;
   export let autoFocus = false;
   export let onSend: () => void = () => {};
   export let onImageViewer: (open: boolean) => void = () => {};
@@ -333,9 +332,16 @@
     const key = `${field.clientWidth}|${field.value}`;
     if (measured === key) return;
     measured = key;
+    // Measuring collapses the field to one line for a moment. The bar lies in
+    // the transcript's scroll flow, so that moment would shorten the page: a
+    // reader at the newest reply is pulled up and then glides back down, on
+    // every keystroke of a multi-line draft. Hold the row's height meanwhile.
+    const row = field.parentElement;
+    if (row) row.style.minHeight = `${field.offsetHeight}px`;
     field.style.height = "auto";
     const natural = field.scrollHeight;
     if (natural > 0) field.style.height = `${Math.min(natural, 160)}px`;
+    if (row) row.style.minHeight = "";
   }
 
   /** Covers the reader's own typing. */
@@ -439,7 +445,6 @@
   }}
   on:dragover={dragOver}
   on:drop={drop}
-  class:empty
   on:focusin={() => (focused = true)}
   on:focusout={(event) => {
     // Keep the hint in place while clicking a composer control. Collapsing it
@@ -451,130 +456,119 @@
   on:submit|preventDefault={submit}
   aria-label="Message composer"
 >
-  {#if !showRequestText}
-    {#each studyDraft.requests as study, index}
-      <StudyRequestCard
-        request={study}
-        onOpen={onOpenStudy}
-        disabled={disabled || readOnly || sending}
-        onEdit={() => {
-          showRequestText = true;
-          focus();
-        }}
-        onRemove={() =>
+  <div class="composer-box">
+    <div class="composer-body">
+      {#if !showRequestText}
+        {#each studyDraft.requests as study, index}
+          <StudyRequestCard
+            request={study}
+            onOpen={onOpenStudy}
+            disabled={disabled || readOnly || sending}
+            onEdit={() => {
+              showRequestText = true;
+              focus();
+            }}
+            onRemove={() =>
+              (draft = withImages(
+                withStudyRequests(
+                  studyDraft.text,
+                  studyDraft.requests.filter((_, at) => at !== index),
+                ),
+                visibleDraft.images,
+              ))}
+          />
+        {/each}
+      {:else if studyDraft.requests.length}
+        <button
+          type="button"
+          class="request-view"
+          on:click={() => (showRequestText = false)}>Show source card</button
+        >
+      {/if}
+      {#if documentCard}<StudyRequestCard
+          request={documentCard}
+          place=""
+          details={false}
+          disabled={disabled || readOnly || sending}
+          onRemove={onRemoveDocumentCard}
+        />{/if}
+      <div class="search-field" class:blank={!draft} class:focused>
+        {#if focused && !draft && !disabled && !readOnly && !sending}
+          <span class="terminal-caret" aria-hidden="true"></span>
+        {/if}
+        <textarea
+          aria-label="Message"
+          placeholder={documentMode
+            ? "Ask about this document…"
+            : "Write a message…"}
+          aria-describedby="composer-image-limits"
+          aria-autocomplete="list"
+          aria-activedescendant={activeOptionId}
+          aria-controls={skillQuery !== null ? "composer-skills" : undefined}
+          rows="1"
+          {disabled}
+          aria-disabled={disabled ? "true" : "false"}
+          bind:this={field}
+          value={showRequestText ? visibleDraft.text : studyDraft.text}
+          on:input={oninput}
+          on:paste={paste}
+          on:keydown={keydown}
+          on:keyup={(event) => {
+            if (
+              !["Escape", "Enter", "Tab", "ArrowUp", "ArrowDown"].includes(
+                event.key,
+              )
+            )
+              syncSkillQuery();
+          }}
+          on:click={syncSkillQuery}
+          on:compositionstart={() => guard.start()}
+          on:compositionend={() => guard.end()}
+        ></textarea>
+      </div>
+      <ImageGallery
+        onViewerChange={onImageViewer}
+        compact
+        images={visibleDraft.images.map((src, index) => ({
+          id: `draft-${index}`,
+          src,
+        }))}
+        disabled={disabled || readOnly || sending || readingImage}
+        onRemove={(index) =>
           (draft = withImages(
-            withStudyRequests(
-              studyDraft.text,
-              studyDraft.requests.filter((_, at) => at !== index),
-            ),
-            visibleDraft.images,
+            visibleDraft.text,
+            visibleDraft.images.filter((_, i) => i !== index),
           ))}
       />
-    {/each}
-  {:else if studyDraft.requests.length}
-    <button
-      type="button"
-      class="request-view"
-      on:click={() => (showRequestText = false)}>Show source card</button
-    >
-  {/if}
-  {#if documentCard}<StudyRequestCard
-      request={documentCard}
-      place=""
-      details={false}
-      disabled={disabled || readOnly || sending}
-      onRemove={onRemoveDocumentCard}
-    />{/if}
-  <div class="search-field" class:blank={!draft} class:focused>
-    {#if focused && !draft && !disabled && !readOnly && !sending}
-      <span class="terminal-caret" aria-hidden="true"></span>
-    {/if}
-    <textarea
-      aria-label="Message"
-      aria-describedby="composer-image-limits"
-      aria-autocomplete="list"
-      aria-activedescendant={activeOptionId}
-      aria-controls={skillQuery !== null ? "composer-skills" : undefined}
-      rows="1"
-      {disabled}
-      aria-disabled={disabled ? "true" : "false"}
-      bind:this={field}
-      value={showRequestText ? visibleDraft.text : studyDraft.text}
-      on:input={oninput}
-      on:paste={paste}
-      on:keydown={keydown}
-      on:keyup={(event) => {
-        if (
-          !["Escape", "Enter", "Tab", "ArrowUp", "ArrowDown"].includes(
-            event.key,
-          )
-        )
-          syncSkillQuery();
-      }}
-      on:click={syncSkillQuery}
-      on:compositionstart={() => guard.start()}
-      on:compositionend={() => guard.end()}
-    ></textarea>
-  </div>
-  <ImageGallery
-    onViewerChange={onImageViewer}
-    compact
-    images={visibleDraft.images.map((src, index) => ({
-      id: `draft-${index}`,
-      src,
-    }))}
-    disabled={disabled || readOnly || sending || readingImage}
-    onRemove={(index) =>
-      (draft = withImages(
-        visibleDraft.text,
-        visibleDraft.images.filter((_, i) => i !== index),
-      ))}
-  />
-  {#if dragDepth > 0}<p class="drop-hint">
-      Drop PNG or JPEG images to attach
-    </p>{/if}
-  <p
-    id="composer-image-limits"
-    class="image-limits"
-    hidden={!visibleDraft.images.length && !dragDepth}
-  >
-    {#if maximumMessageBytes !== null}
-      {visibleDraft.images.length
-        ? `${visibleDraft.images.length} image${visibleDraft.images.length === 1 ? "" : "s"} · ${byteSize(visibleDraft.images.reduce((total, image) => total + imageBytes(image), 0))} total. `
-        : "PNG/JPEG · "}
-      About {byteSize(
-        imageAllowance(
-          visibleDraft.text,
-          Math.max(1, visibleDraft.images.length),
-          maximumMessageBytes,
-        ),
-      )} total with this text · 1.4 MB each · 4096 × 4096 px.
-    {:else}Image limits are loading…{/if}
-  </p>
-  {#if readingImage}<p class="image-limits" role="status">
-      {imageProgress}
-    </p>{/if}
-  {#if imageError}<p class="image-error" role="alert">{imageError}</p>{/if}
-  {#if messageTooLarge}<p class="image-error" role="alert">
-      This message is too large. Remove an image or shorten the text before
-      sending.
-    </p>{/if}
-  <div class="composer-tools">
-    <div class="composer-chips">
-      {#if tools}{@render tools()}{/if}
-      {#if !documentMode}<SkillChooser
-          bind:this={skills}
-          bind:activeOptionId
-          bind:selectedSkill
-          anchor={field}
-          query={skillQuery}
-          disabled={disabled || readOnly || sending}
-          onChoose={chooseSkill}
-          onDismiss={() => {
-            dismissedSlash = field?.value.slice(slashStart, slashEnd) ?? "";
-            skillQuery = null;
-          }}
-        />{/if}
+      {#if dragDepth > 0}<p class="drop-hint">
+          Drop PNG or JPEG images to attach
+        </p>{/if}
+      <p
+        id="composer-image-limits"
+        class="image-limits"
+        hidden={!visibleDraft.images.length && !dragDepth}
+      >
+        {#if maximumMessageBytes !== null}
+          {visibleDraft.images.length
+            ? `${visibleDraft.images.length} image${visibleDraft.images.length === 1 ? "" : "s"} · ${byteSize(visibleDraft.images.reduce((total, image) => total + imageBytes(image), 0))} total. `
+            : "PNG/JPEG · "}
+          About {byteSize(
+            imageAllowance(
+              visibleDraft.text,
+              Math.max(1, visibleDraft.images.length),
+              maximumMessageBytes,
+            ),
+          )} total with this text · 1.4 MB each · 4096 × 4096 px.
+        {:else}Image limits are loading…{/if}
+      </p>
+      {#if readingImage}<p class="image-limits" role="status">
+          {imageProgress}
+        </p>{/if}
+      {#if imageError}<p class="image-error" role="alert">{imageError}</p>{/if}
+      {#if messageTooLarge}<p class="image-error" role="alert">
+          This message is too large. Remove an image or shorten the text before
+          sending.
+        </p>{/if}
     </div>
     <button
       class="send"
@@ -600,6 +594,22 @@
       >
     </button>
   </div>
+  <div class="composer-notes" class:reserved={!!tools}>
+    {#if tools}{@render tools()}{/if}
+    {#if !documentMode}<SkillChooser
+        bind:this={skills}
+        bind:activeOptionId
+        bind:selectedSkill
+        anchor={field}
+        query={skillQuery}
+        disabled={disabled || readOnly || sending}
+        onChoose={chooseSkill}
+        onDismiss={() => {
+          dismissedSlash = field?.value.slice(slashStart, slashEnd) ?? "";
+          skillQuery = null;
+        }}
+      />{/if}
+  </div>
 </form>
 
 <style>
@@ -621,9 +631,9 @@
   .image-limits[hidden] {
     display: none;
   }
-  form.dragging {
+  form.dragging .composer-box {
     outline: 1px dashed var(--ke-text-secondary);
-    outline-offset: 6px;
+    outline-offset: 3px;
   }
   .drop-hint {
     margin: 0;
@@ -635,14 +645,9 @@
     color: var(--ke-text-secondary);
     margin: 0;
   }
-  .composer-tools {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    min-height: 28px;
-  }
-  .composer-tools button {
+  .send {
     display: inline-flex;
+    flex: none;
     align-items: center;
     justify-content: center;
     width: 28px;
@@ -653,49 +658,71 @@
     color: var(--ke-text-tertiary);
     cursor: pointer;
   }
-  .composer-tools .send {
-    margin-left: auto;
-  }
-  .composer-chips {
-    display: flex;
-    flex: 1 1 auto;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px;
-    min-width: 0;
-  }
-  .composer-tools button:hover {
+  .send:hover {
     background: var(--ke-surface-inset);
     color: var(--ke-text-primary);
   }
-  .composer-tools button:disabled {
+  .send:disabled {
     opacity: 0.3;
     cursor: default;
   }
-  .composer-tools button:focus-visible {
+  .send:focus-visible {
     outline: 2px solid var(--ke-text-secondary);
     outline-offset: 2px;
   }
-  /* The journal's `.search-form`: a full-measure column under a hairline, with
-     1.15rem of air above the border. No bottom padding and no background — it is
-     the column's last child, not a pinned footer, so the reading column's own
-     bottom padding is the only gap below it. */
   form {
     position: relative;
     width: 100%;
     display: flex;
     flex-direction: column;
-    gap: 0.5rem;
-    padding: 1.15rem 0 0;
-    border-top: 1px solid var(--ke-border);
+    gap: var(--ke-space-2);
   }
-  form.empty {
-    border-top: 0;
-    padding-top: 0;
+  /* The field is a soft tint without an outline. It holds only the draft and
+     Send, so it is one line tall when empty; Send stays on the last line. */
+  .composer-box {
+    display: flex;
+    align-items: flex-end;
+    gap: var(--ke-space-2);
+    padding: var(--ke-space-2) var(--ke-space-2) var(--ke-space-2)
+      var(--ke-space-4);
+    border-radius: 14px;
+    background: var(--ke-soft-fill);
+  }
+  /* The project and the chosen skill are a quiet line under the field, where
+     their menus can still open over the transcript. Its inset lines the
+     first note's icon up with the draft text. */
+  .composer-notes {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 var(--ke-space-1);
+    min-width: 0;
+    padding-inline: 6px;
+  }
+  /* Hold the line's height while the project is still loading. */
+  .composer-notes.reserved {
+    min-height: 28px;
+  }
+  /* Long attachments scroll inside the field. */
+  .composer-body {
+    display: flex;
+    flex: 1 1 auto;
+    min-width: 0;
+    flex-direction: column;
+    gap: var(--ke-space-2);
+    max-height: 40dvh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .composer-body > :global(*) {
+    flex: none;
   }
   .search-field {
     position: relative;
     display: flex;
+    /* Not stretched: while its row's height is held for measuring, the field
+       must still report its own content height. */
+    align-items: flex-start;
     font: var(--ke-chat-user-font);
   }
   .search-field textarea {
@@ -731,8 +758,6 @@
       animation: none;
     }
   }
-  /* Old composer idiom: no frame, no fill, no resize grip — the text is the
-     control. The wrapper supplies the single hairline. */
   textarea {
     min-width: 0;
     max-height: 10rem;
@@ -748,6 +773,9 @@
   }
   textarea:focus {
     outline: none;
+  }
+  textarea::placeholder {
+    color: var(--ke-text-tertiary);
   }
   textarea:disabled {
     opacity: 0.6;

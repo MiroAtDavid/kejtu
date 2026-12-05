@@ -787,7 +787,8 @@
     gap: 6px;
     padding: 0 9px 0 10px;
     border-radius: var(--ke-radius-md);
-    background: var(--ke-soft-fill);
+    /* A host may quiet its chip into a plain note (the composer's project). */
+    background: var(--ke-chip-fill, var(--ke-soft-fill));
     color: var(--ke-text-secondary);
     font-size: var(--ke-text-xs);
   }
@@ -799,7 +800,7 @@
   }
   .chip .choice-trigger:hover:not(:disabled),
   .chip .choice-trigger[aria-expanded="true"] {
-    background: var(--ke-surface-inset);
+    background: var(--ke-chip-hover, var(--ke-surface-inset));
     color: var(--ke-text-primary);
   }
   .chip .choice-popup {

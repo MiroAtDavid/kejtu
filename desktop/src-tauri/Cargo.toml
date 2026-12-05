@@ -1,6 +1,6 @@
 [package]
 name = "kejtu-next-development"
-version = "0.1.5"
+version = "0.1.6"
 description = "Kejtu Next isolated native development pipeline"
 license = "MIT"
 edition = "2021"

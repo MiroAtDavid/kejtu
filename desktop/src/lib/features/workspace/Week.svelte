@@ -923,6 +923,7 @@
   /* The width of the other pages: the shared 800px column, head to tasks. */
   .study-week {
     max-width: 800px;
+    margin-inline: auto;
   }
   .calendar-head .cp-head {
     position: relative;

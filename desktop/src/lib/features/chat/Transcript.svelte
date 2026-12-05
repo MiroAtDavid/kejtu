@@ -84,8 +84,10 @@
    * entry's question would render empty forever.
    */
   // Retain the original turn list for paging and the next message's predecessor.
-  $: visibleTurns = turns.filter((turn) =>
-    turn.reason !== "coding_update" && turn.reason !== "codex_auto_followup");
+  $: visibleTurns = turns.filter(
+    (turn) =>
+      turn.reason !== "coding_update" && turn.reason !== "codex_auto_followup",
+  );
   $: turnViews = visibleTurns.map((turn, index) => {
     const userRefs = turn.bodies.filter((ref) => ref.role === "user");
     return {
@@ -199,6 +201,7 @@
   let localScroller: HTMLElement | undefined;
   let scroller: HTMLElement | undefined;
   let feed: HTMLElement | undefined;
+  let replyBar: HTMLElement;
   let sizeObserver: ResizeObserver | undefined;
   let gestureTimer: ReturnType<typeof setTimeout> | undefined;
   let detach = () => {};
@@ -597,8 +600,13 @@
       anchoredOffset = saved.anchorOffset;
     }
     if (typeof ResizeObserver !== "undefined" && feed) {
-      sizeObserver = new ResizeObserver(() => settle());
+      // A draft growing the field moves a followed transcript with it at
+      // once; a reply arriving keeps the gliding follow.
+      sizeObserver = new ResizeObserver((entries) =>
+        settle(entries.some((entry) => entry.target === replyBar)),
+      );
       sizeObserver.observe(feed);
+      sizeObserver.observe(replyBar);
     }
   });
   onDestroy(() => {
@@ -898,12 +906,16 @@
       {/if}
     </div>
 
-    <!-- The composer is the column's LAST CHILD, inside the scroll container, as
-         the journal's QuestionField is the last child of `.journal-chat`
-         (`+page.svelte:1119`). It therefore scrolls with the entries instead of
-         being pinned to the bottom, which is what gives a starting chat its
-         "input right under the header" behaviour and puts the only gap between
-         the field and the window edge, at the very bottom. -->
+    {#if imported && composerTools}
+      <!-- Imported history keeps its editable project association at the end. -->
+      <div class="composer">{@render composerTools()}</div>
+    {/if}
+  </div>
+
+  <div class="reply-bar" bind:this={replyBar}>
+    {#if !following && turns.length}
+      <div class="latest-rail"><Latest visible onLatest={toLatest} /></div>
+    {/if}
     {#if showComposer && !imported}
       <div class="composer">
         {#if documentDiscussion}
@@ -931,7 +943,6 @@
             conversationId={selected}
             bind:selectedSkill
             tools={composerTools}
-            empty={turns.length === 0}
             autoFocus={visible && loaded && turns.length === 0}
             disabled={composerDisabled}
             readOnly={composerReadOnly}
@@ -941,18 +952,8 @@
           />
         {/if}
       </div>
-    {:else if imported && composerTools}
-      <!-- Imported history has no reply composer, but its project association
-           remains editable through the same conversation tools. -->
-      <div class="composer">{@render composerTools()}</div>
     {/if}
   </div>
-
-  {#if !scrollElement}
-    <div class="latest-rail">
-      <Latest visible={!following && turns.length > 0} onLatest={toLatest} />
-    </div>
-  {/if}
 </div>
 
 <style>
@@ -980,9 +981,6 @@
     color: var(--ke-text-tertiary);
     font-size: var(--ke-text-xs);
   }
-  /* `.journal-reading` is a flex column with a 1.5rem gap; that gap is the whole
-     of the space between the header and the first entry, and between the entries
-     and the composer. */
   .turns {
     position: relative;
     flex: 1;
@@ -999,7 +997,7 @@
     padding: 0;
   }
 
-  /* Spacing separates exchanges; the only outer rule is above the composer. */
+  /* Spacing separates exchanges. */
   .turn.continued {
     margin-top: 1.25rem;
     padding-top: 1.125rem;
@@ -1139,20 +1137,44 @@
     font-size: var(--ke-text-xs);
     line-height: 1.6;
   }
-  /* A fixed-height rail centred under the reading column. It is a sibling of the
-     scroll container, so the control stays put while the transcript scrolls. */
+  .reply-bar {
+    position: sticky;
+    bottom: 0;
+    z-index: 4;
+    flex: none;
+    /* Room between the newest reply at rest and the field. The bar's own top
+       inset then fades in, so entries scrolling under it soften away. Its
+       bottom inset puts the note under the field on the line of Settings,
+       the sidebar's last entry. */
+    margin-top: var(--ke-space-6);
+    padding-block: var(--ke-space-5) 21px;
+    background: linear-gradient(
+      to bottom,
+      transparent,
+      var(--ke-surface) var(--ke-space-5)
+    );
+  }
+  /* With the sidebar closed, Settings is the floating button, 3px lower. */
+  :global(.journal-grid[data-quiet="true"]) .reply-bar {
+    padding-bottom: 18px;
+  }
   .latest-rail {
-    flex: 0 0 2rem;
+    position: absolute;
+    inset-inline: 0;
+    /* Just above the field, over the fade. */
+    bottom: calc(100% - var(--ke-space-3));
     display: flex;
     justify-content: center;
-    align-items: center;
+    pointer-events: none;
+  }
+  .latest-rail :global(button) {
+    pointer-events: auto;
   }
 
+  /* In the desktop shell the workspace scrolls. Keep the bar in flow so
+     the last reply can always scroll clear of the field as a draft grows. */
   .external .turns {
     overflow: visible;
-    flex: none;
-  }
-  .external {
-    flex: none;
+    flex: 1 0 auto;
   }
 </style>

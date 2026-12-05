@@ -258,6 +258,21 @@
         disabled={!canCreate}
         on:click={onCreate}><Icon name="plus" /></button
       >
+      {#if !navigationOpen}
+        <button
+          bind:this={collapsedSettingsTrigger}
+          class="icon-action"
+          class:settings-collapsed={view !== "journal" ||
+            (!compact && !documentOpen)}
+          type="button"
+          aria-label="Settings"
+          title="Settings"
+          aria-haspopup="dialog"
+          aria-controls="workspace-settings"
+          disabled={settingsLocked}
+          on:click={onToggleSettings}><Icon name="settings" size={15} /></button
+        >
+      {/if}
     </div>
     <div class="topbar-actions">
       <WindowControls />
@@ -287,6 +302,8 @@
   >
     <div
       class="journal-grid"
+      class:chat-page={view === "journal"}
+      class:centered-page={!documentOpen && view !== "workspace-settings"}
       bind:this={grid}
       use:observeDocument
       data-document-open={documentOpen}
@@ -382,28 +399,8 @@
           class="document-resize-shield"
           aria-hidden="true"
         ></div>{/if}
-      <!-- Share the reading column's grid cell, so the floating control follows
-           its centre when navigation is opened or collapsed. -->
-      <div class="column column-middle shell-footer">
-        <slot name="footer" />
-      </div>
     </div>
   </main>
-  {#if !navigationOpen}
-    <button
-      bind:this={collapsedSettingsTrigger}
-      class="icon-action settings-collapsed"
-      type="button"
-      aria-label="Settings"
-      title="Settings"
-      aria-haspopup="dialog"
-      aria-controls="workspace-settings"
-      disabled={settingsLocked}
-      inert={settingsOpen}
-      aria-hidden={settingsOpen ? "true" : undefined}
-      on:click={onToggleSettings}><Icon name="settings" size={15} /></button
-    >
-  {/if}
   <dialog
     bind:this={settingsDialog}
     id="workspace-settings"

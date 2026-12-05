@@ -243,29 +243,20 @@
   outline: 2px solid var(--ke-accent);
   outline-offset: 2px;
 }
-.kept-chat {
+/* Fill a short conversation to the bottom of the window. Long conversations
+   grow in the same workspace scroller that owns their saved reading position. */
+.chat-page > .column-middle {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+}
+.kept-chat:not([hidden]) {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  width: 100%;
   max-width: 730px;
   margin-inline: auto;
-}
-.shell-footer {
-  display: none;
-}
-.shell-footer:has(button) {
-  position: sticky;
-  bottom: 12px;
-  align-self: end;
-  height: 0;
-  /* The reading grid has 48px of trailing space. Extend this zero-height
-     overlay by 36px to keep its button 12px from the viewport at either end. */
-  margin-bottom: -36px;
-  display: flex;
-  justify-content: center;
-  align-items: flex-end;
-  pointer-events: none;
-  z-index: 10;
-}
-.shell-footer button {
-  pointer-events: auto;
 }
 .surface {
   min-height: 0;
@@ -336,6 +327,24 @@
 }
 .nav-scrim {
   display: none;
+}
+
+.journal-grid.centered-page .collection-page {
+  margin-inline: auto;
+}
+
+@media (width > 1000px) {
+  /* Match the sidebar track on both sides so toggling navigation keeps the
+     reading column in place, even when the sidebar is hidden. */
+  .journal-grid.centered-page {
+    grid-template-columns: var(--ke-sidebar-width) minmax(0, 1fr) var(
+        --ke-sidebar-width
+      );
+    padding-inline: var(--shell-inline);
+  }
+  .journal-grid.centered-page .column-middle {
+    grid-column: 2;
+  }
 }
 
 @media (min-width: 1680px) {
@@ -420,6 +429,10 @@
   grid-template-columns: var(--ke-sidebar-width) minmax(0, 1fr) var(
       --document-width
     );
+}
+.journal-grid.chat-page {
+  /* The pinned input supplies its own bottom inset, also beside a document. */
+  padding-bottom: 0;
 }
 .journal-grid[data-document-open="true"][data-quiet="true"] {
   grid-template-columns: minmax(0, 1fr) var(--document-width);

@@ -15,11 +15,11 @@
       "sha256": "409583b77b411d32bca7ad1d57f4118a9328be9570f63be66273c17d82b5171f"
     },
     "CHANGELOG.md": {
-      "bytes": 2036,
+      "bytes": 2509,
       "mode": "100644",
-      "sha256": "daa8c30f96b5d97698cb1c5550eb21c813d843652081aba969b5349511c72457",
+      "sha256": "5b907d684fad4a2037b6831bc2165afacf302f0e4bb89a80de4e096aaf74f894",
       "source": "CHANGELOG.md",
-      "source_sha256": "daa8c30f96b5d97698cb1c5550eb21c813d843652081aba969b5349511c72457"
+      "source_sha256": "5b907d684fad4a2037b6831bc2165afacf302f0e4bb89a80de4e096aaf74f894"
     },
     "CREDITS.md": {
       "bytes": 2845,
@@ -80,30 +80,30 @@
     "desktop/package-lock.json": {
       "bytes": 123936,
       "mode": "100644",
-      "sha256": "486bfceb6a7bce159717b1d8dba9a2d19cbddfb032dafcf002aace36feb0c939",
+      "sha256": "ff2249aa4be46ea58605d169e4e50d295c3837e8392c4bfff62c137e879b879e",
       "source": "desktop/package-lock.json",
-      "source_sha256": "1fa9cc8a851b586d9d0812ba248c40fe82cb1451fd89d073198fb10828ba1e93"
+      "source_sha256": "0d2414e0caa910a73f77f92bcb4e5741d9b846cedee477dff41bebe19ac0d09a"
     },
     "desktop/package.json": {
       "bytes": 933,
       "mode": "100644",
-      "sha256": "cccc2318b68b73c2f70e7313f5f5fc2d25df17cb161091fa237b8ed93ecd14f9",
+      "sha256": "c2a51c04f1b30e6252420e38966d9069950f1147ecc64e89971e265f9dfe3ec2",
       "source": "desktop/package.json",
-      "source_sha256": "74fac86a1d639292e48b2fbd5f27dac7ef5bb8b330f3f4ceb0053d472f83a702"
+      "source_sha256": "3b811e2e6245b33d6e964849301ec639d1996b8670139f979c21a97f012af4a4"
     },
     "desktop/src-tauri/Cargo.lock": {
       "bytes": 122156,
       "mode": "100644",
-      "sha256": "d867b9210b2d07d48ce202a6c7d2333b920ce89ffb65d1958e3cc13dac902920",
+      "sha256": "55ea5f86a44936ed3850e0f618362dc07dd7155afe73c886e3bd933fa1a7dca1",
       "source": "desktop/src-tauri/Cargo.lock",
-      "source_sha256": "bcd8e019f34a3c76d69082f5be7b399e7bf37098b1f20e1a94c8f13dba563758"
+      "source_sha256": "0ab7253241c77d3ca0dbb99c8997879c4296a8009530033dfd5dbd4a14c510d1"
     },
     "desktop/src-tauri/Cargo.toml": {
       "bytes": 1430,
       "mode": "100644",
-      "sha256": "7b4dbfa41326f8727b7cc41298224da6507612d67d0c875de317b3847c633cde",
+      "sha256": "a1aa1f7b2f6d64efd7b0dee64f00e2cec548119b2c2f77167396c8d57589b992",
       "source": "desktop/src-tauri/Cargo.toml",
-      "source_sha256": "db13e57c0aa85aa3a0d00af905b4f3366e8e068ed107bb9a2c01bb8b2153f45e"
+      "source_sha256": "707b07d82f17e98b7785548375618a3e6a799ebc3c31b2bb57f607070b6849ca"
     },
     "desktop/src-tauri/build.rs": {
       "bytes": 2516,
@@ -255,9 +255,9 @@
     "desktop/src-tauri/tauri.conf.json": {
       "bytes": 910,
       "mode": "100644",
-      "sha256": "1480f6ccbc54aecf663f9b1745460b94facc8aff2cdda28fa7c5ff6b22e50fcb",
+      "sha256": "a0d1fd9e64ca58a92d75e04b7775642d6b4f2886dcb04a2dff88c9445ffc47c1",
       "source": "desktop/src-tauri/tauri.conf.json",
-      "source_sha256": "1480f6ccbc54aecf663f9b1745460b94facc8aff2cdda28fa7c5ff6b22e50fcb"
+      "source_sha256": "a0d1fd9e64ca58a92d75e04b7775642d6b4f2886dcb04a2dff88c9445ffc47c1"
     },
     "desktop/src/app.html": {
       "bytes": 281,
@@ -302,11 +302,11 @@
       "source_sha256": "9c265540af57b5036dd949a14e2b03ca09bc12b8c0b77c73568c8130f8a86c72"
     },
     "desktop/src/lib/design/ChoicePicker.svelte": {
-      "bytes": 28031,
+      "bytes": 28154,
       "mode": "100644",
-      "sha256": "66ed17c63bb853b725fcbe351dfc34e2a827a44a8b2ac9875cbb5e0b91fdcb39",
+      "sha256": "4d2e1e0f824f1c4663ef0f9fddcba66fc7dc3011e7ea343a44e0e9aeb4173a15",
       "source": "desktop/src/lib/design/ChoicePicker.svelte",
-      "source_sha256": "66ed17c63bb853b725fcbe351dfc34e2a827a44a8b2ac9875cbb5e0b91fdcb39"
+      "source_sha256": "4d2e1e0f824f1c4663ef0f9fddcba66fc7dc3011e7ea343a44e0e9aeb4173a15"
     },
     "desktop/src/lib/design/ChoiceSelect.svelte": {
       "bytes": 947,
@@ -533,11 +533,11 @@
       "source_sha256": "e59bd10d9836fb33798f847e7c2036fa450bb330a1d3e650cfa88746d99197f6"
     },
     "desktop/src/lib/features/chat/AppShell.svelte": {
-      "bytes": 14603,
+      "bytes": 14527,
       "mode": "100644",
-      "sha256": "ff7e03d8725bbe425bc885979bbc176a46e2614875d1bc4dbc002e488019706c",
+      "sha256": "252d2a6fbfccf7088738750fee4ae16ee80c386bca91444a0d48b137b05a1d77",
       "source": "desktop/src/lib/features/chat/AppShell.svelte",
-      "source_sha256": "ff7e03d8725bbe425bc885979bbc176a46e2614875d1bc4dbc002e488019706c"
+      "source_sha256": "252d2a6fbfccf7088738750fee4ae16ee80c386bca91444a0d48b137b05a1d77"
     },
     "desktop/src/lib/features/chat/ChatNotice.svelte": {
       "bytes": 3846,
@@ -554,11 +554,11 @@
       "source_sha256": "ea2bf9d732ee0858d9104f7e4925be4abbf04703d7b48ef628a3a89fa2b9c745"
     },
     "desktop/src/lib/features/chat/Composer.svelte": {
-      "bytes": 22685,
+      "bytes": 24203,
       "mode": "100644",
-      "sha256": "d48074be8e050248d743e625aa2d86b426fb8670870e751aec050dc09dcd57c6",
+      "sha256": "de889fbed43ded2dea079fede367d78d1a6387ca326bf7d60d26fba139dc727b",
       "source": "desktop/src/lib/features/chat/Composer.svelte",
-      "source_sha256": "d48074be8e050248d743e625aa2d86b426fb8670870e751aec050dc09dcd57c6"
+      "source_sha256": "de889fbed43ded2dea079fede367d78d1a6387ca326bf7d60d26fba139dc727b"
     },
     "desktop/src/lib/features/chat/ContextLine.svelte": {
       "bytes": 1512,
@@ -673,11 +673,11 @@
       "source_sha256": "59319ce3a97adc53b84628c2aa459f0c2b4a209163b22820c77d53a7a0f47531"
     },
     "desktop/src/lib/features/chat/SkillChooser.svelte": {
-      "bytes": 9233,
+      "bytes": 9198,
       "mode": "100644",
-      "sha256": "28768c5008d35c32f4103d577942ac7d297de780245395a64139050ec79190ae",
+      "sha256": "ee1e4114985239c18e878446b427df00c0a19134562212c5a9ba1ee0de09a197",
       "source": "desktop/src/lib/features/chat/SkillChooser.svelte",
-      "source_sha256": "28768c5008d35c32f4103d577942ac7d297de780245395a64139050ec79190ae"
+      "source_sha256": "ee1e4114985239c18e878446b427df00c0a19134562212c5a9ba1ee0de09a197"
     },
     "desktop/src/lib/features/chat/SourceLink.svelte": {
       "bytes": 1004,
@@ -701,11 +701,11 @@
       "source_sha256": "3dafa655ab26a340c461ea1800fc9473c010c0504714a24e62025583b431c1d3"
     },
     "desktop/src/lib/features/chat/Transcript.svelte": {
-      "bytes": 40181,
+      "bytes": 40553,
       "mode": "100644",
-      "sha256": "bf44ce84ccbed69c05acbc2baa140d14cd6f75d1ef5e2926d635131bd16e5792",
+      "sha256": "5594c805d5cae5dfaddb4f41b9ceecff578d5ca002a4cbb8a4dc83bb45f965ab",
       "source": "desktop/src/lib/features/chat/Transcript.svelte",
-      "source_sha256": "bf44ce84ccbed69c05acbc2baa140d14cd6f75d1ef5e2926d635131bd16e5792"
+      "source_sha256": "5594c805d5cae5dfaddb4f41b9ceecff578d5ca002a4cbb8a4dc83bb45f965ab"
     },
     "desktop/src/lib/features/chat/TranscriptBatch.svelte": {
       "bytes": 4825,
@@ -778,11 +778,11 @@
       "source_sha256": "3117173c8660f3d2044ba50d07500a530affe141a5119cfc8c11edbdfb906a1c"
     },
     "desktop/src/lib/features/chat/shell.css": {
-      "bytes": 11996,
+      "bytes": 12495,
       "mode": "100644",
-      "sha256": "ae8046d1c8dfcd9eeaa87744dd7c0425c821c5a436b3b12b54664c2b96972cbc",
+      "sha256": "4ef51f6a4e9cabd01b61efb1c1c2267ca0b94dbd4d0bcca260cce7721bc76518",
       "source": "desktop/src/lib/features/chat/shell.css",
-      "source_sha256": "ae8046d1c8dfcd9eeaa87744dd7c0425c821c5a436b3b12b54664c2b96972cbc"
+      "source_sha256": "4ef51f6a4e9cabd01b61efb1c1c2267ca0b94dbd4d0bcca260cce7721bc76518"
     },
     "desktop/src/lib/features/chat/stream.ts": {
       "bytes": 3003,
@@ -820,11 +820,11 @@
       "source_sha256": "1ac7caf0ba76b54b6553e694f49f21e65a4977ec6ce5e04a32173e0713d48574"
     },
     "desktop/src/lib/features/development/NativePipeline.svelte": {
-      "bytes": 88546,
+      "bytes": 87982,
       "mode": "100644",
-      "sha256": "5b41558fc799476b3ffd9d6108b34d12a40aa39cbc1799599ae4df985149c36e",
+      "sha256": "08eef4fbd8073eeee3a7841e37451faf1db8099cdf88b160722bd9c61790c63a",
       "source": "desktop/src/lib/features/development/NativePipeline.svelte",
-      "source_sha256": "5b41558fc799476b3ffd9d6108b34d12a40aa39cbc1799599ae4df985149c36e"
+      "source_sha256": "08eef4fbd8073eeee3a7841e37451faf1db8099cdf88b160722bd9c61790c63a"
     },
     "desktop/src/lib/features/help/Help.svelte": {
       "bytes": 8206,
@@ -841,11 +841,11 @@
       "source_sha256": "bfbba65e434bb9c7dc86faab5fb1b60550b8f891cc1c969cb61b82a99b2cc8bd"
     },
     "desktop/src/lib/features/help/Welcome.svelte": {
-      "bytes": 22309,
+      "bytes": 22694,
       "mode": "100644",
-      "sha256": "022515a58e743491d607b12088d47628a93649c0a98568970f897675f51da477",
+      "sha256": "2179edbfa35cd880f19d053a77f9726965d898c92a94a5145c45e423bdf5b706",
       "source": "desktop/src/lib/features/help/Welcome.svelte",
-      "source_sha256": "022515a58e743491d607b12088d47628a93649c0a98568970f897675f51da477"
+      "source_sha256": "2179edbfa35cd880f19d053a77f9726965d898c92a94a5145c45e423bdf5b706"
     },
     "desktop/src/lib/features/help/guide.ts": {
       "bytes": 2354,
@@ -1324,11 +1324,11 @@
       "source_sha256": "00e56fdadd32f693fbeca22260a56fba2dca931f7b80d8fc8d6c6301c43a93fa"
     },
     "desktop/src/lib/features/workspace/ConversationProject.svelte": {
-      "bytes": 7826,
+      "bytes": 7993,
       "mode": "100644",
-      "sha256": "fe173c36e49403ca9cc63bf134e9b841ddd63e8723792db2207b689c8734d52d",
+      "sha256": "f9a53ca97f04a056b2dcf94a6b605e013ccaf5d8e346c8b14ec62fb37f5befdb",
       "source": "desktop/src/lib/features/workspace/ConversationProject.svelte",
-      "source_sha256": "fe173c36e49403ca9cc63bf134e9b841ddd63e8723792db2207b689c8734d52d"
+      "source_sha256": "f9a53ca97f04a056b2dcf94a6b605e013ccaf5d8e346c8b14ec62fb37f5befdb"
     },
     "desktop/src/lib/features/workspace/Course.svelte": {
       "bytes": 2276,
@@ -1520,11 +1520,11 @@
       "source_sha256": "6f4fd4f56e13ab0c6da170f04fe3d7cf5fa4c07660fa1a72556a1575d5b03e64"
     },
     "desktop/src/lib/features/workspace/Week.svelte": {
-      "bytes": 35475,
+      "bytes": 35500,
       "mode": "100644",
-      "sha256": "fa15b2c48a8fb44c90011ba6a470b4919aae739c457c5e5a1cc2c838e24c4174",
+      "sha256": "7f08e70620e130e49dc056341d531aa4a45310e25f59c579dac8bfba9fec63e4",
       "source": "desktop/src/lib/features/workspace/Week.svelte",
-      "source_sha256": "fa15b2c48a8fb44c90011ba6a470b4919aae739c457c5e5a1cc2c838e24c4174"
+      "source_sha256": "7f08e70620e130e49dc056341d531aa4a45310e25f59c579dac8bfba9fec63e4"
     },
     "desktop/src/lib/features/workspace/WeekCalendar.svelte": {
       "bytes": 6123,
@@ -3165,11 +3165,11 @@
       "source_sha256": "596b58f36b853215b6c620b7ebeb9b7bdc44f737a72a9433a698847747f66beb"
     },
     "packaging/source/runtime.lock.json": {
-      "bytes": 3745,
+      "bytes": 6991,
       "mode": "100644",
-      "sha256": "d91401c0e4367ee178494e4a1432ccde252c42fa2eecc44306765c06977bdb31",
+      "sha256": "f36825ddd75b38ecdbd771715b40bbdd93516d31ae31ed6b5b12dd972d9e9318",
       "source": "packaging/source/runtime.lock.json",
-      "source_sha256": "d91401c0e4367ee178494e4a1432ccde252c42fa2eecc44306765c06977bdb31"
+      "source_sha256": "f36825ddd75b38ecdbd771715b40bbdd93516d31ae31ed6b5b12dd972d9e9318"
     },
     "pyproject.toml": {
       "bytes": 1367,
@@ -3188,9 +3188,9 @@
     "src/kejtu_next/__init__.py": {
       "bytes": 384,
       "mode": "100644",
-      "sha256": "a2e7ac0356bcb1574a5989f87148b482171f432c36df3ec938287fb3975adb79",
+      "sha256": "782893c2378cd86dcd0165e1d95ac0e294ad489d3db322e07e49296659ed6bad",
       "source": "src/kejtu_next/__init__.py",
-      "source_sha256": "a2e7ac0356bcb1574a5989f87148b482171f432c36df3ec938287fb3975adb79"
+      "source_sha256": "782893c2378cd86dcd0165e1d95ac0e294ad489d3db322e07e49296659ed6bad"
     },
     "src/kejtu_next/__main__.py": {
       "bytes": 780,
@@ -3256,11 +3256,11 @@
       "source_sha256": "6c3226677e39738f040d7b004fa3b97b24db3225918c88004a290601ba569287"
     },
     "src/kejtu_next/adapters/mcp/config.py": {
-      "bytes": 20906,
+      "bytes": 21167,
       "mode": "100644",
-      "sha256": "08c680226271a9169b6ba23d072a5c7d789236073acb252f5b5bb7b2ff4cf948",
+      "sha256": "298d358d543922f2dc55309e22609196a60c95284b0409d576c18981ad2d3911",
       "source": "src/kejtu_next/adapters/mcp/config.py",
-      "source_sha256": "08c680226271a9169b6ba23d072a5c7d789236073acb252f5b5bb7b2ff4cf948"
+      "source_sha256": "298d358d543922f2dc55309e22609196a60c95284b0409d576c18981ad2d3911"
     },
     "src/kejtu_next/adapters/mcp/course_material.py": {
       "bytes": 28935,
@@ -3291,11 +3291,11 @@
       "source_sha256": "592bc36534848c050309a1cc9c879e2a73652d4eae20faf86bfb2653ed4adec2"
     },
     "src/kejtu_next/adapters/mcp/host.py": {
-      "bytes": 47960,
+      "bytes": 47987,
       "mode": "100644",
-      "sha256": "d5240bf0118b19997db30a0263ec7cea5ef5055689450cf1851ed74a67bbc8df",
+      "sha256": "a5936465a380850665f763f0384b10325e694aaabb75b3e3445246623effb468",
       "source": "src/kejtu_next/adapters/mcp/host.py",
-      "source_sha256": "d5240bf0118b19997db30a0263ec7cea5ef5055689450cf1851ed74a67bbc8df"
+      "source_sha256": "a5936465a380850665f763f0384b10325e694aaabb75b3e3445246623effb468"
     },
     "src/kejtu_next/adapters/mcp/layout.py": {
       "bytes": 1926,
@@ -3319,11 +3319,11 @@
       "source_sha256": "587f7b88bedf1db3d4e81b3735fe25adfb8073cc046aca80c1641d927de44f51"
     },
     "src/kejtu_next/adapters/mcp/presets.py": {
-      "bytes": 2298,
+      "bytes": 3529,
       "mode": "100644",
-      "sha256": "2e513a33eaffcfb0d9338d81792011792c3b1b5e526bc3357087527032d26f8a",
+      "sha256": "220565233c8695f9c45ff6b24db407b2be932483a6ee3807b611b140f1c67fb0",
       "source": "src/kejtu_next/adapters/mcp/presets.py",
-      "source_sha256": "2e513a33eaffcfb0d9338d81792011792c3b1b5e526bc3357087527032d26f8a"
+      "source_sha256": "220565233c8695f9c45ff6b24db407b2be932483a6ee3807b611b140f1c67fb0"
     },
     "src/kejtu_next/adapters/mcp/runtime_protection.py": {
       "bytes": 21273,
@@ -4960,9 +4960,9 @@
   "inclusion_manifest_sha256": "022ce6630349793285ced62786acabf0a44bb8b834176c7699a4246c293d5ed7",
   "kind": "linux-source-x86_64",
   "schema": 1,
-  "source_commit": "944fbcdac664c05c81223597f1a337b9fe7848a3",
-  "source_date_epoch": 1796256215,
-  "source_tree": "163f4d4b818bd26e5e884656baa825bce605e8a6",
+  "source_commit": "1a484705c1b4c917fb251d1d33d440998f148ba3",
+  "source_date_epoch": 1796485248,
+  "source_tree": "b622c1be72b0dbfa110a160597b22911d9121f3d",
   "transformations": {
     "desktop/package-lock.json": {
       "unreachable_package_entries_removed": 84

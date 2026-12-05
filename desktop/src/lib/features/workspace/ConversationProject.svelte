@@ -198,6 +198,7 @@
       placeholder="No project"
       disabled={locked}
       chip
+      arrow={false}
       above
       hideLabel
       singleLine
@@ -219,7 +220,10 @@
 {/if}
 
 <style>
+  /* A quiet note under the message field: plain text until hovered. */
   .conversation-project {
+    --ke-chip-fill: transparent;
+    --ke-chip-hover: var(--ke-soft-fill);
     display: inline-flex;
     align-items: center;
     gap: 6px;
