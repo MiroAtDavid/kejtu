@@ -36,11 +36,11 @@
       "source_sha256": "49d81c13d0ad9a479b26a8ce16dcbdc7427f7393dc949ea4b8d486a0f31a3e24"
     },
     "README.md": {
-      "bytes": 5150,
+      "bytes": 4395,
       "mode": "100644",
-      "sha256": "2efaf7fb5cc62f919e0fda1fee9c79f06054bb6d720c27b2af528982f416caa3",
+      "sha256": "0c553f8e2173d3e06e181281f2f44d2c2a2362d17de58cdced444e90ce37ff1b",
       "source": "packaging/source/README.md",
-      "source_sha256": "2efaf7fb5cc62f919e0fda1fee9c79f06054bb6d720c27b2af528982f416caa3"
+      "source_sha256": "0c553f8e2173d3e06e181281f2f44d2c2a2362d17de58cdced444e90ce37ff1b"
     },
     "SECURITY.md": {
       "bytes": 444,
@@ -2947,6 +2947,13 @@
       "source": "docs/images/kejtu-home.png",
       "source_sha256": "b40c4a86b92f756335ebc275ca7a78014570569b26d7577628c874bd42d0ed70"
     },
+    "docs/images/kejtu-marked-passage.webp": {
+      "bytes": 189256,
+      "mode": "100644",
+      "sha256": "ecf6e2d970c5b4a1cd7a5f49a072a4d8367e1a104814a53b0ce8376ea3888af6",
+      "source": "docs/images/kejtu-marked-passage.webp",
+      "source_sha256": "ecf6e2d970c5b4a1cd7a5f49a072a4d8367e1a104814a53b0ce8376ea3888af6"
+    },
     "docs/images/kejtu-october-recap.png": {
       "bytes": 308380,
       "mode": "100644",
@@ -4971,12 +4978,12 @@
       "source_sha256": "a2f3c7e97a8072d0a64fd6fdf9ba46b9ae2b0a0850732916a6e8d0e2df15bc04"
     }
   },
-  "inclusion_manifest_sha256": "022ce6630349793285ced62786acabf0a44bb8b834176c7699a4246c293d5ed7",
+  "inclusion_manifest_sha256": "d0955ff1e5b7d8f21628f0c433b0730576f41e5f25dd2060d255e82e2d99fcb3",
   "kind": "linux-source-x86_64",
   "schema": 1,
-  "source_commit": "33ac8f4976b06221b97c247a0a2c7b63930cdf1d",
-  "source_date_epoch": 1796754468,
-  "source_tree": "c13c621cb82aae0be74a771f9de8c884761ba7f4",
+  "source_commit": "0ba73c242908a87ba1ee0ed874448f1cf87f5b16",
+  "source_date_epoch": 1796770807,
+  "source_tree": "48499c6bdc1f17bc24dd4017c1f8e0f9a7c2a335",
   "transformations": {
     "desktop/package-lock.json": {
       "unreachable_package_entries_removed": 84
