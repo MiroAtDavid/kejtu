@@ -149,6 +149,15 @@
     keyStatus === "saved" ||
     keyStatus === "session" ||
     keyStatus === "not_required";
+  // Nothing chosen yet: the supplier a package preselects is not the person's
+  // model, so the row does not name it. A key still being read may yet turn up.
+  $: modelUnset =
+    !!models &&
+    keyStatus === "missing" &&
+    !Object.values(models.key_statuses).some(
+      (status) =>
+        status === "saved" || status === "session" || status === "loading",
+    );
 
   $: folderSet = !!files?.configured && !!files.workspace;
   $: canCreate =
@@ -336,21 +345,24 @@
     </p>
   {:else if step === 1}
     <p class="text">
-      Kejtu needs a model to write its replies. Choose one in Settings, and add
-      its key there — never in a chat.
+      Kejtu needs a model to write its replies. Choose one in Settings: your
+      key, your subscription or a local model. Keys go there, never into a chat.
     </p>
     <div class="row">
       {#if modelReady}<span class="ok"><Icon name="check" size={18} /></span
         >{:else}<span class="pending" aria-hidden="true"></span>{/if}
       <div class="row-text">
-        {#if models}
+        {#if modelUnset}
+          <strong>No model yet</strong>
+        {:else if models}
           <strong>{provider}</strong>
           <span>{modelName} · for new conversations</span>
         {:else}
           <span>{modelsError || "Checking…"}</span>
         {/if}
       </div>
-      {#if keyStatus}<span class="state">{KEYS[keyStatus]}</span>{/if}
+      {#if keyStatus && !modelUnset}<span class="state">{KEYS[keyStatus]}</span
+        >{/if}
     </div>
   {:else if step === 2}
     <p class="text">

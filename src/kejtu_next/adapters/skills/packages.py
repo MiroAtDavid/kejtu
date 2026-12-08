@@ -135,30 +135,11 @@ class PackageImporter:
         return result
 
     async def _ask(self,request,check):
-        import asyncio
-        import signal
-        import sys
-        process=None;read=None
-        try:
-            check()
-            env={'PATH':'/usr/bin:/bin','HOME':'/tmp','LANG':'C.UTF-8',
-                'PYTHONPATH':str(Path(__file__).resolve().parents[4]/'src'),'PYTHONDONTWRITEBYTECODE':'1'}
-            process=await asyncio.create_subprocess_exec(sys.executable,'-B','-m','kejtu_next','--skill-import-worker',
-                stdin=asyncio.subprocess.PIPE,stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.DEVNULL,
-                env=env,start_new_session=True)
-            read=asyncio.create_task(process.communicate(json.dumps(request).encode()))
-            while not read.done():
-                await asyncio.wait({read},timeout=.1);check()
-            data,_=read.result();check()
-            if len(data)>14*1024**2 or process.returncode!=0:raise ValueError('Skill reader did not return a complete bounded package.')
-            result=json.loads(data)
-            if not result['ok']:raise ValueError(result['error'])
-            return result
-        finally:
-            if process:
-                try:os.killpg(process.pid,signal.SIGKILL)
-                except ProcessLookupError:pass
-                await process.wait()
-            if read:
-                if not read.done():read.cancel()
-                await asyncio.gather(read,return_exceptions=True)
+        # Imported here, not at the top: this module is also loaded inside the
+        # worker itself, which has no use for the launcher or for asyncio.
+        from ..disposable_worker import ask
+        code,data=await ask('--skill-import-worker',request,check);check()
+        if len(data)>14*1024**2 or code!=0:raise ValueError('Skill reader did not return a complete bounded package.')
+        result=json.loads(data)
+        if not result['ok']:raise ValueError(result['error'])
+        return result

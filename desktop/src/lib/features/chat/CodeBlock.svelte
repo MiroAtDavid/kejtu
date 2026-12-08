@@ -40,13 +40,13 @@
     justify-content: space-between;
     padding: 2px 8px;
     color: var(--ke-text-tertiary);
-    font: 11px var(--ke-font-mono);
+    font: calc(11px * var(--ke-reading-here, 1)) var(--ke-font-mono);
   }
   pre {
     margin: 0;
     padding: 0 12px 12px;
     overflow-x: auto;
     white-space: pre;
-    font: 12px/1.6 var(--ke-font-mono);
+    font: calc(12px * var(--ke-reading-here, 1)) / 1.6 var(--ke-font-mono);
   }
 </style>

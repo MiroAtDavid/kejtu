@@ -3,7 +3,7 @@ from contextlib import contextmanager
 import os
 from pathlib import Path
 
-from .files import private_directory, open_private_regular, atomic_write
+from ..safe_files import private_directory, open_private_regular, atomic_write
 from ...core.records import Failure
 
 

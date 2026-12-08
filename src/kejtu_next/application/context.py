@@ -8,7 +8,7 @@ from ..core.vision import projection
 
 
 async def model_context_capability(model, profile, deadline):
-    """Shared metadata-only gate for foreground and explicit background profiles."""
+    """Shared runtime-capability gate for foreground and explicit background profiles."""
     if getattr(model, 'count_request_tokens', None) is not None:
         return False
     if getattr(model, 'rejects_context_overflow', False) is True:

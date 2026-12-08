@@ -17,7 +17,7 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
-async def request_bytes(request: Request, module: str, provider: str, *, spawn, api_key=None, progress=None) -> bytes:
+async def request_bytes(request: Request, module: str, provider: str, *, spawn, api_key=None, progress=None, extra=None) -> bytes:
     remaining = request.deadline - asyncio.get_running_loop().time()
     if remaining <= 0:
         raise TimeoutError
@@ -68,6 +68,11 @@ async def request_bytes(request: Request, module: str, provider: str, *, spawn, 
     if progress is not None:
         packet['stream'] = True
         packet['operation_limit'] = request.operation_limit
+    # Adapter-private runtime observations only; never a way to override the
+    # request's own fields above.
+    for name in ('self_test', 'evidence', 'context_evidence'):
+        if extra and extra.get(name) is not None:
+            packet[name] = extra[name]
     encoded = json.dumps(packet, ensure_ascii=False).encode('utf-8')
     process = None
     try:

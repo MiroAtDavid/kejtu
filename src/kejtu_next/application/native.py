@@ -32,6 +32,9 @@ def canonical_digest(value) -> str:
     return hashlib.sha256(json.dumps(value, ensure_ascii=False, sort_keys=True,
         separators=(',', ':')).encode('utf-8')).hexdigest()
 
+# What a send is told while saved keys are still being read at start.
+STARTING = 'Kejtu is still starting.'
+
 
 class NativeApplication:
     def __init__(self, store, model, *, launch_profile: Profile, history=True,
@@ -111,6 +114,32 @@ class NativeApplication:
         # the new-conversation default is smaller. Each turn still uses its own
         # saved Profile and the existing Ledger for admission and budgeting.
         return max(self.profile.context_limit, self.store.maximum_profile_context())
+
+    def _send_profile(self, args):
+        """The saved profile a send will run on; refused here when it cannot run.
+        Older conversations keep their exact saved profile, so reopening them
+        after a default change routes by that profile."""
+        conversation_id = self._id(args['conversation_id'])
+        # The launch selection authorizes this adapter/profile only. Saved
+        # conversations remain readable but never acquire new settings by
+        # reopening the same state with another launch selection.
+        self.store.require_writable_conversation(conversation_id)
+        profile = self.store.conversation(conversation_id).profile
+        if self.model_controls is None:
+            if profile != self.profile:
+                raise Failure('native_profile',
+                    'Conversation profile differs from this launch. Reopen with its saved profile or create a new conversation.')
+            return profile
+        try:
+            self.model_controls.session.require(profile, self.profile)
+        except Failure as refusal:
+            # While the saved keys are still being read at start, what the person
+            # has is not known yet: that is a wait, not a missing model.
+            if (refusal.code == 'credential_required' and self.model_restore is not None
+                    and not self.model_restore.done()):
+                raise Failure('busy', STARTING) from None
+            raise
+        return profile
 
     def start_restores(self, *, missing_only=False):
         """Restore saved search and model keys from the desktop keyring, then start the
@@ -447,6 +476,10 @@ class NativeApplication:
                 key_status=self.web_backends.key_statuses.get(spec.id, 'unavailable') if spec.requires_key or spec.optional_key else 'not_required',
                 usage=self.store.web.usage.status(spec.id)) for spec in SEARCH_PROVIDERS.values()
                 if spec.id in self.web_backends.providers])
+        if operation == 'turn.submit':
+            # A send without a usable model is told that before any of the waits
+            # below: waiting would not give it one.
+            self._send_profile(args)
         if operation == 'turn.submit' and self.research_changes.locked():
             raise Failure('native_busy', 'Wait for the background task change to finish.')
         if operation == 'turn.submit' and self.skill_controls.lock.locked():
@@ -455,7 +488,10 @@ class NativeApplication:
             raise Failure('busy', 'Wait for the connection test to finish.')
         if (self.web_backends is not None and self.web_backends.lock.locked()
                 and (operation == 'turn.submit' or operation == 'web.settings' and args.get('action') == 'set')):
-            raise Failure('busy', 'Wait for the search key operation to finish.')
+            # At start the saved keys are still being read: the person did nothing
+            # with a key, so a send is told that Kejtu is starting.
+            starting = operation == 'turn.submit' and 'loading' in self.web_backends.key_statuses.values()
+            raise Failure('busy', STARTING if starting else 'Wait for the search key operation to finish.')
         if operation.startswith('models.'):
             if self.model_controls is None:
                 raise Failure('models_unavailable', 'Model settings are unavailable in this test session.')
@@ -585,18 +621,7 @@ class NativeApplication:
             await self._stop_maintenance_batch()
             key = self._id(args['mutation_key'])
             conversation_id = self._id(args['conversation_id'])
-            # The launch selection authorizes this adapter/profile only. Saved
-            # conversations remain readable but never acquire new settings by
-            # reopening the same state with another launch selection.
-            self.store.require_writable_conversation(conversation_id)
-            conversation_profile = self.store.conversation(conversation_id).profile
-            if self.model_controls is None and conversation_profile != self.profile:
-                raise Failure('native_profile',
-                    'Conversation profile differs from this launch. Reopen with its saved profile or create a new conversation.')
-            if self.model_controls is not None:
-                # Older conversations keep their exact saved profile. Routing
-                # by that profile permits reopening them after a default change.
-                self.model_controls.session.require(conversation_profile)
+            conversation_profile = self._send_profile(args)
             previous = self._id(args['expected_previous_turn_id'], nullable=True)
             text = args['text']
             if not isinstance(text, str):

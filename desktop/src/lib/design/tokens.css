@@ -105,7 +105,11 @@
   --ke-label-font: 500 10px/1.6 var(--ke-font-mono);
   --ke-label-tracking: 0.1em;
   /* Authored text keeps the same typography before and after sending. */
-  --ke-chat-user-font: 500 13px/1.55 var(--ke-font-ui);
+  --ke-chat-user-font: 500 calc(13px * var(--ke-reading-scale)) / 1.55
+    var(--ke-font-ui);
+  /* Conversation text size (Appearance): replies read at 11.5, 12.5, 14 or
+     16px; authored text, code and labels inside a conversation follow. */
+  --ke-reading-scale: 1;
 
   /* Spacing (4px base grid) */
   --ke-space-1: 0.25rem;
@@ -152,6 +156,30 @@
   --ke-motion-base: 180ms;
   --ke-motion-slow: 260ms;
   --ke-motion-ease: cubic-bezier(0.2, 0, 0, 1);
+}
+
+:root[data-reading="small"] {
+  --ke-reading-scale: 0.92;
+}
+:root[data-reading="large"] {
+  --ke-reading-scale: 1.12;
+}
+:root[data-reading="larger"] {
+  --ke-reading-scale: 1.28;
+}
+/* Where a conversation is read, the type scale above is multiplied. Keep these
+   seven values equal to the scale in :root. */
+.ke-reading-text {
+  /* Fixed sizes inside a conversation (code, request cards) read this one, so
+     the same components keep their size in documents. */
+  --ke-reading-here: var(--ke-reading-scale);
+  --ke-text-3xs: calc(0.625rem * var(--ke-reading-scale));
+  --ke-text-2xs: calc(0.6875rem * var(--ke-reading-scale));
+  --ke-text-xs: calc(0.75rem * var(--ke-reading-scale));
+  --ke-text-sm: calc(0.8125rem * var(--ke-reading-scale));
+  --ke-text-base: calc(0.875rem * var(--ke-reading-scale));
+  --ke-text-md: calc(0.9375rem * var(--ke-reading-scale));
+  --ke-text-lg: calc(1rem * var(--ke-reading-scale));
 }
 
 /* Explicit choice takes precedence over the system preference. */
@@ -265,10 +293,7 @@
   --ke-reader-stage: #eef0f3;
   --ke-marker-sage: #8e9fb6;
 }
-/* Default reuses the actual palettes: Sage in light, Soft slate in dark.
-   Missing attributes cover the first paint; explicit palettes keep their choice. */
-:root[data-palette="slate"][data-theme="dark"],
-:root:is(:not([data-palette]), [data-palette="default"])[data-theme="dark"] {
+:root[data-palette="slate"][data-theme="dark"] {
   --ke-surface: #202226;
   --ke-surface-sidebar: #2b2f36;
   --ke-surface-raised: #292c31;
@@ -286,10 +311,7 @@
   --ke-marker-sage: #9cacc2;
 }
 @media (prefers-color-scheme: dark) {
-  :root[data-palette="slate"]:not([data-theme="light"]),
-  :root:is(:not([data-palette]), [data-palette="default"]):not(
-      [data-theme="light"]
-    ) {
+  :root[data-palette="slate"]:not([data-theme="light"]) {
     --ke-surface: #202226;
     --ke-surface-sidebar: #2b2f36;
     --ke-surface-raised: #292c31;
@@ -521,5 +543,173 @@
     --ke-accent-soft: #432e36;
     --ke-reader-stage: #211a1d;
     --ke-marker-sage: #c49aa5;
+  }
+}
+
+/* Greys beside the neutral Kejtu palette: Ash leans cool, Stone leans warm and
+   Ink is deeper. Keep explicit Dark and System dark values in sync below. */
+:root[data-palette="ash"] {
+  --ke-surface: #fafafb;
+  --ke-surface-sidebar: #f0f1f3;
+  --ke-surface-raised: #ffffff;
+  --ke-surface-inset: #e7e9ec;
+  --ke-text-primary: #2a2c30;
+  --ke-text-secondary: #63666c;
+  --ke-text-tertiary: #787c83;
+  --ke-border: #e2e4e6;
+  --ke-border-strong: #c6c9ce;
+  --ke-accent: #4a5360;
+  --ke-accent-hover: #3b4450;
+  --ke-on-accent: #ffffff;
+  --ke-accent-soft: #e9ebef;
+  --ke-reader-stage: #eff0f2;
+  --ke-marker-sage: #8f99a8;
+}
+:root[data-palette="ash"][data-theme="dark"] {
+  --ke-surface: #212224;
+  --ke-surface-sidebar: #2a2c2f;
+  --ke-surface-raised: #2a2b2e;
+  --ke-surface-inset: #34373b;
+  --ke-text-primary: #e7e8ea;
+  --ke-text-secondary: #afb3b9;
+  --ke-text-tertiary: #959aa1;
+  --ke-border: #37393d;
+  --ke-border-strong: #4a4e55;
+  --ke-accent: #cbd0d8;
+  --ke-accent-hover: #dde1e7;
+  --ke-on-accent: #212224;
+  --ke-accent-soft: #32353a;
+  --ke-reader-stage: #1a1b1d;
+  --ke-marker-sage: #9ba4b1;
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-palette="ash"]:not([data-theme="light"]) {
+    --ke-surface: #212224;
+    --ke-surface-sidebar: #2a2c2f;
+    --ke-surface-raised: #2a2b2e;
+    --ke-surface-inset: #34373b;
+    --ke-text-primary: #e7e8ea;
+    --ke-text-secondary: #afb3b9;
+    --ke-text-tertiary: #959aa1;
+    --ke-border: #37393d;
+    --ke-border-strong: #4a4e55;
+    --ke-accent: #cbd0d8;
+    --ke-accent-hover: #dde1e7;
+    --ke-on-accent: #212224;
+    --ke-accent-soft: #32353a;
+    --ke-reader-stage: #1a1b1d;
+    --ke-marker-sage: #9ba4b1;
+  }
+}
+:root[data-palette="stone"] {
+  --ke-surface: #fbfaf8;
+  --ke-surface-sidebar: #f2f0eb;
+  --ke-surface-raised: #fffefc;
+  --ke-surface-inset: #eae6df;
+  --ke-text-primary: #302c27;
+  --ke-text-secondary: #676158;
+  --ke-text-tertiary: #746c62;
+  --ke-border: #e5e1d9;
+  --ke-border-strong: #ccc5b8;
+  --ke-accent: #57493a;
+  --ke-accent-hover: #483b2d;
+  --ke-on-accent: #ffffff;
+  --ke-accent-soft: #ece8e0;
+  --ke-reader-stage: #f1eee9;
+  --ke-marker-sage: #a39683;
+}
+:root[data-palette="stone"][data-theme="dark"] {
+  --ke-surface: #232220;
+  --ke-surface-sidebar: #2c2a27;
+  --ke-surface-raised: #2d2b28;
+  --ke-surface-inset: #383530;
+  --ke-text-primary: #eae8e4;
+  --ke-text-secondary: #b8b3aa;
+  --ke-text-tertiary: #a09a90;
+  --ke-border: #3b3833;
+  --ke-border-strong: #524d45;
+  --ke-accent: #d6cfc2;
+  --ke-accent-hover: #e7e1d6;
+  --ke-on-accent: #232220;
+  --ke-accent-soft: #37332d;
+  --ke-reader-stage: #1c1b19;
+  --ke-marker-sage: #ada08c;
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-palette="stone"]:not([data-theme="light"]) {
+    --ke-surface: #232220;
+    --ke-surface-sidebar: #2c2a27;
+    --ke-surface-raised: #2d2b28;
+    --ke-surface-inset: #383530;
+    --ke-text-primary: #eae8e4;
+    --ke-text-secondary: #b8b3aa;
+    --ke-text-tertiary: #a09a90;
+    --ke-border: #3b3833;
+    --ke-border-strong: #524d45;
+    --ke-accent: #d6cfc2;
+    --ke-accent-hover: #e7e1d6;
+    --ke-on-accent: #232220;
+    --ke-accent-soft: #37332d;
+    --ke-reader-stage: #1c1b19;
+    --ke-marker-sage: #ada08c;
+  }
+}
+:root[data-palette="ink"] {
+  --ke-surface: #fbfbfb;
+  --ke-surface-sidebar: #f2f2f3;
+  --ke-surface-raised: #ffffff;
+  --ke-surface-inset: #e9e9eb;
+  --ke-text-primary: #1c1c1e;
+  --ke-text-secondary: #5a5a5e;
+  --ke-text-tertiary: #717176;
+  --ke-border: #e4e4e6;
+  --ke-border-strong: #cacace;
+  --ke-accent: #232326;
+  --ke-accent-hover: #38383c;
+  --ke-on-accent: #ffffff;
+  --ke-accent-soft: #e9e9eb;
+  --ke-reader-stage: #f0f0f1;
+  --ke-marker-sage: #7e8598;
+}
+/* Default reuses the actual palettes: Sage in light (above), Ink in dark.
+   Missing attributes cover the first paint; explicit palettes keep their choice. */
+:root[data-palette="ink"][data-theme="dark"],
+:root:is(:not([data-palette]), [data-palette="default"])[data-theme="dark"] {
+  --ke-surface: #18181a;
+  --ke-surface-sidebar: #1f1f21;
+  --ke-surface-raised: #222224;
+  --ke-surface-inset: #2a2a2d;
+  --ke-text-primary: #dfdfe1;
+  --ke-text-secondary: #a4a4a8;
+  --ke-text-tertiary: #8a8a8f;
+  --ke-border: #2d2d30;
+  --ke-border-strong: #3f3f43;
+  --ke-accent: #d0d0d4;
+  --ke-accent-hover: #e3e3e6;
+  --ke-on-accent: #18181a;
+  --ke-accent-soft: #29292c;
+  --ke-reader-stage: #121213;
+  --ke-marker-sage: #9198ac;
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-palette="ink"]:not([data-theme="light"]),
+  :root:is(:not([data-palette]), [data-palette="default"]):not(
+      [data-theme="light"]
+    ) {
+    --ke-surface: #18181a;
+    --ke-surface-sidebar: #1f1f21;
+    --ke-surface-raised: #222224;
+    --ke-surface-inset: #2a2a2d;
+    --ke-text-primary: #dfdfe1;
+    --ke-text-secondary: #a4a4a8;
+    --ke-text-tertiary: #8a8a8f;
+    --ke-border: #2d2d30;
+    --ke-border-strong: #3f3f43;
+    --ke-accent: #d0d0d4;
+    --ke-accent-hover: #e3e3e6;
+    --ke-on-accent: #18181a;
+    --ke-accent-soft: #29292c;
+    --ke-reader-stage: #121213;
+    --ke-marker-sage: #9198ac;
   }
 }

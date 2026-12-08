@@ -9,7 +9,8 @@ from urllib.parse import urlsplit
 
 from ...core.mcp import NAME, TOOL, MAX_TOOLS, encode, parse
 from ...core.records import Failure
-from ..storage.files import open_private_regular, atomic_write
+from ..package_launch import PLACES, input_fields
+from ..safe_files import open_private_regular, atomic_write
 from .files import validate as validate_files, FILES_SERVER
 
 
@@ -35,26 +36,6 @@ def paths(value):
         if not p.is_absolute() or str(p.resolve()) != raw or raw in ('/', '/home', '/tmp', '/proc', '/dev', '/etc', '/usr'):
             raise ValueError('Choose specific real absolute directories for file access.')
     return value
-
-
-def input_fields(value):
-    """Package-declared environment inputs. Values are never part of this metadata."""
-    if not isinstance(value, list) or not 1 <= len(value) <= 16:
-        raise ValueError('A package declares 1–16 account fields.')
-    names = set()
-    for field in value:
-        if (not isinstance(field, dict) or set(field) != {'name', 'label', 'secret'}
-                or not isinstance(field['name'], str)
-                or not re.fullmatch('[A-Za-z_][A-Za-z0-9_]{0,79}', field['name'])
-                or field['name'] in names or field['name'] in ('PLUGIN_ROOT', 'PLUGIN_DATA', 'KEJTU_SHARED_ROOT')
-                or not isinstance(field['label'], str) or not 1 <= len(field['label']) <= 100
-                or any(ord(c) < 32 for c in field['label']) or type(field['secret']) is not bool):
-            raise ValueError('Invalid package account field.')
-        names.add(field['name'])
-    return value
-
-
-PLACES = ('${PLUGIN_ROOT}', '${PLUGIN_DATA}')
 
 
 def package_value(value, root):

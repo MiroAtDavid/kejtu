@@ -1,5 +1,13 @@
 # Kejtu changelog
 
+## 0.1.7
+
+- Notices appear as a quiet line by the message field instead of coloured bands across the window. Sending pauses only when Kejtu cannot tell whether a message went out. A refused message keeps your draft and shows the reason. Without a model set up, Kejtu says so at once.
+- **Settings → Appearance** adds the Ash, Stone and Ink palettes, shown as tiles, and a conversation text size in four steps (Ctrl with +, − or 0). The Default palette uses Ink's colours in dark.
+- A chosen skill shows as a bubble with its icon beside the project. Choose **Automatic** to remove it.
+- A local Ollama model can be used at its saved context window once Kejtu has seen the local runtime itself refuse input that is too long. Kejtu checks this again after each start.
+- Kejtu acts on due reminders only when the app cues them.
+
 ## 0.1.6
 
 - The message field stays visible at the bottom of the conversation when you scroll up. Adding a line with Shift+Enter keeps your reading position steady. The project and skill controls sit below the field.

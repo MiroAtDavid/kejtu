@@ -6,7 +6,7 @@ choice; the old grant rows remain unchanged for provenance and receipt recovery.
 """
 import json
 import os
-from .files import open_regular, atomic_write
+from ..safe_files import open_regular, atomic_write
 from ...core.records import Failure
 
 OPTIONS = {'people': ('off', 'read', 'write'), 'reminders': ('off', 'on'), 'tasks': ('off', 'on')}

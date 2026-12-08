@@ -5,7 +5,7 @@ import unicodedata
 from .records import Message
 
 
-GUIDE = """Act on due reminders according to timing and the current situation. Bring them up naturally, then resolve the occurrence with the reminder tool. Retire clearly obsolete reminders; leave deferred ones pending. Interpret due_at/event_at against the current clock, never as an old countdown."""
+GUIDE = """Act on due reminders only on app cue according to timing and the current situation. Bring them up naturally, then resolve the occurrence with the reminder tool. Retire clearly obsolete reminders; leave deferred ones pending. Interpret due_at/event_at against the current clock, never as an old countdown."""
 
 
 def cue(value):

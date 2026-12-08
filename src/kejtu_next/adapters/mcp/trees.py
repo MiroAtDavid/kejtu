@@ -11,15 +11,13 @@ never touched.
 """
 import asyncio
 import json
-import os
 from pathlib import Path, PurePosixPath
 import re
 import shutil
-import signal
-import sys
 import uuid
 
 from ...core.records import Failure
+from ..disposable_worker import ask
 
 DEPENDENCIES = ('npm', 'wheels')
 PYTHON = '/usr/bin/python3'
@@ -284,35 +282,13 @@ class PackageTrees:
 
     async def _process(self, request, check):
         """One request in a disposable process, ended at once by a stop or the time allowance."""
-        process = read = None
+        # The process itself is the shared owner's; an answer that is missing, too
+        # large or not an object is no result here, which _state reports as unknown.
+        code, data = await ask('--package-tree-worker', request, check)
+        if code != 0 or len(data) > 65536:
+            return {}
         try:
-            check()
-            env = {'PATH': '/usr/bin:/bin', 'HOME': '/tmp', 'LANG': 'C.UTF-8',
-                   'PYTHONPATH': str(Path(__file__).resolve().parents[4] / 'src'), 'PYTHONDONTWRITEBYTECODE': '1'}
-            process = await asyncio.create_subprocess_exec(
-                sys.executable, '-B', '-m', 'kejtu_next', '--package-tree-worker',
-                stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
-                env=env, start_new_session=True)
-            read = asyncio.create_task(process.communicate(json.dumps(request).encode()))
-            while not read.done():
-                await asyncio.wait({read}, timeout=.1)
-                check()
-            data, _ = read.result()
-            if process.returncode != 0 or len(data) > 65536:
-                return {}
-            try:
-                result = json.loads(data)
-            except ValueError:
-                return {}
-            return result if isinstance(result, dict) else {}
-        finally:
-            if process:
-                try:
-                    os.killpg(process.pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
-                await process.wait()
-            if read:
-                if not read.done():
-                    read.cancel()
-                await asyncio.gather(read, return_exceptions=True)
+            result = json.loads(data)
+        except ValueError:
+            return {}
+        return result if isinstance(result, dict) else {}

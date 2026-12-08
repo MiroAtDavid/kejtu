@@ -11,6 +11,7 @@
   let showRequestText = false;
   $: if (!draft) showRequestText = false;
   import SkillChooser from "./SkillChooser.svelte";
+  import { readingChoice } from "$lib/design/theme";
   import type { SkillSelection } from "$lib/api/wire.generated";
   import type { Snippet } from "svelte";
   export let selectedSkill: SkillSelection | null = null;
@@ -327,10 +328,25 @@
    * reports 0, which leaves the field's natural single-line height instead of
    * writing an inline `0px` that would hide it.
    */
-  function measure() {
+  // A new text size changes the draft's height without resizing the field, so
+  // measure again when it changes. A plain subscription, not a reactive
+  // statement: that would also run again after every measure. Under reduced
+  // motion every style change is a 0.01ms transition (chat.css) and the size
+  // reaches the field through inherited values, one frame each, so the new
+  // font is only readable a few frames later: measure at once and on the next
+  // frames.
+  const stopReading = readingChoice.subscribe(() => {
+    void tick().then(() => settleSize(5));
+  });
+  function settleSize(frames: number) {
+    measure(true);
+    if (frames > 0 && typeof requestAnimationFrame === "function")
+      requestAnimationFrame(() => settleSize(frames - 1));
+  }
+  function measure(force = false) {
     if (!field) return;
     const key = `${field.clientWidth}|${field.value}`;
-    if (measured === key) return;
+    if (!force && measured === key) return;
     measured = key;
     // Measuring collapses the field to one line for a moment. The bar lies in
     // the transcript's scroll flow, so that moment would shorten the page: a
@@ -419,6 +435,7 @@
 
   onDestroy(() => {
     destroyed = true;
+    stopReading();
     unlistenImages?.();
     sizeObserver?.disconnect();
     guard.destroy();

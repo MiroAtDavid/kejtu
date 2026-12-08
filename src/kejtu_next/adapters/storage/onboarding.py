@@ -1,7 +1,7 @@
 """Archive-bound, atomic first-run state; no inference, notes or permissions."""
 import json
 import os
-from .files import open_regular, atomic_write
+from ..safe_files import open_regular, atomic_write
 from ...core.records import Failure
 from ...core.onboarding import GUIDE
 

@@ -30,7 +30,11 @@
     ((reference: StudyReference) => Promise<void>) | undefined = undefined;
   import MessageBody from "./MessageBody.svelte";
   import ChatAvatar from "$lib/design/ChatAvatar.svelte";
-  import { chatAppearance, rotatingKejtu } from "$lib/design/theme";
+  import {
+    chatAppearance,
+    rotatingKejtu,
+    stepReading,
+  } from "$lib/design/theme";
   import {
     imageParts,
     savedImages,
@@ -173,6 +177,9 @@
   export let showComposer = false;
   /** Chips the coordinator places in the composer's tool row. */
   export let composerTools: Snippet | undefined = undefined;
+  /** What the coordinator has to tell the person, shown directly above the
+   * message field. Passed only while there is something to say. */
+  export let status: Snippet | undefined = undefined;
   export let draft = "";
   export let composerDisabled = false;
   export let composerReadOnly = false;
@@ -609,6 +616,28 @@
       sizeObserver.observe(replyBar);
     }
   });
+  // Ctrl + / − / 0 step the conversation text size while this conversation is
+  // the open view. No other part of the app uses these keys.
+  function readingKeys(event: KeyboardEvent) {
+    if (
+      !visible ||
+      event.defaultPrevented ||
+      event.altKey ||
+      !(event.ctrlKey || event.metaKey)
+    )
+      return;
+    const step =
+      event.key === "+" || event.key === "="
+        ? 1
+        : event.key === "-"
+          ? -1
+          : event.key === "0"
+            ? 0
+            : null;
+    if (step === null) return;
+    event.preventDefault();
+    stepReading(step);
+  }
   onDestroy(() => {
     // The coordinator saves before replacing the shared scroll contents. A
     // teardown read would observe a clamped offset from the next conversation.
@@ -620,6 +649,7 @@
   });
 </script>
 
+<svelte:window on:keydown={readingKeys} />
 {#if information && informationTurn}
   <ReplyInformation
     turn={informationTurn}
@@ -642,7 +672,7 @@
     use:quietScrollbar
   >
     <div
-      class="feed"
+      class="feed ke-reading-text"
       class:restoring={restorePending && !!selected}
       bind:this={feed}
     >
@@ -916,6 +946,7 @@
     {#if !following && turns.length}
       <div class="latest-rail"><Latest visible onLatest={toLatest} /></div>
     {/if}
+    {#if status}<div class="status">{@render status()}</div>{/if}
     {#if showComposer && !imported}
       <div class="composer">
         {#if documentDiscussion}
@@ -1111,7 +1142,7 @@
   /* A compact reading rhythm; finished replies reserve no toolbar row. */
   .response {
     min-width: 0;
-    --ke-chat-answer-size: 12.5px;
+    --ke-chat-answer-size: calc(12.5px * var(--ke-reading-scale, 1));
     --ke-chat-answer-inset: 0;
     --ke-chat-line-height: 1.65;
     margin-top: 14px;
@@ -1157,6 +1188,10 @@
   /* With the sidebar closed, Settings is the floating button, 3px lower. */
   :global(.journal-grid[data-quiet="true"]) .reply-bar {
     padding-bottom: 18px;
+  }
+  /* The coordinator's lines rest on the field, close enough to belong to it. */
+  .status {
+    margin-bottom: var(--ke-space-2);
   }
   .latest-rail {
     position: absolute;

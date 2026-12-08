@@ -5,8 +5,9 @@ from pathlib import Path
 import sys
 
 from .client import Connection
-from .files import Files, FILES_SERVER, SHARED_ROOT
-from .config import PLACES, Connections, available, backup_copy, connection, imported, strings, paths, working_folder, package_value
+from ..package_launch import PLACES, SHARED_ROOT
+from .files import Files, FILES_SERVER
+from .config import Connections, available, backup_copy, connection, imported, strings, paths, working_folder, package_value
 from .backups import PackageBackups
 from .data import PackageData
 from .secrets import credential_fields, credential_refs, credential_value

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy, tick } from "svelte";
   import { request } from "$lib/api/client";
+  import Icon from "$lib/design/Icon.svelte";
   import type { SkillSelection, SkillItem } from "$lib/api/wire.generated";
 
   export let selectedSkill: SkillSelection | null = null;
@@ -11,6 +12,9 @@
   export let onDismiss: () => void = () => {};
   let root: HTMLDivElement;
   let menu: HTMLDivElement;
+  let chip: HTMLButtonElement | undefined;
+  // The chosen skill's bubble opens the same list as typing "/", unfiltered.
+  let picking = false;
   let open = false,
     loading = false,
     error = "",
@@ -25,8 +29,10 @@
   );
   $: choices = [null, ...filtered] as (SkillItem | null)[];
   $: if (active >= choices.length) active = 0;
-  $: if (query !== null && !disabled && !open) void show();
-  $: if ((query === null || disabled) && open) close();
+  // A typed "/" owns the list; the bubble only opens it while none is typed.
+  $: wanted = query !== null || picking;
+  $: if (wanted && !disabled && !open) void show();
+  $: if ((!wanted || disabled) && open) close();
   $: if (query !== null) {
     query;
     active = filtered.length ? 1 : 0;
@@ -40,14 +46,26 @@
     !items.some((item) => key(item) === selectedKey);
 
   function close(dismiss = false) {
+    const typed = query !== null;
     open = false;
     loading = false;
+    picking = false;
     requestId++;
-    if (dismiss) onDismiss();
+    // Only a typed "/" has a command to set aside.
+    if (dismiss && typed) onDismiss();
+  }
+  function toggle() {
+    if (disabled) return;
+    if (open) close(true);
+    else picking = true;
   }
   async function show() {
-    if (!anchor) return;
-    const rect = anchor.getBoundingClientRect();
+    const origin = query === null && picking ? chip : anchor;
+    if (!origin) {
+      picking = false;
+      return;
+    }
+    const rect = origin.getBoundingClientRect();
     const width = Math.min(280, window.innerWidth - 24);
     const above = Math.max(0, rect.top - 20),
       below = Math.max(0, window.innerHeight - rect.bottom - 20);
@@ -80,11 +98,15 @@
         offset = page.next_offset;
       }
       items = rows;
-      active = rows.some((item) =>
-        item.name.toLowerCase().includes((query ?? "").toLowerCase()),
-      )
-        ? 1
-        : 0;
+      // From the bubble, start on the skill in use; typed, on the first match.
+      active =
+        query === null
+          ? rows.findIndex((item) => key(item) === selectedKey) + 1
+          : rows.some((item) =>
+                item.name.toLowerCase().includes((query ?? "").toLowerCase()),
+              )
+            ? 1
+            : 0;
     } catch (caught) {
       if (ticket === requestId)
         error =
@@ -111,6 +133,11 @@
     }
     if (!["ArrowDown", "ArrowUp", "Enter", "Tab"].includes(event.key))
       return false;
+    // Tab leaves the bubble without choosing; in the field it takes the match.
+    if (event.key === "Tab" && query === null) {
+      close();
+      return false;
+    }
     // Enter always belongs to the open picker, including while it is loading.
     event.preventDefault();
     if (event.key === "Enter" || event.key === "Tab") {
@@ -131,7 +158,7 @@
     if (
       open &&
       event.target instanceof Node &&
-      event.target !== anchor &&
+      (query === null || event.target !== anchor) &&
       !root.contains(event.target)
     )
       close(true);
@@ -142,22 +169,24 @@
 <svelte:document on:pointerdown={outside} on:focusin={outside} />
 <svelte:window on:resize={() => close(true)} />
 <div class="skill-chooser" bind:this={root}>
-  {#if selectedSkill}<span class="selection"
-      ><span class="selected-name" title={selectedSkill.name}
-        >/{selectedSkill.name}</span
-      >
-      <button
-        type="button"
-        class="clear"
-        {disabled}
-        aria-label="Clear selected skill"
-        title="Use Automatic"
-        on:click={() => {
-          selectedSkill = null;
-          anchor?.focus();
-        }}>×</button
-      >
-    </span>{/if}
+  {#if selectedSkill}<button
+      type="button"
+      class="selection"
+      bind:this={chip}
+      {disabled}
+      role="combobox"
+      aria-haspopup="listbox"
+      aria-expanded={open && query === null}
+      aria-controls={open && query === null ? "composer-skills" : undefined}
+      aria-activedescendant={query === null ? activeOptionId : undefined}
+      aria-label={`Skill: ${selectedSkill.name}`}
+      title={selectedSkill.name}
+      on:click={toggle}
+      on:keydown={keydown}
+      ><span class="leading" aria-hidden="true"
+        ><Icon name="skill" size={13} /></span
+      ><span class="selected-name">{selectedSkill.name}</span></button
+    >{/if}
   {#if open}<div class="skill-menu" style={placement}>
       <div class="heading">Skills</div>
       {#if loading}<p role="status">Loading skills…</p>
@@ -205,19 +234,32 @@
     min-width: 0;
     max-width: 100%;
   }
-  /* The chosen skill is a quiet note like the conversation's project. */
+  /* The chosen skill is a quiet note like the conversation's project: plain
+     text with its icon until hovered, and its bubble opens the list. */
   .selection {
     display: inline-flex;
     align-items: center;
-    gap: 2px;
+    gap: 6px;
     min-width: 0;
     max-width: 100%;
     min-height: 28px;
-    padding: 0 3px 0 10px;
+    padding: 0 9px 0 10px;
     box-sizing: border-box;
+    border: 1px solid transparent;
     border-radius: var(--ke-radius-md);
+    background: transparent;
     font-size: var(--ke-text-xs);
-    color: var(--ke-text-secondary);
+    line-height: 1.5;
+    text-align: left;
+  }
+  .selection:hover:not(:disabled),
+  .selection[aria-expanded="true"] {
+    background: var(--ke-soft-fill);
+    color: var(--ke-text-primary);
+  }
+  .leading {
+    display: inline-flex;
+    flex: none;
   }
   .selected-name {
     overflow: hidden;
@@ -229,21 +271,6 @@
     color: var(--ke-text-secondary);
     cursor: pointer;
   }
-  .clear {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 22px;
-    height: 22px;
-    padding: 0;
-    border: 0;
-    border-radius: var(--ke-radius-sm);
-    background: transparent;
-  }
-  .clear:hover:not(:disabled) {
-    background: var(--ke-soft-fill);
-    color: var(--ke-text-primary);
-  }
   button:disabled {
     opacity: 0.4;
     cursor: default;
@@ -251,6 +278,10 @@
   button:focus-visible {
     outline: 2px solid var(--ke-focus-ring);
     outline-offset: -2px;
+  }
+  /* The same ring as the project note beside it. */
+  .selection:focus-visible {
+    outline-offset: 3px;
   }
   .skill-menu {
     position: fixed;

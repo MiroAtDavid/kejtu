@@ -20,7 +20,7 @@ def bundled_file(root, name, limit):
     if os.name == 'nt':
         # The native reader holds the inspected directory chain on Windows,
         # where relative opens through directory descriptors are unavailable.
-        from ..storage.files import open_regular
+        from ..safe_files import open_regular
         with open_regular(root / name) as stream:
             body = stream.read(limit + 1)
         if len(body) > limit:

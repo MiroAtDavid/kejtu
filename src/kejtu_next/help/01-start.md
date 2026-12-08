@@ -149,4 +149,5 @@ them. The selected model must support image input.
 
 Type **/** or **/skill** to choose an enabled skill in the compact picker. Select a
 name with the arrow keys and Enter or with a click. Selecting does not send the
-message. Clear the selected name to let Kejtu choose automatically.
+message. The chosen skill appears under the message box; select it there and
+choose **Automatic** to let Kejtu choose again.

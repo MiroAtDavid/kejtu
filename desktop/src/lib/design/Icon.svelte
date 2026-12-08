@@ -48,6 +48,7 @@
     refresh: "M20 11a8 8 0 1 0-2 7M20 4v7h-7",
     clock: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM12 6v6l4 2",
     expand: "M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5",
+    skill: "M4 20 13.5 10.5m3-3L20 4M7.5 2.5v5M5 5h5M18.5 13v5M16 15.5h5",
   };
 </script>
 

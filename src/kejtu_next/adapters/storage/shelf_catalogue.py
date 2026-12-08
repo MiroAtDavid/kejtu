@@ -9,7 +9,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from ...core import shelf_catalogue as starter
 from ...core.skills import encode
-from .files import atomic_write, open_regular
+from ..safe_files import atomic_write, open_regular
 
 PUBLIC_KEY = bytes.fromhex('91bdb0a094fac05b385f59f0ac9358406d04263b976a155e300201cc1006cf30')
 MAX_LIST = 8 * 1024 * 1024

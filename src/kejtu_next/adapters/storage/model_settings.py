@@ -3,7 +3,7 @@ from dataclasses import asdict, replace
 import json
 import os
 from pathlib import Path
-from .files import open_regular, atomic_write
+from ..safe_files import open_regular, atomic_write
 
 from ...core.records import Failure, Profile
 from ...core.providers import PROVIDERS

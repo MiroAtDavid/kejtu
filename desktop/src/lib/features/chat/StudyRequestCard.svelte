@@ -95,7 +95,7 @@
     background: var(--ke-accent-soft);
     color: var(--ke-text-primary);
     white-space: normal;
-    font: 12px/1.6 var(--ke-font-ui);
+    font: calc(12px * var(--ke-reading-here, 1)) / 1.6 var(--ke-font-ui);
   }
   .passage {
     display: -webkit-box;
@@ -178,7 +178,7 @@
     overflow-wrap: anywhere;
     max-height: 230px;
     overflow: auto;
-    font: 11px/1.7 var(--ke-font-mono);
+    font: calc(11px * var(--ke-reading-here, 1)) / 1.7 var(--ke-font-mono);
     margin: 6px 0 0;
   }
   .source-error {

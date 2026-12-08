@@ -10,9 +10,9 @@ import sys
 import shutil
 
 from ...core.records import Failure
+from ..package_launch import SHARED_ROOT
 
 FILES_SERVER = 'kejtu-files'
-SHARED_ROOT = '${KEJTU_SHARED_ROOT}'
 WORKING_FOLDER = '${KEJTU_WORKING_FOLDER}'
 VERSION = '1.0.0'
 WINDOWS_VERSION = '2.0.1'

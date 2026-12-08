@@ -14,6 +14,8 @@ from ._secrets import validate_key, credential_echo
 from .ollama import Ollama
 from ._transport import NoRedirect
 
+NO_MODEL = 'Kejtu has no model yet. Set one up in Settings → Models: your key, your subscription or a local model.'
+
 
 class ModelSession:
     providers = frozenset(PROVIDERS)
@@ -23,10 +25,10 @@ class ModelSession:
                  deepseek_factory=DeepSeek, factories=None):
         # Factories are injectable for offline controls. Every actual request is
         # routed by its immutable conversation/job profile, never the UI default.
-        self.factories = {'ollama': lambda: Ollama(), 'chat_completions': ChatCompletions,
+        self.factories = {'ollama': lambda: Ollama(self_test=True), 'chat_completions': ChatCompletions,
                           'responses': OpenAIResponses, 'anthropic': AnthropicMessages}
         self.overrides = {'deepseek': deepseek_factory} | (factories or {})
-        self.models = {'ollama': ollama or Ollama()}
+        self.models = {'ollama': ollama or Ollama(self_test=True)}
         self.keyrings = {name: keyring.for_provider(name) for name, spec in PROVIDERS.items() if spec.requires_key}
         self.keys = {}
         self.key_statuses = {name: 'loading' if spec.requires_key else 'not_required' for name, spec in PROVIDERS.items()}
@@ -83,7 +85,9 @@ class ModelSession:
             self.keys.pop(provider_id, None)
             self.key_statuses[provider_id] = 'missing'
 
-    def require(self, profile):
+    def require(self, profile, chosen=None):
+        """The model of `profile`'s supplier. A conversation that sends passes the
+        person's own default as `chosen`; the refusal is then worded for them."""
         spec = provider(profile.provider)
         if spec.subscription:
             if self.chatgpt is None:
@@ -91,8 +95,24 @@ class ModelSession:
             self.chatgpt.require()
         model = self.models.get(spec.id)
         if model is None:
-            raise Failure('credential_required', f'Add your {spec.label} API key in Settings → Models before sending.')
+            raise Failure('credential_required', self._missing(spec, chosen))
         return model
+
+    def _plan(self):
+        return self.chatgpt is not None and any(
+            account['status'] == 'connected' for account in self.chatgpt.status()['accounts'])
+
+    def _missing(self, spec, chosen):
+        if chosen is None:
+            return f'Add your {spec.label} API key in Settings → Models before sending.'
+        default = provider(chosen.provider)
+        usable = self._plan() if default.subscription else default.id in self.models
+        if not usable and not self.keys and not self._plan():
+            # Nothing was chosen yet: the supplier a package preselects is not
+            # the person's model, so it is not named to them.
+            return NO_MODEL
+        missing = f'This conversation uses {spec.label} and its key is missing. Add it in Settings → Models'
+        return missing + (', or start a new conversation.' if usable else '.')
 
     async def context_capability(self, profile, deadline):
         spec = provider(profile.provider)

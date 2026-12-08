@@ -168,7 +168,7 @@
         if (!accepted)
           throw new Error(
             error ||
-              "The request was not confirmed. Resolve the pending request before sending again.",
+              "The request was not confirmed. Check the pending request before sending again.",
           );
         return await documentAnswer(accepted, signal);
       } finally {
@@ -393,8 +393,18 @@
         await listConversations();
       }
     } catch (caught) {
-      uncertain = true;
-      failure(caught);
+      unconfirmed = "change";
+      const refusal = answeredRefusal(caught);
+      if (refusal !== null)
+        await resolve(
+          refusal.wait
+            ? `${refusal.text} Try again in a moment.`
+            : refusal.text,
+        );
+      else {
+        uncertain = true;
+        failure(caught);
+      }
     } finally {
       sending = false;
     }
@@ -645,6 +655,16 @@
   let state: "loading" | "ready" | "unavailable" = "loading";
   let error = "";
   let notice = "";
+  // The lines are hosted by the transcript, directly above its message field,
+  // or by the foot of a page that has no field.
+  $: hasLines =
+    !!error ||
+    !!notice ||
+    (streamPaused && !!selected) ||
+    !!activityError ||
+    uncertain ||
+    (!!onboardingError && onboarding?.status !== "available") ||
+    (!!noticeStatus && workspacePage === "journal");
   let exchangeNotice = "";
   let exchangeNoticeTimer: ReturnType<typeof setTimeout>;
   function showExchangeNotice(message: string) {
@@ -678,6 +698,10 @@
   let draft = "";
   let sending = false;
   let uncertain = false;
+  /** What the pause is about, for its sentence and for what a check that finds
+   * nothing may promise: a message from the field, a request from the document
+   * chat (its text lives there), or any other change. */
+  let unconfirmed: "message" | "document" | "change" = "message";
   let intent: Arguments["turn.submit"] | null = null;
   let createKey: string | null = null;
   let exchangeIntent: Arguments["exchange.action"] | null = null;
@@ -973,6 +997,27 @@
     error = caught instanceof Error ? caught.message : String(caught);
   }
 
+  /** The backend's own answer to a refused request, else null. It said no and
+   * said why (busy with something else, no model yet, the message does not fit):
+   * that is not a lost acknowledgement, so the caller asks the record at once
+   * (`resolve`) instead of pausing; sending is released only by what that record
+   * says. `wait` marks the refusals that only ask the person to try again.
+   * A reply the window could not read and a refusal during a package update are
+   * not answers in this sense: they pause as a lost acknowledgement does. */
+  function answeredRefusal(
+    caught: unknown,
+  ): { text: string; wait: boolean } | null {
+    // A refusal carries the backend's code (read the way `failure()` reads it);
+    // a request that never got an answer fails without one.
+    const code = (caught as { code?: unknown } | null)?.code;
+    if (!(caught instanceof Error) || typeof code !== "string") return null;
+    if (code === "incompatible_response" || code === "updating") return null;
+    return {
+      text: caught.message,
+      wait: code === "busy" || code === "native_busy",
+    };
+  }
+
   async function refreshUpdate() {
     if (installedUpdate === null) return;
     try {
@@ -1173,7 +1218,12 @@
     notebookOpen = false;
     clearTimeout(titleTimer);
     const token = keepTranscript ? generation : ++generation;
-    if (selected !== id) selectedSkill = null;
+    if (selected !== id) {
+      selectedSkill = null;
+      // A line said about one conversation does not follow the reader into
+      // another. A recovery says its line again once its conversation is open.
+      notice = "";
+    }
     selected = id;
     if (!keepTranscript) {
       conversationMessageBytes = null;
@@ -1505,6 +1555,7 @@
       failure(caught);
       // Even an application failure can follow a durable commit. The native
       // journal resolves the same intent; never submit another copy automatically.
+      unconfirmed = "change";
       uncertain = true;
       try {
         let result = await reconcilePending();
@@ -1540,7 +1591,9 @@
     }
   }
 
-  async function resolve() {
+  /** Ask the record about the pending request. `absent` is the sentence for a
+   * record that holds nothing; without it the sentence follows what was pending. */
+  async function resolve(absent?: string) {
     error = "";
     try {
       let result = await reconcilePending();
@@ -1587,14 +1640,21 @@
         // Recovery may reveal a note removal, which belongs to the chat view.
         // This is still a view change, so it respects the same lock rule.
         showChat();
+        const recoveredLine = notice;
         await openConversation(result.conversation_id);
+        notice ||= recoveredLine;
         if (result.kind === "note.remove") {
           notebookOpen = true;
           view = "operations";
         }
       } else {
         notice =
-          "No recorded acceptance. Any remaining draft can be sent explicitly; drafts are not recovered after closing.";
+          absent ??
+          (unconfirmed === "change"
+            ? "It was not saved. Nothing changed."
+            : unconfirmed === "message"
+              ? "It did not arrive. Your text is still here, send it again."
+              : "It did not arrive.");
       }
     } catch (caught) {
       uncertain = true;
@@ -1751,8 +1811,30 @@
       schedulePoll();
       return accepted;
     } catch (caught) {
-      uncertain = true;
-      failure(caught);
+      unconfirmed = fromDocument ? "document" : "message";
+      const refusal = answeredRefusal(caught);
+      if (refusal !== null) {
+        // Still `sending`, so nothing else can be submitted while the record
+        // is read. A failed read pauses as any unconfirmed submission does.
+        await resolve(
+          !refusal.wait
+            ? refusal.text
+            : fromDocument
+              ? `${refusal.text} Send it again in a moment.`
+              : `${refusal.text} Your message is kept here, send it again in a moment.`,
+        );
+        // A first send may have created its conversation before the refusal.
+        if (beganDraft && selected && !uncertain) {
+          try {
+            await listConversations();
+          } catch (listed) {
+            failure(listed);
+          }
+        }
+      } else {
+        uncertain = true;
+        failure(caught);
+      }
     } finally {
       sending = false;
       await tick();
@@ -1877,7 +1959,9 @@
               : recovered.kind === "note.remove"
                 ? "Previous note removal confirmed. No operation was repeated."
                 : "Saved acceptance recovered; no automatic resubmission.";
+        const recoveredLine = notice;
         await openConversation(recovered.conversation_id);
+        notice ||= recoveredLine;
         if (recovered.kind === "note.remove") {
           notebookOpen = true;
           view = "operations";
@@ -1973,6 +2057,60 @@
   on:keydown={newConversationKey}
 />
 
+<!-- Everything the page has to tell the person: one quiet line each, directly
+     above the message field, or at the foot of a page that has no field. The red
+     mark is kept for the one line that holds sending back until it is answered. -->
+{#snippet messageLines()}
+  {#if error && !uncertain}<p class="message-line" role="alert">{error}</p>{/if}
+  {#if notice}<p class="message-line" role="status">{notice}</p>{/if}
+  {#if streamPaused && selected}<p class="message-line" role="status">
+      Progress connection interrupted.
+      <button type="button" on:click={() => openConversation(selected)}
+        >Reconnect response</button
+      >
+    </p>{/if}
+  {#if activityError}<p class="message-line" role="status">
+      Background activity connection unavailable; idle work pauses when its
+      lease expires. {activityError}
+    </p>{/if}
+  {#if uncertain}
+    <p class="message-line" role="status">
+      <span class="held" aria-hidden="true"></span>
+      {unconfirmed === "change"
+        ? "Kejtu could not confirm that your last change was saved."
+        : "Kejtu could not confirm that your last message arrived."}
+      <button type="button" on:click={() => resolve()}>Check</button>
+      <!-- What stopped it, kept small: it helps a report, not the person. -->
+      {#if error}<span class="detail" role="alert">{error}</span>{/if}
+    </p>
+  {/if}
+  {#if onboardingError && onboarding?.status !== "available"}
+    <p class="message-line" role="status">
+      Getting-started guidance: {onboardingError}
+      <button
+        type="button"
+        disabled={onboardingBusy}
+        on:click={refreshOnboarding}>Refresh guidance</button
+      >
+    </p>
+  {/if}
+  {#if noticeStatus && workspacePage === "journal"}
+    <div class="message-line" role="status">
+      A reminder or check-in needs attention.
+      <button
+        type="button"
+        disabled={noticeActing}
+        on:click={() => chatMessages?.recover()}>Check status</button
+      >
+      {#if noticeActionAbsent}<button
+          type="button"
+          on:click={() => chatMessages?.keepUnchanged()}>Keep unchanged</button
+        >{/if}
+      <details><summary>Details</summary>{noticeStatus}</details>
+    </div>
+  {/if}
+{/snippet}
+
 <AppShell
   compact={compactMargins}
   files={!!conversationModule || !!projectFilesModule}
@@ -2004,41 +2142,13 @@
   onCreate={() => void createConversation()}
 >
   {#if state === "loading"}
-    <p class="notice">Connecting to the owned development backend…</p>
+    <p class="standby">Starting…</p>
   {:else if state === "unavailable"}
-    <p class="error">Unavailable: {error}</p>
+    <div class="standby" role="alert">
+      <p>Kejtu could not start.</p>
+      <p class="reason">{error}</p>
+    </div>
   {:else}
-    {#if error}<p class="error" role="alert">{error}</p>{/if}
-    {#if notice}<p class="notice">{notice}</p>{/if}
-    {#if streamPaused && selected}<p class="notice" role="status">
-        Progress connection interrupted.
-        <button type="button" on:click={() => openConversation(selected)}
-          >Reconnect response</button
-        >
-      </p>{/if}
-    {#if activityError}<p class="notice" role="status">
-        Background activity connection unavailable; idle work pauses when its
-        lease expires. {activityError}
-      </p>{/if}
-    {#if uncertain}
-      <p class="notice" role="status">
-        The last submission has no confirmed outcome, so sending and switching
-        are paused. Nothing is retried automatically.
-        <button type="button" on:click={resolve}>Resolve pending request</button
-        >
-      </p>
-    {/if}
-
-    {#if onboardingError && onboarding?.status !== "available"}
-      <p class="notice" role="status">
-        Getting-started guidance: {onboardingError}
-        <button
-          type="button"
-          disabled={onboardingBusy}
-          on:click={refreshOnboarding}>Refresh guidance</button
-        >
-      </p>
-    {/if}
     {#if onboarding?.status === "available"}
       <Welcome
         open={!operationsOpen}
@@ -2108,22 +2218,6 @@
       </Home>
     {/if}
     <div class="kept-chat" hidden={workspacePage !== "journal"}>
-      {#if noticeStatus}
-        <div class="notice">
-          A reminder or check-in needs attention.
-          <button
-            type="button"
-            disabled={noticeActing}
-            on:click={() => chatMessages?.recover()}>Check status</button
-          >
-          {#if noticeActionAbsent}<button
-              type="button"
-              on:click={() => chatMessages?.keepUnchanged()}
-              >Keep unchanged</button
-            >{/if}
-          <details><summary>Details</summary>{noticeStatus}</details>
-        </div>
-      {/if}
       {#if onboarding?.status === "active" && selected && selected === onboarding.conversation_id}
         <IntroductionLine
           busy={ownerBusy || onboardingBusy || onboardingUncertain}
@@ -2162,6 +2256,9 @@
       {#key `${selected}:${generation}`}
         <Transcript
           composerTools={conversationProject}
+          status={hasLines && workspacePage === "journal"
+            ? messageLines
+            : undefined}
           documentDiscussion={$documentDiscussion}
           notices={chatNotices}
           noticesDisabled={ownerBusy || noticeActionPending || noticeActing}
@@ -2346,6 +2443,9 @@
         onDiscuss={discussMaterial}
       />
     </div>
+    {#if hasLines && workspacePage !== "journal"}
+      <div class="page-lines">{@render messageLines()}</div>
+    {/if}
   {/if}
 
   <!-- Settings keeps its controllers mounted inside the shell dialog. -->
@@ -2563,28 +2663,65 @@
   .workspace-surface[hidden] {
     display: none !important;
   }
-  /* The middle column's width is the shell grid's `minmax(0, 730px)`; a second
-     cap here would silently fight it. */
-  .notice,
-  .error {
+  /* One quiet line per message: no band, the secondary text colour, and an
+     inset that puts its first letter above the draft's first letter. */
+  .message-line {
     margin: 0;
-    padding: var(--ke-space-2) var(--ke-space-4);
+    padding: 0 var(--ke-space-4);
+    color: var(--ke-text-secondary);
+    font-size: var(--ke-text-sm);
+    line-height: 1.5;
   }
-  .notice {
-    background: var(--ke-warning-soft);
-    color: var(--ke-text-primary);
+  .message-line + .message-line {
+    margin-top: var(--ke-space-1);
   }
-  .error {
-    background: var(--ke-danger-soft);
-    color: var(--ke-danger);
+  /* Only the line that holds sending back until it is answered carries a mark. */
+  .held {
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    margin-right: var(--ke-space-1);
+    border-radius: 50%;
+    background: var(--ke-danger);
+    vertical-align: 0.12em;
   }
-  .notice button {
+  .message-line button {
     margin-left: var(--ke-space-2);
-    padding: var(--ke-space-1) var(--ke-space-2);
+    padding: 1px var(--ke-space-2);
     border: 1px solid var(--ke-border-strong);
     border-radius: var(--ke-radius-sm);
     background: var(--ke-surface-raised);
     color: var(--ke-text-primary);
+    font: inherit;
     cursor: pointer;
+  }
+  .message-line button:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+  .message-line details {
+    margin-top: var(--ke-space-1);
+  }
+  .message-line .detail {
+    display: block;
+    padding-left: calc(6px + var(--ke-space-1));
+    color: var(--ke-text-tertiary);
+    font-size: var(--ke-text-xs);
+  }
+  /* Before the page exists there is nothing to attach a line to: plain text in
+     the middle of the column (the shell stretches the column for it). */
+  .standby {
+    margin: auto;
+    color: var(--ke-text-secondary);
+    font-size: var(--ke-text-base);
+    text-align: center;
+  }
+  .standby p {
+    margin: 0;
+  }
+  .standby .reason {
+    margin-top: var(--ke-space-1);
+    color: var(--ke-text-tertiary);
+    font-size: var(--ke-text-xs);
   }
 </style>

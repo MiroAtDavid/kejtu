@@ -222,10 +222,10 @@ class CourseMaterials:
     def _open(self,root,target,*,directory=False):
         """Open originals without following links; directory policy is platform-specific."""
         if sys.platform == 'win32':
-            from ..storage.files import open_regular
+            from ..safe_files import open_regular
             try:
                 if directory:
-                    from ..storage.files import held_windows_directory
+                    from ..safe_files import held_windows_directory
                     with held_windows_directory(target):
                         yield target, target.stat(follow_symlinks=False)
                 else:

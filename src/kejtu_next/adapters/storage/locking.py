@@ -6,7 +6,7 @@ This lock does not replace directory ACLs or confine noncooperating processes.
 import os
 import errno
 from pathlib import Path
-from .files import open_regular
+from ..safe_files import open_regular
 from ...core.records import Failure
 
 

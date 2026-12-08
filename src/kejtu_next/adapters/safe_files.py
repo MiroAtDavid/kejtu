@@ -2,6 +2,11 @@
 
 No ACL or permission policy is emulated. Windows inspects the opened handle and
 holds real parent directories against write/rename/delete for the handle lifetime.
+
+A shared adapter module (see ``adapters/__init__.py``). It was
+``adapters/storage/files.py`` until 7 December 2026; the tool connections and the
+skill catalogue open and replace their own files the same way, and imported it
+out of the storage family for that. It imports nothing from this package.
 """
 from contextlib import AbstractContextManager, contextmanager
 import errno

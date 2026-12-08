@@ -7,7 +7,7 @@ returns to your workspace; Escape also closes it when no save or recovery is pen
 
 | Settings page | What you can do there |
 | --- | --- |
-| Appearance | Choose a theme, spacing, profile pictures and activity animation. |
+| Appearance | Choose a theme, spacing, conversation text size, palette, profile pictures and activity animation. |
 | Models | Connect a model and adjust its settings. Under **Limits per message**, set the time and number of operations available for one message across conversations. |
 | Web | Choose a search provider and manage web access and search keys. |
 | Background work | Manage notebook tidy, reflection, interests and scheduled jobs. |

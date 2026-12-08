@@ -15,7 +15,7 @@ from .adapters.models.deepseek import DeepSeek, validate_key
 from .adapters.models.embedding import LocalEmbedding
 from .adapters.models.ollama import Ollama
 from .adapters.storage.sqlite import SqliteStore
-from .adapters.storage.files import open_regular
+from .adapters.safe_files import open_regular
 from .adapters.storage.model_settings import SavedModels
 from .adapters.models.credentials import DesktopKeyring
 from .adapters.models.session import ModelSession
@@ -350,7 +350,7 @@ def main(argv=None) -> int:
             return 0
         store = SqliteStore(args.state_dir, create=args.command == 'init')
         store.recall.embedding = LocalEmbedding()
-        model = Ollama()
+        model = Ollama(self_test=True)
         if args.command == 'send':
             profile = store.conversation(args.conversation).profile
             if provider(profile.provider).requires_key:

@@ -35,6 +35,7 @@ import stat
 
 from ...core.mcp import NAME as CONNECTION_NAME
 from ...core.skills import path as skill_path
+from ..package_launch import PLACES, RESERVED_NAMES, SHARED_ROOT, input_fields
 from .packages import local, prepare
 
 RECIPE = 'kejtu.recipe.json'
@@ -268,12 +269,11 @@ def _launch(source, own):
         return 'It needs preparation: the way this tool is started is not readable.'
     def place(text):
         for spelling in own:
-            text = text.replace(spelling, '${PLUGIN_ROOT}')
+            text = text.replace(spelling, PLACES[0])
         return text
     args, env, cwd = [place(a) for a in args], {k: place(v) for k, v in env.items()}, None if cwd is None else place(cwd)
     inputs = source.get('inputs')
     if inputs is not None:
-        from ..mcp.config import input_fields
         try:
             input_fields(inputs)
         except ValueError:
@@ -284,14 +284,13 @@ def _launch(source, own):
             if env.get(field['name']) != '${' + field['name'] + '}':
                 return 'Each account field must bind its complete environment value.'
             env[field['name']] = ''
-    from ..mcp.files import SHARED_ROOT
     # Folder authority comes from Files, not from package input or ambient env.
     # Only whole argument/environment values may request the existing root.
     if (any(SHARED_ROOT in value and value != SHARED_ROOT for value in [*args, *env.values()])
             or cwd is not None and SHARED_ROOT in cwd):
         return 'A shared-folder root must occupy a complete argument or environment value.'
     texts = [*args, *env.values(), *([cwd] if cwd is not None else [])]
-    asked = sorted({name for text in texts for name in re.findall(r'\$\{([^}]*)\}', text)} - {'PLUGIN_ROOT', 'PLUGIN_DATA', 'KEJTU_SHARED_ROOT'})
+    asked = sorted({name for text in texts for name in re.findall(r'\$\{([^}]*)\}', text)} - set(RESERVED_NAMES))
     if asked:
         return f'It needs a setting filled in ({_cut(asked[0], 80)}), which a package cannot carry yet.'
     if (any(len(a.encode()) > 4096 for a in args) or any(len(k.encode()) > 80 or len(v.encode()) > 8192 for k, v in env.items())

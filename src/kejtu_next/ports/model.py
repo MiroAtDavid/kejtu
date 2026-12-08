@@ -21,11 +21,15 @@ class StreamingModel(Protocol):
 
 class RuntimeContextCapability(Protocol):
     async def context_capability(self, profile: Profile, deadline: float) -> bool:
-        """Optional metadata-only verification; strict True permits bounded probing.
+        """Optional runtime verification; strict True permits bounded probing.
 
-        Unknown runtime/profile combinations return False, not a token estimate.
-        Use the inherited deadline and release owned IO on cancellation. The
-        adapter must reverify requests marked require_context_rejection before
-        generation; this observation cannot become durable configuration.
+        Metadata-only for a characterized combination. An adapter may instead
+        collect its own evidence with one synthetic request that holds no user
+        content (CONTEXT-POLICY.md, 6 December 2026). Unknown runtime/profile
+        combinations return False, not a token estimate. Use the inherited
+        deadline and release owned IO on cancellation. The adapter must reverify
+        requests marked require_context_rejection before generation; an
+        observation may live in the adapter's memory but cannot become durable
+        configuration.
         """
         ...

@@ -250,6 +250,30 @@
   display: flex;
   flex-direction: column;
 }
+/* A page without a message field shows what the window has to say at its
+   foot, on the chat's width, and stays in view on a long page. Before the page
+   exists, the same stretch lets one plain sentence rest in the middle. */
+.column-middle:has(> .page-lines),
+.column-middle:has(> .standby) {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+}
+/* A page that centres itself with auto margins would shrink to nothing in the
+   stretched column; it keeps the column's width. */
+.column-middle:has(> .page-lines) > .collection-page {
+  width: 100%;
+}
+.page-lines {
+  position: sticky;
+  bottom: 0;
+  z-index: 4;
+  width: 100%;
+  max-width: 730px;
+  margin: auto auto 0;
+  padding-block: var(--ke-space-3);
+  background: var(--ke-surface);
+}
 .kept-chat:not([hidden]) {
   display: flex;
   flex: 1;

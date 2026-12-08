@@ -246,7 +246,9 @@ class TurnService:
             async with asyncio.timeout_at(ledger.deadline):
                 # Verification consumes this turn's existing time allowance and is
                 # inside terminal-outcome handling. Never cache a capability across
-                # turns/restarts or let cancelled metadata leave a running row.
+                # turns/restarts here or let cancelled metadata leave a running row;
+                # an adapter that remembers its own observation rechecks it against
+                # the runtime on every call.
                 stage = 'context_capability'
                 ledger.accounting.provider_first = await self._context_capability(conversation.profile, ledger.deadline)
                 stage = 'context'

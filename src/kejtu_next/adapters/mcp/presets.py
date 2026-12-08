@@ -8,7 +8,7 @@ from pathlib import Path
 import sys
 
 from .config import connection
-from .files import SHARED_ROOT
+from ..package_launch import SHARED_ROOT
 from ...core.records import Failure
 
 

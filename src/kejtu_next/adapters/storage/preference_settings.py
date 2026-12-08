@@ -1,7 +1,7 @@
 """Local recall sensitivity, separate from model budgets and memory authority."""
 import json
 import os
-from .files import open_regular, atomic_write
+from ..safe_files import open_regular, atomic_write
 from ...core.preferences import STRENGTHS
 from ...core.records import Failure
 
