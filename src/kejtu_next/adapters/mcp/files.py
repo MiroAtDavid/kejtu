@@ -133,6 +133,7 @@ def bind_shared_environment(row):
 class Files:
     def __init__(self, host):
         self.host=host
+        self.suggested_workspace = Path.home() / 'Kejtu'
 
     @property
     def private(self):return self.host.connections.path.parent.resolve()
@@ -263,7 +264,7 @@ class Files:
             access['terminal_access'] = terminal_access(shared, terminal, fixed)
         return dict(revision=value['revision'],configured='files' in value,enabled=config['enabled'],
             workspace=config['workspace'],folders=config['folders'],servers=config['servers'],
-            suggested_workspace=str(Path.home()/'Kejtu'),home=str(Path.home()),documents=str(Path.home()/'Documents'),
+            suggested_workspace=str(self.suggested_workspace),home=str(Path.home()),documents=str(Path.home()/'Documents'),
             runtime_available=available,locations=rows,tools=tools,connection_read_folders=dependencies,
             **access)
 

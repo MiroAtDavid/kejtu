@@ -4,7 +4,7 @@ import hashlib
 import time
 import uuid
 
-from ..core.records import Failure, Reply
+from ..core.records import Failure, ModelProgress, Reply
 
 
 class ForegroundStream:
@@ -16,6 +16,7 @@ class ForegroundStream:
         self.revision = 0
         self.call = 0
         self.phase = 'preparing'
+        self.compacted_until = None
         self.action = {}
         self.recent_tools = deque(maxlen=6)
         self.action_started = clock()
@@ -34,6 +35,7 @@ class ForegroundStream:
         self.closed = False
         self.call = 0
         self.recent_tools.clear()
+        self.compacted_until = None
         self._reset('preparing')
 
     def _reset(self, phase, *, retain=False):
@@ -91,7 +93,7 @@ class ForegroundStream:
                 self.partial_valid = False
                 self.revision += 1
                 self.content_epoch = uuid.uuid4().hex
-            elif event.kind == 'phase' and event.text in ('thinking', 'tools', 'finishing'):
+            elif event.kind == 'phase' and event.text in ModelProgress.PHASES:
                 self._phase(event.text)
                 if event.text == 'tools':
                     self.partial_valid = False
@@ -143,6 +145,13 @@ class ForegroundStream:
         self._phase(phase, identifiers, restart=True)
         self.revision += 1
 
+    def compacted(self, turn_id):
+        # A checkpoint can arrive fully formed between polls. Keep a brief
+        # confirmation across the next call without changing its phase or clock.
+        if self.turn_id == turn_id and not self.closed:
+            self.compacted_until = self.clock() + 3
+            self.revision += 1
+
     def partial(self, turn_id):
         if self.turn_id == turn_id and self.body and self.partial_valid and not self.narration:
             return Reply(self.body.decode('utf-8'), 'interrupted')
@@ -183,13 +192,16 @@ class ForegroundStream:
             except UnicodeError:
                 raise Failure('invalid_offset', 'Stream position splits a Unicode character.') from None
             end = offset + len(content.encode('utf-8'))
+            active = row['status'] == 'running' and not self.closed
+            now = self.clock()
             return {'turn_id': row['id'], 'conversation_id': row['conversation_id'],
                     'epoch': current, 'revision': self.revision, 'reset': reset,
                     'mode': 'live', 'phase': self.phase, 'status': row['status'],
-                    **({'activity': dict(self.action, elapsed_seconds=int(self.clock() - self.action_started))}
-                       if row['status'] == 'running' and not self.closed else {}),
+                    **({'activity': dict(self.action, elapsed_seconds=int(now - self.action_started))} if active else {}),
+                    **({'context_compacted': True}
+                       if active and self.compacted_until is not None and now < self.compacted_until else {}),
                     **({'recent_tools': [dict(tool, count=count) for tool, count in self.recent_tools]}
-                       if row['status'] == 'running' and not self.closed and self.recent_tools else {}),
+                       if active and self.recent_tools else {}),
                     'offset': offset, 'end': end, 'total_bytes': len(self.body),
                     'content': content, 'caught_up': end == len(self.body),
                     'body_id': body_id, 'sha256': final['sha256'] if final else None}

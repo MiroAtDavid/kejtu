@@ -80,7 +80,7 @@ class McpSession:
             try:
                 self.check_permissions()
                 await self.host.keep_terminal(self.cid, connection, self.settings['revision'],
-                                              self.terminal_deadline, self.check_permissions)
+                                              self.terminal_deadline, self.check_permissions, turn_id=self.tid)
                 del self.connections[TERMINAL_SERVER]
             except Failure:
                 pass  # Revoked eligibility closes normally below.

@@ -1,6 +1,6 @@
 // This process owns one private page. Only the host pipe can supply project files.
 'use strict';
-const { createHash } = require('node:crypto');
+const { input: inputPage, capturePage } = require('./page_tools.cjs');
 const readline = require('node:readline');
 const { chromium } = require(process.argv[2]);
 
@@ -51,7 +51,7 @@ async function main() {
         'referrer-policy': 'no-referrer', 'cache-control': 'no-store' }, body: Buffer.from(result.data, 'base64') });
     } catch { await route.abort().catch(() => {}); }
   });
-  let lastDigest = '';
+  const capture = capturePage(page);
   async function render(command) {
     switch (command.action) {
       case 'open':
@@ -60,30 +60,7 @@ async function main() {
         await page.goto(origin + '/' + command.path.split('/').map(encodeURIComponent).join('/'),
           { waitUntil: 'load', timeout: 8000 });
         break;
-      case 'resize':
-        await page.setViewportSize({ width: command.width, height: command.height });
-        await page.emulateMedia({ colorScheme: command.theme, reducedMotion: command.motion });
-        break;
-      case 'pointer':
-        await page.mouse.move(command.x, command.y);
-        if (command.phase === 'down') await page.mouse.down();
-        if (command.phase === 'up') await page.mouse.up();
-        break;
-      case 'click':
-        await page.mouse.click(command.x, command.y);
-        break;
-      case 'scroll':
-        await page.mouse.move(command.x, command.y);
-        await page.mouse.wheel(command.dx, command.dy);
-        break;
-      case 'key':
-        await page.keyboard.press(command.key);
-        break;
-      case 'text':
-        await page.keyboard.type(command.text);
-        break;
-      case 'frame': break;
-      default: throw new Error('Unsupported preview input');
+      default: await inputPage(page, command);
     }
     if (command.capture) {
       // Wheel input can finish before Chromium has painted the newly visible tiles.
@@ -94,20 +71,7 @@ async function main() {
     const url = new URL(page.url());
     if (url.origin !== origin) throw new Error('Open a page in this project to continue.');
     const frame = { ...page.viewportSize(), path: decodeURIComponent(url.pathname.slice(1)) };
-    if (command.capture === false) return frame;
-    // The displayed frame and the image offered to chat are the same bytes.
-    let bytes = await page.screenshot({ type: 'png', scale: 'css', caret: 'initial', timeout: 4000 });
-    let mime = 'image/png';
-    if (bytes.length > 1400000) {
-      mime = 'image/jpeg';
-      bytes = await page.screenshot({ type: 'jpeg', quality: 65, scale: 'css', caret: 'initial', timeout: 4000 });
-    }
-    if (bytes.length > 1400000) throw new Error('Make the preview pane smaller and try again.');
-    if (command.capture && page.url() !== url.href) throw new Error('The page navigated during capture.');
-    const digest = createHash('sha256').update(bytes).digest('hex');
-    if (command.capture || digest !== lastDigest) frame.image = 'data:' + mime + ';base64,' + bytes.toString('base64');
-    lastDigest = digest;
-    return frame;
+    return capture(frame, url, command);
   }
   const input = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
   let work = Promise.resolve();

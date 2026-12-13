@@ -26,6 +26,10 @@ PRESERVED = ThinkingPolicy('preserved', (True, False), True)
 OPENAI = ThinkingPolicy('responses', ('low', 'medium', 'high', 'xhigh', 'max'), 'medium')
 ANTHROPIC = ThinkingPolicy('anthropic', ('low', 'medium', 'high', 'xhigh', 'max'), 'medium')
 OPENAI_LUNA = ThinkingPolicy('responses', (False, 'low', 'medium', 'high', 'xhigh', 'max'), 'medium')
+RESPONSES_MODELS = (
+    ('gpt-6.3-astra', OPENAI), ('gpt-6.2-sol', OPENAI), ('gpt-6.2-astra', OPENAI),
+    ('gpt-6.1-sol', OPENAI), ('gpt-6-astra', OPENAI), ('gpt-6-luna', OPENAI_LUNA),
+)
 
 
 @dataclass(frozen=True)
@@ -103,8 +107,7 @@ PROVIDERS = MappingProxyType({p.id: p for p in (
              preserve_reasoning=True, rejects_context_overflow=True),
     Provider('openai', 'OpenAI', 'https://api.openai.com/v1', 'responses',
              'gpt-6.1-sol', 65536, 16384, OPENAI,
-             models=(('gpt-6.2-sol', OPENAI), ('gpt-6.2-astra', OPENAI),
-                     ('gpt-6.1-sol', OPENAI), ('gpt-6-astra', OPENAI), ('gpt-6-luna', OPENAI_LUNA)),
+             models=RESPONSES_MODELS,
              preserve_reasoning=True, rejects_context_overflow=True,
              reasoning_state_format='openai_responses_v1'),
     Provider('anthropic', 'Anthropic', 'https://api.anthropic.com/v1', 'anthropic',
@@ -115,8 +118,7 @@ PROVIDERS = MappingProxyType({p.id: p for p in (
              reasoning_state_format='anthropic_messages_v1'),
     Provider('chatgpt', 'ChatGPT plan', 'https://api.openai.com/v1', 'responses',
              'gpt-6.1-sol', 240000, 16384, OPENAI,
-             models=(('gpt-6.2-sol', OPENAI), ('gpt-6.2-astra', OPENAI),
-                     ('gpt-6.1-sol', OPENAI), ('gpt-6-astra', OPENAI), ('gpt-6-luna', OPENAI_LUNA)),
+             models=RESPONSES_MODELS,
              preserve_reasoning=True, rejects_context_overflow=True,
              reasoning_state_format='chatgpt_responses_v1', subscription=True),
 )})

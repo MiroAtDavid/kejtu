@@ -8,7 +8,7 @@ from urllib.request import ProxyHandler, Request as HttpRequest, build_opener
 from ...core.records import Failure, ModelProgress, Profile, Reply, Request
 from ...core.reference import tool_schema
 from ...core.tools import schemas
-from ._transport import NoRedirect, request_bytes, worker as transport_worker
+from ._transport import NoRedirect, measure_wire, request_bytes, worker as transport_worker
 from ._tools import decode_calls, wire_messages
 from ._streaming import chat_completion_stream
 from ._secrets import CredentialText, validate_key, credential_echo
@@ -64,7 +64,13 @@ def decode_reply(body: bytes, *, allow_tools: bool = False, names=('read_referen
                     or counts[1] is not None and thought_count > counts[1]):
                 raise ValueError('invalid reasoning counter')
         # completion_tokens already includes reasoning; never add its breakdown.
-        return Reply(text or '', finish, reasoning or '', counts[0], counts[1], calls)
+        input_details = usage.get('prompt_tokens_details')
+        cached = usage.get('prompt_cache_hit_tokens') if provider_id == 'deepseek' else None
+        if cached is None and isinstance(input_details, dict):
+            cached = input_details.get('cached_tokens')
+        if type(cached) is not int or counts[0] is None or not 0 <= cached <= counts[0]:
+            cached = None
+        return Reply(text or '', finish, reasoning or '', counts[0], counts[1], calls, cached_input_tokens=cached)
     except Failure:
         raise
     except (ValueError, TypeError, KeyError, UnicodeError) as error:
@@ -93,7 +99,7 @@ class ChatCompletions:
         body = await request_bytes(request, 'kejtu_next.adapters.models.chat_completions', self.spec.label,
                                    spawn=self.spawn, api_key=self._api_key, progress=progress)
         names = tuple(s['function']['name'] for s in schemas(history=True, reference=request.reference, memory=request.memory,
-                      notes=request.notes, notes_write=request.notes_write,hybrid=request.hybrid_memory,tasks=request.tasks,notebook_only=request.notebook_only,web_only=request.web_only,reminders=request.reminders,people=request.people,people_write=request.people_write,web=request.web,web_provider=request.web_provider,mcp=request.mcp,skills=request.skills,workspace=request.workspace)) if request.history else ('read_reference',)
+                      notes=request.notes, notes_write=request.notes_write,hybrid=request.hybrid_memory,tasks=request.tasks,notebook_only=request.notebook_only,web_only=request.web_only,reminders=request.reminders,people=request.people,people_write=request.people_write,web=request.web,web_provider=request.web_provider,mcp=request.mcp,skills=request.skills,workspace=request.workspace,host_development=request.host_development)) if request.history else ('read_reference',)
         reply = decode_reply(body, allow_tools=request.allow_tool_calls, names=names, maximum=request.operation_limit, provider_id=self.spec.id)
         # JSON wire escapes are already decoded. Also check one layer of supported
         # literal escapes in each field; arbitrary encoded secrets are not covered.
@@ -133,11 +139,12 @@ def exchange(packet: dict, *, opener=None, progress=None) -> bytes:
         payload.update(stream=True, stream_options={'include_usage': True})
     if packet.get('tools'):
         payload['tools'] = schemas(history=True, reference=packet.get('reference', False), memory=packet.get('memory', False),
-                                  notes=packet.get('notes', False), notes_write=packet.get('notes_write', False),hybrid=packet.get('hybrid_memory',False),tasks=packet.get('tasks',False),notebook_only=packet.get('notebook_only',False),web_only=packet.get('web_only',False),reminders=packet.get('reminders',False),people=packet.get('people',False),people_write=packet.get('people_write',False),web=packet.get('web',False),web_provider=packet.get('web_provider','searxng'),mcp=packet.get('mcp',False),skills=packet.get('skills',False),workspace=packet.get('workspace',False)) if packet.get('history') else [tool_schema()]
+                                  notes=packet.get('notes', False), notes_write=packet.get('notes_write', False),hybrid=packet.get('hybrid_memory',False),tasks=packet.get('tasks',False),notebook_only=packet.get('notebook_only',False),web_only=packet.get('web_only',False),reminders=packet.get('reminders',False),people=packet.get('people',False),people_write=packet.get('people_write',False),web=packet.get('web',False),web_provider=packet.get('web_provider','searxng'),mcp=packet.get('mcp',False),skills=packet.get('skills',False),workspace=packet.get('workspace',False),host_development=packet.get('host_development',False)) if packet.get('history') else [tool_schema()]
         payload['tool_choice'] = 'auto' if packet.get('allow_tool_calls') else 'none'
     encoded = json.dumps(payload, ensure_ascii=False).encode('utf-8')
     if len(encoded) > 48 * 1024 * 1024:
         raise Failure('request_size', 'The provider request is too large. Continue with fewer document pages or smaller images.')
+    measure_wire(packet, payload, 'messages')
     request = HttpRequest(profile.endpoint.rstrip('/') + '/chat/completions',
         data=encoded,
         headers={'Content-Type': 'application/json', 'Accept-Encoding': 'identity',

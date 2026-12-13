@@ -7,6 +7,7 @@
     Lookup,
     NotebookItem,
     NoteRevision,
+    PreferenceChoice,
     Results,
   } from "$lib/api/wire.generated";
 
@@ -15,6 +16,8 @@
   export let locked = false;
   export let onAccess: () => void = () => {};
   export let onRemoved: () => void = () => {};
+  export let removalTarget: PreferenceChoice | null = null;
+  export let onCancelRemoval: () => void = () => {};
 
   let items: NotebookItem[] = [];
   let collection: "current" | "historical" = "current";
@@ -159,9 +162,9 @@
   }
 
   async function previewRemoval(more = false) {
-    if (!selected || loading || locked || busy) return;
+    const target = removalTarget?.note_id ?? selected?.note_id;
+    if (!target || loading || locked || busy) return;
     const token = ++generation;
-    const target = selected.note_id;
     const previous = more ? preview : null;
     preview = previous;
     confirmed = false;
@@ -177,6 +180,7 @@
       if (destroyed || token !== generation) return;
       if (
         page.note_id !== target ||
+        (removalTarget && page.head_revision !== removalTarget.revision_id) ||
         (previous &&
           (page.preview_token !== previous.preview_token ||
             page.head_revision !== previous.head_revision ||
@@ -220,6 +224,8 @@
   }
 
   async function removed() {
+    // The Settings callback clears its target synchronously.
+    const fromPreferences = !!removalTarget;
     clearView();
     intent = null;
     uncertain = false;
@@ -229,7 +235,7 @@
     loading = false;
     // Drop content before issuing any follow-up read; a refresh failure cannot
     // turn an acknowledged removal into an ambiguous mutation or restore a cache.
-    await list();
+    if (!fromPreferences) await list();
   }
 
   async function remove() {
@@ -298,7 +304,7 @@
         loading = false;
         notice =
           "No recorded removal. Nothing was retried. Refresh and preview again if you still want to remove the note.";
-        await list();
+        if (!removalTarget) await list();
       }
     } catch (caught) {
       if (!destroyed) {
@@ -311,7 +317,8 @@
   }
 
   onMount(() => {
-    void refresh();
+    if (removalTarget) void previewRemoval();
+    else void refresh();
     return () => {
       destroyed = true;
       generation++;
@@ -320,38 +327,47 @@
 </script>
 
 <section class="notebook" aria-label="Notebook">
-  <h3>Notes</h3>
-  <p class="panel-intro muted">Notes available to this conversation.</p>
-  <div class="actions">
-    <button
-      disabled={loading || locked || busy}
-      on:click={() => {
-        if (!loading && !locked && !busy) onAccess();
-      }}>Privacy &amp; access</button
-    >
-    <button disabled={loading || locked || busy} on:click={refresh}
-      >Refresh notes</button
-    >
-  </div>
-  {#if hasHistorical || collection === "historical"}<label
-      >Collection
-      <select
-        use:choiceSelect={collection}
-        value={collection}
+  {#if removalTarget}
+    <h3>Delete preference from notebook</h3>
+    {#if !preview && !locked && !loading}
+      <button on:click={onCancelRemoval}>Back to preferences</button>
+    {/if}
+  {:else}
+    <h3>Notes</h3>
+    <p class="panel-intro muted">Notes available to this conversation.</p>
+    <div class="actions">
+      <button
         disabled={loading || locked || busy}
-        on:change={changeCollection}
+        on:click={() => {
+          if (!loading && !locked && !busy) onAccess();
+        }}>Privacy &amp; access</button
       >
-        <option value="current">Current notebook</option>
-        <option value="historical">Old notebook · historical</option>
-      </select>
-    </label>{/if}
-  {#if collectionError}<p class="error" role="alert">{collectionError}</p>{/if}
-  {#if collection === "historical"}
-    <p class="muted">
-      Original notes from the old app. Read-only; dates and plans describe that
-      time. Kejtu can recall these and keep useful material in a new current
-      note.
-    </p>
+      <button disabled={loading || locked || busy} on:click={refresh}
+        >Refresh notes</button
+      >
+    </div>
+    {#if hasHistorical || collection === "historical"}<label
+        >Collection
+        <select
+          use:choiceSelect={collection}
+          value={collection}
+          disabled={loading || locked || busy}
+          on:change={changeCollection}
+        >
+          <option value="current">Current notebook</option>
+          <option value="historical">Old notebook · historical</option>
+        </select>
+      </label>{/if}
+    {#if collectionError}<p class="error" role="alert">
+        {collectionError}
+      </p>{/if}
+    {#if collection === "historical"}
+      <p class="muted">
+        Original notes from the old app. Read-only; dates and plans describe
+        that time. Kejtu can recall these and keep useful material in a new
+        current note.
+      </p>
+    {/if}
   {/if}
   {#if busy}<p>
       Notebook actions are paused while a conversation operation is active.
@@ -361,11 +377,16 @@
   {#if uncertain}<button disabled={loading} on:click={resolve}
       >Check removal outcome</button
     >{/if}
-  {#if loading}<p role="status">Loading…</p>{/if}
-  {#if !selected && !loading && !error && !uncertain && items.length === 0}<p>
+  {#if loading}<p role="status">
+      {removalTarget && !selected && !uncertain
+        ? "Checking the notebook and retained copies…"
+        : "Loading…"}
+    </p>{/if}
+  {#if !removalTarget && !selected && !loading && !error && !uncertain && items.length === 0}<p
+    >
       No notes available in this collection.
     </p>{/if}
-  {#if !selected}
+  {#if !selected && !removalTarget}
     <ul class="notes">
       {#each items as item (item.note_id)}
         <li>
@@ -379,7 +400,9 @@
               >{/if}
             <span class="preview">{item.preview}</span>
             {#if item.note?.preference_scope}<small
-                >Applies when: {item.note.preference_scope}</small
+                >{item.note.basis === "observation"
+                  ? "Observed pattern · "
+                  : "Applies when: "}{item.note.preference_scope}</small
               >{/if}
             {#if item.note}<small
                 >{item.note.purpose.replaceAll("_", " ")}{item.note
@@ -404,25 +427,30 @@
         on:click={() => list(true)}>More notes</button
       >{/if}
   {:else}
-    <div class="heading">
-      <button
-        disabled={loading || locked || busy}
-        on:click={() => {
-          selected = null;
-          body = null;
-          preview = null;
-          confirmed = false;
-        }}>All notes</button
-      >
-      {#if collection === "current"}<button
+    {#if removalTarget && preview}
+      {#if removalTarget.title}<strong>{removalTarget.title}</strong>{/if}
+      <pre aria-label="Current preference">{removalTarget.text}</pre>
+    {:else if selected}
+      <div class="heading">
+        <button
           disabled={loading || locked || busy}
-          on:click={() => previewRemoval()}>Preview removal</button
-        >{/if}
-    </div>
-    <p class="identity">
-      {body?.author === "user" ? "Your memory" : "Note"}
-      {selected.note_id}<br />Revision {selected.revision_id}
-    </p>
+          on:click={() => {
+            selected = null;
+            body = null;
+            preview = null;
+            confirmed = false;
+          }}>All notes</button
+        >
+        {#if collection === "current"}<button
+            disabled={loading || locked || busy}
+            on:click={() => previewRemoval()}>Preview removal</button
+          >{/if}
+      </div>
+      <p class="identity">
+        {body?.author === "user" ? "Your memory" : "Note"}
+        {selected.note_id}<br />Revision {selected.revision_id}
+      </p>
+    {/if}
     {#if body}
       {#if body.historical_note}
         <h3>{body.historical_note.title}</h3>
@@ -435,7 +463,12 @@
       {#if body.note}
         {#if body.note.title}<h3>{body.note.title}</h3>{/if}
         {#if body.note.preference_scope}<p class="muted">
-            Applies when: {body.note.preference_scope}
+            {#if body.note.basis === "observation"}
+              Observed pattern · {body.note.preference_scope}. Automatic recall
+              stops after 90 days without fresh evidence.
+            {:else}
+              Applies when: {body.note.preference_scope}
+            {/if}
           </p>{/if}
         <p>
           {body.note.purpose.replaceAll("_", " ")}{body.note.thread_status
@@ -486,19 +519,34 @@
     {#if preview}
       <section class="removal" aria-label="Removal preview">
         <h3>Remove this whole note?</h3>
-        <p>
-          This removes all {preview.total_revisions} retained revisions ({preview.total_bytes}
-          UTF-8 bytes), their active bodies and search projections. There is no undo
-          in this app. Surviving independent notes are not removed or rewritten.
-        </p>
-        <p>
-          Known copies can block removal. This does not promise erasure from
-          backups or detection of every paraphrase.
-        </p>
-        <p>
-          {preview.revisions.length} of {preview.total_revisions} revision entries
-          loaded. Select an entry to read its exact text.
-        </p>
+        {#if removalTarget}
+          <p>
+            This permanently removes {preview.total_revisions === 1
+              ? "the note"
+              : `all ${preview.total_revisions} revisions`} from your notebook. Other
+            notes and backups stay unchanged. There’s no undo.
+          </p>
+          {#if preview.total_revisions > 1}
+            <p>
+              {preview.revisions.length} of {preview.total_revisions} revisions loaded.
+              Select one to read it.
+            </p>
+          {/if}
+        {:else}
+          <p>
+            This removes all {preview.total_revisions} retained revisions ({preview.total_bytes}
+            UTF-8 bytes), their active bodies and search projections. There is no
+            undo in this app. Surviving independent notes are not removed or rewritten.
+          </p>
+          <p>
+            Known copies can block removal. This does not promise erasure from
+            backups or detection of every paraphrase.
+          </p>
+          <p>
+            {preview.revisions.length} of {preview.total_revisions} revision entries
+            loaded. Select an entry to read its exact text.
+          </p>
+        {/if}
         <ul class="revisions">
           {#each preview.revisions as revision (revision.revision_id)}
             <li>
@@ -542,6 +590,7 @@
             on:click={() => {
               preview = null;
               confirmed = false;
+              if (removalTarget) onCancelRemoval();
             }}>Cancel removal</button
           >
         </div>

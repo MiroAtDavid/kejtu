@@ -101,6 +101,9 @@ class MemoryStore:
             raise Failure('memory_integrity','The saved memory has ambiguous workspace provenance.')
         return self.store._history.workspace_context(rows[0][0],ledger) if rows else {}
 
+    def always_preferences(self, snapshot, ledger):
+        return self.preference_settings.admitted(snapshot, ledger)
+
     def automatic_query(self, snapshot, question, ledger):
         return self.store.recall.automatic_query(snapshot,question,ledger)
 

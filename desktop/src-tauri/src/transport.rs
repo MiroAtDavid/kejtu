@@ -36,6 +36,8 @@ pub async fn exchange(port: u16, token: &str, request: &Value) -> Result<Value, 
                 75
             }
             Some("models.check") => 8, // Metadata adapter has a five-second bound.
+            // Whole-note removal checks the active archive for up to 16 seconds.
+            Some("note.removal.preview") | Some("note.remove") => 20,
             _ => 5,
         }))
         .build()

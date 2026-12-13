@@ -3,17 +3,28 @@
   import { imageBytes } from "$lib/features/chat/images";
   import {
     PREVIEW_CHAT,
+    browserSession,
     previewSession,
     type PreviewEvent,
+    mergePreviewInput,
     type PreviewFrame,
     type PreviewImage,
+    type PreviewLink,
     type ShowPreview,
   } from "./html-preview";
 
-  export let courseId: string;
-  export let file: string;
-  export let sha256: string;
+  export let courseId = "";
+  export let file = "";
+  export let sha256 = "";
+  export let link: PreviewLink | undefined = undefined;
   export let onReady: (ready: boolean) => void = () => {};
+  export let browserUrl = "";
+  export let visible = true;
+  export let onLocation: (
+    frame: PreviewFrame,
+    navigation: boolean,
+  ) => void = () => {};
+  export let onFailure: (cause: unknown) => void = () => {};
 
   const showInChat = getContext<ShowPreview | undefined>(PREVIEW_CHAT);
   let surface: HTMLCanvasElement;
@@ -29,10 +40,7 @@
     sharing = false;
   let sizeKey = "",
     dragging = false;
-  let scrollX = 0,
-    scrollY = 0,
-    scrollTimer: ReturnType<typeof setTimeout> | undefined;
-  let scrollPoint = { x: 0, y: 0 };
+  let settle: ReturnType<typeof setTimeout> | undefined;
   let viewport = { width: 0, height: 0 };
   let target = { width: 0, height: 0 };
 
@@ -47,9 +55,10 @@
     );
   }
 
-  async function paint(frame: PreviewFrame) {
+  async function paint(frame: PreviewFrame, navigation = false) {
     if (!frame.image) {
       if (shown) shown = { ...shown, path: frame.path };
+      if (frame.url) onLocation(frame, navigation);
       onReady(ready());
       return;
     }
@@ -64,21 +73,25 @@
       throw Error("The preview frame changed size unexpectedly.");
     const ctx = surface.getContext("2d");
     if (!ctx) throw Error("The preview display is unavailable.");
-    surface.width = frame.width;
-    surface.height = frame.height;
+    if (surface.width !== frame.width) surface.width = frame.width;
+    if (surface.height !== frame.height) surface.height = frame.height;
     ctx.drawImage(image, 0, 0);
     viewport = { width: frame.width, height: frame.height };
     shown = { path: frame.path, image: frame.image };
+    if (frame.url) onLocation(frame, navigation);
     onReady(ready());
+  }
+  export function navigate(event: PreviewEvent) {
+    if (!browserUrl || stopped || failed || sharing) return false;
+    onReady(false);
+    error = "";
+    send(event);
+    return true;
   }
   function send(event: PreviewEvent) {
     if (stopped || failed) return;
-    // Keep only the latest consecutive resize waiting for Chromium. Input in
-    // between must still run at the size it was sent for.
-    if (event.action === "resize" && lastQueued?.action === "resize") {
-      Object.assign(lastQueued, event);
-      return;
-    }
+    clearTimeout(settle);
+    if (lastQueued && mergePreviewInput(lastQueued, event)) return;
     lastQueued = event;
     queued++;
     chain = chain
@@ -86,11 +99,18 @@
         if (lastQueued === event) lastQueued = undefined;
         if (stopped || failed) return;
         const frame = await request(event);
-        if (!stopped) await paint(frame);
+        if (!stopped)
+          await paint(
+            frame,
+            ["open", "navigate", "back", "forward", "reload"].includes(
+              event.action,
+            ),
+          );
       })
       .catch((cause) => {
         if (stopped) return;
         failed = true;
+        onFailure(cause);
         shown = undefined;
         surface
           .getContext("2d")
@@ -100,6 +120,20 @@
       })
       .finally(() => {
         queued--;
+        // A wheel event can finish before the new pixels have been composited.
+        // Pick up the settled view promptly, without polling faster while idle.
+        if (
+          !queued &&
+          !stopped &&
+          !failed &&
+          event.action !== "frame" &&
+          event.action !== "text"
+        ) {
+          settle = setTimeout(() => {
+            if (visible && shown && !sharing && !document.hidden)
+              send({ action: "frame" });
+          }, 55);
+        }
       });
   }
   function size() {
@@ -123,13 +157,20 @@
     };
     const key = JSON.stringify(dimensions);
     if (key === sizeKey) return;
-    if (scrollTimer !== undefined) flushScroll();
     target = dimensions;
     onReady(false);
     send(
       sizeKey
         ? { action: "resize", ...dimensions }
-        : { action: "open", sha256, ...dimensions },
+        : {
+            action: "open",
+            ...(browserUrl
+              ? { url: browserUrl }
+              : link
+                ? { version_id: link.version }
+                : { sha256 }),
+            ...dimensions,
+          },
     );
     sizeKey = key;
   }
@@ -156,7 +197,6 @@
       (phase !== "move" && event.button !== 0)
     )
       return;
-    if (phase === "move" && queued) return;
     if (phase === "down") {
       dragging = true;
       surface.focus({ preventScroll: true });
@@ -175,17 +215,15 @@
       event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? target.height : 1;
     const delta = (n: number) =>
       Math.max(-16384, Math.min(16384, Math.round(n)));
-    scrollX = delta(scrollX + event.deltaX * unit);
-    scrollY = delta(scrollY + event.deltaY * unit);
-    scrollPoint = point(event.clientX, event.clientY);
-    if (scrollTimer === undefined) scrollTimer = setTimeout(flushScroll, 25);
-  }
-  function flushScroll() {
-    clearTimeout(scrollTimer);
-    scrollTimer = undefined;
-    if (scrollX || scrollY)
-      send({ action: "scroll", ...scrollPoint, dx: scrollX, dy: scrollY });
-    scrollX = scrollY = 0;
+    const dx = delta(event.deltaX * unit),
+      dy = delta(event.deltaY * unit);
+    if (dx || dy)
+      send({
+        action: "scroll",
+        ...point(event.clientX, event.clientY),
+        dx,
+        dy,
+      });
   }
   function keyboard(event: KeyboardEvent) {
     if (!shown || sharing || event.isComposing) return;
@@ -195,7 +233,7 @@
       event.stopPropagation();
       container
         .closest("section.source-pane")
-        ?.querySelector<HTMLButtonElement>("[data-preview-mode]")
+        ?.querySelector<HTMLElement>("[data-preview-mode]")
         ?.focus();
       return;
     }
@@ -231,8 +269,8 @@
     send({ action: "key", key: [...modifiers, event.key].join("+") });
   }
   export async function share() {
-    if (!ready() || !showInChat || stopped) return;
-    flushScroll();
+    if (!ready() || !showInChat || stopped || !visible) return;
+    const displayed = shown;
     sharing = true;
     onReady(false);
     error = "";
@@ -240,8 +278,10 @@
       await showInChat(async (allowance) => {
         await chain;
         const frame = shown;
-        if (stopped || failed || !frame)
+        if (stopped || failed || !frame || !visible)
           throw Error("Reopen the preview before sharing.");
+        if (browserUrl && frame.image !== displayed?.image)
+          throw Error("The page changed. Choose Show Kejtu again.");
         // Encode the already displayed pixels. The page may have changed since this frame.
         const limit = allowance(frame.path);
         let image = frame.image;
@@ -258,6 +298,7 @@
         if (stopped || failed)
           throw Error("The preview closed before sharing.");
         if (
+          !visible ||
           shown !== frame ||
           viewport.width !== target.width ||
           viewport.height !== target.height
@@ -279,7 +320,9 @@
   }
 
   onMount(() => {
-    request = previewSession(courseId, file);
+    request = browserUrl
+      ? browserSession()
+      : previewSession(courseId, file, link);
     const observer = new ResizeObserver(size);
     observer.observe(container);
     const color = matchMedia("(prefers-color-scheme: dark)");
@@ -288,13 +331,13 @@
     motion.addEventListener("change", size);
     size();
     const timer = setInterval(() => {
-      if (shown && !queued && !sharing && !document.hidden)
+      if (visible && shown && !queued && !sharing && !document.hidden)
         send({ action: "frame" });
     }, 1000);
     return () => {
       stopped = true;
       clearInterval(timer);
-      clearTimeout(scrollTimer);
+      clearTimeout(settle);
       observer.disconnect();
       color.removeEventListener("change", size);
       motion.removeEventListener("change", size);
@@ -308,7 +351,9 @@
   <canvas
     bind:this={surface}
     tabindex="0"
-    aria-label="Interactive HTML preview. Press Escape to return to the toolbar."
+    aria-label={browserUrl
+      ? "Web page. Press Escape to return to the address bar."
+      : "Interactive HTML preview. Press Escape to return to the toolbar."}
     on:pointerdown={(event) => pointer(event, "down")}
     on:pointerup={(event) => pointer(event, "up")}
     on:pointermove={(event) => pointer(event, "move")}
@@ -326,7 +371,9 @@
     on:keydown={keyboard}
   ></canvas>
   {#if error}<p role="alert" class="notice">{error}</p>
-  {:else if !shown}<p role="status" class="notice">Opening preview…</p>{/if}
+  {:else if !shown}<p role="status" class="notice">
+      {browserUrl ? "Opening page…" : "Opening preview…"}
+    </p>{/if}
 </div>
 
 <style>

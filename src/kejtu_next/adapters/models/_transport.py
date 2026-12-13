@@ -1,6 +1,7 @@
 """Shared owned-process lifetime, not a second execution or provider-policy owner."""
 import asyncio
 from dataclasses import asdict
+import hashlib
 import json
 from pathlib import Path
 import signal
@@ -9,12 +10,35 @@ import time
 from urllib.request import HTTPRedirectHandler
 
 from ...core.records import Failure, ModelProgress, Request, message_record
+from ...core.diagnostics import WireSample, active_attempt
 from ._failures import failure_record, read_failure
 
 
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
+
+
+def measure_wire(packet, payload, field):
+    """Compare final JSON input items, ordered tools and other options separately.
+
+    Use the encoder's exact JSON settings. The closing array bracket moves when
+    inputs are appended, so serialize the preceding slice as an array too.
+    """
+    emit = packet.get('_measure')
+    if not callable(emit):
+        return
+    def encoded(value):
+        return json.dumps(value, ensure_ascii=False).encode()
+    def digest(value):
+        return hashlib.sha256(encoded(value)).hexdigest()
+    inputs = payload[field]
+    raw = encoded(inputs)
+    sample = WireSample(len(inputs), len(raw), hashlib.sha256(raw).hexdigest(),
+                        digest(inputs[:packet['_prior_items']]), digest(payload.get('tools')),
+                        digest({k: v for k, v in payload.items() if k not in (field, 'tools')}),
+                        any(isinstance(i, dict) and i.get('type') == 'compaction' for i in inputs))
+    emit({'_wire': asdict(sample)})
 
 
 async def request_bytes(request: Request, module: str, provider: str, *, spawn, api_key=None, progress=None, extra=None) -> bytes:
@@ -27,6 +51,8 @@ async def request_bytes(request: Request, module: str, provider: str, *, spawn, 
         'deadline': request.deadline}
     if request.require_context_rejection:
         packet['require_context_rejection'] = True
+    if request.coding_compaction:
+        packet['coding_compaction'] = True
     if request.tools:
         packet['tools'] = True
         packet['operation_limit'] = request.operation_limit
@@ -42,6 +68,8 @@ async def request_bytes(request: Request, module: str, provider: str, *, spawn, 
                 packet['mcp'] = True
             if request.skills:
                 packet['skills'] = True
+            if request.host_development:
+                packet['host_development'] = True
             if request.workspace:
                 packet['workspace'] = True
             if request.web:
@@ -65,12 +93,16 @@ async def request_bytes(request: Request, module: str, provider: str, *, spawn, 
     # This pipe and the two processes contain plaintext; this is not a host sandbox.
     if api_key is not None:
         packet['api_key'] = api_key
+    measured = module in ('kejtu_next.adapters.models.openai', 'kejtu_next.adapters.models.chat_completions')
+    probe = active_attempt.get() if progress is not None and measured else None
+    if probe is not None:
+        packet['_prior_items'] = probe.previous.sample.items if probe.previous else 0
     if progress is not None:
         packet['stream'] = True
         packet['operation_limit'] = request.operation_limit
     # Adapter-private runtime observations only; never a way to override the
     # request's own fields above.
-    for name in ('self_test', 'evidence', 'context_evidence'):
+    for name in ('self_test', 'evidence', 'context_evidence', 'session_id'):
         if extra and extra.get(name) is not None:
             packet[name] = extra[name]
     encoded = json.dumps(packet, ensure_ascii=False).encode('utf-8')
@@ -116,6 +148,9 @@ async def request_bytes(request: Request, module: str, provider: str, *, spawn, 
                                 raise ValueError
                             if final is not None or failed_frame:
                                 raise ValueError
+                            if set(event) == {'_wire'} and probe is not None and probe.sample is None:
+                                probe.sample = WireSample(**event['_wire'])
+                                continue
                             if '_failure' in event and set(event) == {'_failure'}:
                                 failed_frame = True
                                 body = bytearray(line)
@@ -129,8 +164,12 @@ async def request_bytes(request: Request, module: str, provider: str, *, spawn, 
                                 text = event['text']
                                 if (not isinstance(text, str) or len(text.encode()) > request.response_bytes
                                         or kind == 'reset' and text != ''
-                                        or kind == 'phase' and text not in ('thinking', 'tools', 'finishing')):
+                                        or kind == 'phase' and text not in ModelProgress.PHASES):
                                     raise ValueError
+                                if (probe is not None and probe.first_output_ms is None
+                                        and (kind == 'text' and text or kind == 'phase' and text == 'tools')):
+                                    probe.first_output_ms = probe.elapsed()
+                                    probe.first_output_kind = 'text' if kind == 'text' else 'tools'
                                 if kind == 'text':
                                     progress_bytes += len(text.encode())
                                     if progress_bytes > request.response_bytes:
@@ -150,7 +189,11 @@ async def request_bytes(request: Request, module: str, provider: str, *, spawn, 
                 if (alarm is not None and code == -alarm
                         or sys.platform == 'win32' and code == 124):
                     raise TimeoutError
-                raise read_failure(body, provider, request.profile.generation_limit)
+                error = read_failure(body, provider, request.profile.generation_limit)
+                if probe is not None and getattr(error, 'subscription_event', None):
+                    probe.failure = dict(failure_event=error.subscription_event, failure_code=error.subscription_code,
+                                         http_status=error.status)
+                raise error
             if progress is not None:
                 if frames or final is None or failed_frame:
                     raise Failure('invalid_response', 'Provider stream ended without a complete result.')
@@ -209,6 +252,8 @@ def worker(exchange) -> int:
             def emit(value):
                 sys.stdout.buffer.write(json.dumps(value, ensure_ascii=False).encode() + b'\n')
                 sys.stdout.buffer.flush()
+            if '_prior_items' in packet:
+                packet['_measure'] = emit
             body = exchange(packet, progress=lambda event: emit({'kind': event.kind, 'text': event.text}))
             emit({'kind': 'result', 'value': json.loads(body)})
         else:

@@ -1,6 +1,6 @@
 ---
 name: kejtu-app-help
-description: 'Help with Kejtu capabilities, onboarding, settings, projects, modules, tasks, research and Shelf. Get help with documents in the chat sidebar, Markdown editing, PDF passages, Word previews, memory, terminal setup, tools, limitations and troubleshooting.'
+description: 'Kejtu help for capabilities, onboarding, settings, memory, projects, modules, tasks, research, Shelf, documents in the chat sidebar, HTML preview, Browser, Show Kejtu, Markdown editing, PDF passages, Word previews, coding, Bash, Git, Development, Host Shell, Host commands, Quick Terminal, Terminal Use, terminal setup, command output, tools, limitations and troubleshooting.'
 ---
 # Helping someone use Kejtu
 
@@ -10,14 +10,21 @@ pages; continue at next_offset when more text is needed. The user sees these sam
 files under Settings → Help. This package is built in and requires no installation or sharing
 of the application's source folder.
 
-- 01-start.md: first conversation, model setup and a small first task.
+- Read 01-start.md for the first conversation, model setup, image gallery and a small first task.
 - 02-capabilities.md: current features and useful examples.
 - 03-memory.md: history, notebook, People, source access and deletion.
-- 04-web-files-skills.md: search, browsing, shared files, MCP, skills, Linux terminals and Node.js requirements.
-- For project Overview, modules, conversations, Resources, editing Markdown, marking PDF paragraphs, Word previews, code files, calendar or practice, read 05-projects-documents.md.
+- Read 04-web-files-skills.md for the sidebar browser, Show Kejtu screenshots, search, shared files, MCP, skills, Linux terminals and Node.js requirements.
+- For HTML preview, local page links, project Overview, modules, conversations, Resources, editing Markdown, marking PDF paragraphs, Word previews, code files, calendar or practice, read 05-projects-documents.md.
 - For the Tasks page, Preview and Write, reminders, the Research page, findings, reports or notebook care, read 06-tasks-background.md.
 - 07-settings-troubleshooting.md: where settings live and common failures.
 - 08-privacy-limits.md: local/remote data flow and practical boundaries.
+- 09-coding.md covers coding, Bash, Host commands (Host Shell), the Development
+  skill, checkouts, command output, interrupted edits and coding profiles.
+
+For coding questions, distinguish a shared folder, a Shelf terminal and a Host
+Shell grant in this chat. Check available tools before suggesting setup. For
+details of an enabled tool, use the current turn’s guide when offered. Reading
+this manual gives you no access to the project or the desktop.
 
 Start with the person's goal and explain only the relevant next steps. For a new
 user, establish a working model connection, then one small task. Offer examples;

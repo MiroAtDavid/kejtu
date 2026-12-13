@@ -1,7 +1,10 @@
 mod backend;
 mod backend_process;
+#[cfg(target_os = "linux")]
+mod clipboard;
 mod document_popout;
 mod files;
+mod host_confirmation;
 mod image_input;
 mod installed_update;
 mod package_startup;
@@ -84,8 +87,20 @@ fn admission_open() -> Result<(), String> {
 }
 
 #[tauri::command]
-async fn native_request(state: tauri::State<'_, Session>, request: Value) -> Result<Value, String> {
+async fn native_request(
+    window: tauri::WebviewWindow,
+    state: tauri::State<'_, Session>,
+    request: Value,
+) -> Result<Value, String> {
     admission_open()?;
+    if request.get("operation").and_then(Value::as_str) == Some("host.development") {
+        if window.label() != "main" || !wire::validate_request(&request) {
+            return Err("Invalid host Development request.".into());
+        }
+        if request["arguments"]["action"] == "enable" {
+            return host_confirmation::enable(window, &state, request).await;
+        }
+    }
     let mut session = state.lock().await;
     admission_open()?;
     session
@@ -164,6 +179,8 @@ fn native_commands(invoke: tauri::ipc::Invoke<tauri::Wry>) -> bool {
         pdf_copy::save_markdown_copy,
         image_input::read_dropped_image,
         image_input::read_clipboard_image,
+        #[cfg(target_os = "linux")]
+        clipboard::write_clipboard_text,
         web_links::open_web_link,
         #[cfg(target_os = "linux")]
         installed_update::relaunch_after_update

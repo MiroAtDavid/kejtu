@@ -1,4 +1,5 @@
 <script lang="ts">
+  import HostDevelopment from "./HostDevelopment.svelte";
   import {
     ChatMessages,
     type ChatNotice,
@@ -211,11 +212,145 @@
   let draftProject = "";
   let draftModule = "";
   import WorkspaceView from "$lib/features/workspace/WorkspaceView.svelte";
+  import Icon from "$lib/design/Icon.svelte";
+  import { OPEN_GALLERY, type OpenGallery } from "$lib/features/chat/images";
+  import { linkedGallery } from "$lib/features/chat/linked-gallery";
+  import type { ChatPane } from "$lib/features/workspace/document-tabs";
+  import ChatFileViewer from "$lib/features/chat/ChatFileViewer.svelte";
+  import {
+    CHAT_FILE,
+    OPEN_DESIGN,
+    type OpenDesign,
+    linkedPreviewFormat,
+    previewFile,
+    type OpenChatFile,
+    type FilePreview,
+  } from "$lib/features/chat/file-links";
   import WorkspaceNotice from "$lib/features/workspace/WorkspaceNotice.svelte";
   let materialSidebar: HTMLDivElement;
   // The open module's documents in the sidebar on its project page.
   let projectFilesModule = "";
   let workspaceView: WorkspaceView;
+  let fileView: { conversation: string; preview: FilePreview } | null = null;
+  let fileVisit = 0;
+  // An empty conversation id represents the unsent first draft.
+  let previewConversation: string | null = null;
+  $: if (
+    previewConversation !== null &&
+    (selected !== previewConversation || conversationModule)
+  )
+    previewConversation = null;
+  $: standaloneOpen =
+    workspacePage === "journal" && previewConversation !== null;
+  function openChatPane(pane: ChatPane) {
+    if (workspacePage !== "journal" || !workspaceView?.openChatPane(pane))
+      return false;
+    fileVisit++;
+    if (conversationModule) openDocumentModule = conversationModule;
+    else previewConversation = selected;
+    return true;
+  }
+  setContext<OpenGallery>(OPEN_GALLERY, (gallery) =>
+    openChatPane({ kind: "images", gallery }),
+  );
+  let hostChat = "",
+    hostRevision = "";
+  function hostChanged(id: string, revision: string) {
+    hostChat = id;
+    hostRevision = revision;
+  }
+  $: shellRevision =
+    offerHost && hostChat === selected && !stoppingTurn ? hostRevision : "";
+  function inspectShell() {
+    if (
+      !shellRevision ||
+      !stream?.shell_jobs?.length ||
+      stream.turn_id !== active ||
+      stream.conversation_id !== selected ||
+      streamPaused ||
+      workspacePage !== "journal"
+    )
+      return;
+    if (
+      !workspaceView?.openShell({
+        conversation: selected,
+        revision: shellRevision,
+        turn: stream.turn_id,
+        jobs: stream.shell_jobs,
+      })
+    )
+      return;
+    fileVisit++;
+    if (conversationModule) openDocumentModule = conversationModule;
+    else previewConversation = selected;
+  }
+  function closeDocuments() {
+    fileVisit++;
+    openDocumentModule = "";
+    previewConversation = null;
+    releaseDocumentDiscussion();
+    void tick().then(() => transcript?.focusComposer());
+  }
+  setContext<OpenDesign>(
+    OPEN_DESIGN,
+    (url) => offerBrowser && openChatPane({ kind: "browser", visit: { url } }),
+  );
+  setContext<OpenChatFile>(CHAT_FILE, async (path, group) => {
+    const conversation = selected;
+    if (!conversation)
+      throw new Error("Open a conversation to view this file.");
+    if (
+      group?.includes(path) &&
+      openChatPane({
+        kind: "images",
+        gallery: linkedGallery(conversation, path, group),
+      })
+    ) {
+      fileView = null;
+      return;
+    }
+    const visit = ++fileVisit;
+    const current = () => visit === fileVisit && selected === conversation;
+    let result = await previewFile(conversation, path, {
+      prefer_module:
+        !!conversationModule &&
+        !ownerBusy &&
+        !navigationLocked &&
+        !selectedConversation?.imported &&
+        !turns.some((turn) => turn.imported),
+    });
+    if (!current()) return;
+    if (result.kind === "module") {
+      if (
+        result.module === conversationModule &&
+        workspaceView?.openFile(result.module, result.relative, result.code)
+      ) {
+        fileView = null;
+        return;
+      }
+      result = await previewFile(conversation, result.path, {
+        version_id: result.version,
+      });
+      if (!current()) return;
+      if (result.kind === "module")
+        throw new Error("This file could not be opened.");
+    }
+    if (
+      workspacePage === "journal" &&
+      result.kind === "text" &&
+      linkedPreviewFormat(result.path)
+    ) {
+      const link = { conversation, path: result.path, version: result.version };
+      if (workspaceView?.openPreview(link)) {
+        if (conversationModule) openDocumentModule = conversationModule;
+        else previewConversation = conversation;
+        fileView = null;
+        return;
+      }
+    }
+    fileView = { conversation, preview: result };
+  });
+  $: if (fileView && fileView.conversation !== selected) fileView = null;
   let conversationModuleContext = {
     conversationId: "",
     projectId: "",
@@ -434,6 +569,7 @@
   import type { Source } from "$lib/features/workspace/workspace";
   import {
     PREVIEW_CHAT,
+    PREVIEW_REFRESH,
     previewImageAllowance,
     withPreviewImage,
     type ShowPreview,
@@ -518,6 +654,7 @@
     )
       studyScroll = scrollElement?.scrollTop || 0;
     if (workspacePage === "journal" && next !== "journal") {
+      fileVisit++;
       transcript?.remember();
       journalScroll = scrollElement?.scrollTop || 0;
       const focused = document.activeElement;
@@ -679,6 +816,8 @@
   let relaunchError = "";
   let savePrompt = false;
   let capabilities = "";
+  let offerHost = false;
+  let offerBrowser = false;
   let conversations: Conversation[] = [];
   let conversationCursor: string | null = null;
   let listing = false;
@@ -811,8 +950,18 @@
   let researchReading = false;
   let researchRefreshRequested = false;
   let workspaceLastActive: string | null | undefined;
+  const designRefresh = new Set<() => void>();
+  setContext(PREVIEW_REFRESH, designRefresh);
   $: if (state === "ready" && active !== workspaceLastActive) {
     const finished = workspaceLastActive != null && active === null;
+    if (
+      finished &&
+      turns.some(
+        (turn) =>
+          turn.id === workspaceLastActive && turn.status === "completed",
+      )
+    )
+      designRefresh.forEach((refresh) => refresh());
     workspaceLastActive = active;
     if (finished) {
       void workspace.refresh().catch(failure);
@@ -1219,6 +1368,7 @@
     clearTimeout(titleTimer);
     const token = keepTranscript ? generation : ++generation;
     if (selected !== id) {
+      fileVisit++;
       selectedSkill = null;
       // A line said about one conversation does not follow the reader into
       // another. A recovery says its line again once its conversation is open.
@@ -1910,6 +2060,8 @@
     const hello = await request("hello", {});
     launchProfile = hello.profile;
     launchMessageBytes = hello.maximum_message_bytes ?? null;
+    offerHost = hello.capabilities.host_development === true;
+    offerBrowser = hello.capabilities.sidebar_browser === true;
     streamingEnabled = hello.capabilities.streaming === true;
     identityLine = `${hello.provider_mode} · ${hello.profile.model} · context ${hello.profile.context_limit} / reply ${hello.profile.generation_limit} · state ${hello.state_id} · schema ${hello.store_schema_version} · build ${hello.build_fingerprint.slice(0, 12)}`;
   }
@@ -1936,6 +2088,8 @@
       if (recoverAccess) view = "operations";
       launchProfile = hello.profile;
       launchMessageBytes = hello.maximum_message_bytes ?? null;
+      offerHost = hello.capabilities.host_development === true;
+      offerBrowser = hello.capabilities.sidebar_browser === true;
       streamingEnabled = hello.capabilities.streaming === true;
       capabilities = `New conversations: History ${hello.capabilities.history ? "on" : "off"} · Memory ${hello.capabilities.memory ? "on" : "off"} · Note writes ${hello.capabilities.notes_write ? "on" : "off"}`;
       active = hello.active_turn_id;
@@ -1994,7 +2148,24 @@
       schedulePoll();
       await tick();
       await recordRendered();
-      await nativeSmoke();
+      if (
+        import.meta.env.VITE_KEJTU_WORKER_SMOKE === "1" &&
+        hello.worker_smoke_id
+      ) {
+        try {
+          const { workerDesktopSmoke } = await import("./worker-smoke");
+          await workerDesktopSmoke({
+            draftProject: createConversation,
+            send,
+            open: openConversation,
+            current: () => selected,
+            idle: () => !active && !sending && !loading,
+          });
+        } catch (problem) {
+          await recordRendered("worker_failed");
+          throw problem;
+        }
+      } else await nativeSmoke();
     } catch (caught) {
       state = "unavailable";
       failure(caught);
@@ -2114,13 +2285,9 @@
 <AppShell
   compact={compactMargins}
   files={!!conversationModule || !!projectFilesModule}
-  documentOpen={!!documentModule}
+  documentOpen={!!documentModule || standaloneOpen}
   documentTitle={fileModule?.data.title || ""}
-  onCloseDocument={() => {
-    openDocumentModule = "";
-    releaseDocumentDiscussion();
-    void tick().then(() => transcript?.focusComposer());
-  }}
+  onCloseDocument={closeDocuments}
   onDocumentBounds={(bounds) => (documentBounds = bounds)}
   expanded={workspacePage !== "journal"}
   view={workspacePage}
@@ -2253,9 +2420,27 @@
           onOpen={(id) => openWorkspace("semesters", id)}
         />
       {/snippet}
+      {#snippet hostCommands()}
+        {#if offerBrowser}<button
+            type="button"
+            class="browser-toggle"
+            title="Open browser beside chat"
+            aria-label="Open browser beside chat"
+            on:click={() => openChatPane({ kind: "browser" })}
+            ><Icon name="globe" size={16} /></button
+          >{/if}
+        {#if offerHost && selected && !selectedConversation?.imported}
+          {#key selected}<HostDevelopment
+              conversationId={selected}
+              onSession={hostChanged}
+              busy={!!active || sending || uncertain || ownerBusy}
+            />{/key}
+        {/if}
+      {/snippet}
       {#key `${selected}:${generation}`}
         <Transcript
           composerTools={conversationProject}
+          composerEndTools={hostCommands}
           status={hasLines && workspacePage === "journal"
             ? messageLines
             : undefined}
@@ -2283,6 +2468,7 @@
           {bodies}
           {stream}
           progressPaused={streamPaused}
+          onShell={shellRevision ? inspectShell : undefined}
           onInspect={controlsLocked ? undefined : openInspection}
           readInspection={(id, cursor) =>
             request("turn.inspect", { turn_id: id, cursor, page_size: 50 })}
@@ -2322,7 +2508,9 @@
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
     <div
       class="workspace-surface"
-      hidden={(workspacePage === "journal" && !documentModule) ||
+      hidden={(workspacePage === "journal" &&
+        !documentModule &&
+        !standaloneOpen) ||
         workspacePage === "home"}
       class:document-dock-surface={workspacePage === "journal"}
       bind:this={workspaceSurface}
@@ -2403,6 +2591,10 @@
         fileSidebar={materialSidebar || null}
         courseId={workspaceCourse}
         {conversationModule}
+        conversationId={selected}
+        {standaloneOpen}
+        {shellRevision}
+        onClosePreviews={closeDocuments}
         {documentModule}
         onPageFiles={(id) => (projectFilesModule = id)}
         dockBounds={documentBounds}
@@ -2510,6 +2702,11 @@
       bind:modelsBusy
       onModelsChanged={modelsChanged}
       {notebookLock}
+      onNoteRemoved={() => {
+        generation++;
+        inspections = {};
+        inspectTurnId = "";
+      }}
       showNotes={notebookOpen}
       {inspectTurnId}
       {showInspection}
@@ -2526,7 +2723,7 @@
         if (latest && !loading && !controlsLocked) openInspection(latest.id);
       }}
     >
-      <svelte:fragment slot="notes" let:openAccess>
+      <svelte:fragment slot="notes" let:openAccess let:onRemoved>
         {#key selected}<Notebook
             conversationId={selected}
             onAccess={openAccess}
@@ -2539,11 +2736,7 @@
               peopleLock ||
               webLock}
             bind:locked={notebookLock}
-            onRemoved={() => {
-              generation++;
-              inspections = {};
-              inspectTurnId = "";
-            }}
+            {onRemoved}
           />{/key}
       </svelte:fragment>
     </Operations>
@@ -2610,6 +2803,14 @@
   <div slot="files" class="material-sidebar" bind:this={materialSidebar}></div>
 </AppShell>
 
+{#if fileView}
+  {#key fileView}<ChatFileViewer
+      conversation={fileView.conversation}
+      initial={fileView.preview}
+      onDismiss={() => (fileView = null)}
+    />{/key}
+{/if}
+
 {#if state === "ready"}<WorkspaceNotice
     {workspace}
     floating
@@ -2627,6 +2828,25 @@
 {/if}
 
 <style>
+  .browser-toggle {
+    display: grid;
+    place-items: center;
+    align-self: center;
+    flex: none;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    background: transparent;
+    border: 0;
+    border-radius: var(--ke-radius-sm);
+    color: var(--ke-text-secondary);
+    cursor: pointer;
+  }
+  .browser-toggle:hover,
+  .browser-toggle:focus-visible {
+    color: var(--ke-text-primary);
+    background: var(--ke-surface-raised);
+  }
   .document-dock-surface {
     height: 0;
     min-height: 0;

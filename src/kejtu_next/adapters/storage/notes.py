@@ -175,7 +175,7 @@ class NoteStore:
             return NoteScope(snapshot, turn_id, row[0])
 
     def _origin(self, snapshot, turn_id, ledger):
-        row = self._query(ledger, '''SELECT t.user_id,a.sha256,a.bytes FROM turns t
+        row = self._query(ledger, '''SELECT t.user_id,a.sha256,a.bytes,a.created_at FROM turns t
             JOIN artifacts a ON a.id=t.user_id WHERE t.id=? AND t.conversation_id=?
             AND t.status='running' AND a.kind='user_message' ''',
             (turn_id, snapshot.conversation_id)).fetchone()
@@ -408,10 +408,10 @@ class NoteStore:
         limits = self.store.execution.for_turn(turn_id)
         names = {'write_note', 'note_outcome', 'search_memory', 'read_memory',
                  'search_history', 'read_history', 'read_reference', 'personal_tasks', 'research_tasks', 'reminders', 'background_interests', 'people', 'web_search', 'web_read', 'mcp_tools', 'mcp_call', 'mcp_read','list_skills','read_skill','skill_files',
-                 'university', 'media', 'coding_worker', 'codex_worker'}
+                 'university', 'media', 'coding_worker', 'codex_worker', 'exec', 'process', 'read_source', 'edit_source', 'patch_source', 'get_media'}
         deliveries = {'started', 'prepared', 'submitted', 'failed', 'interrupted'}
         statuses = {'complete', 'page', 'not_delivered', 'not_executed', 'committed',
-                    'unchanged', 'rejected', 'unknown', 'not_recorded', 'delivery_unknown', 'preview'}
+                    'unchanged', 'partial', 'unconfirmed', 'rejected', 'unknown', 'not_recorded', 'delivery_unknown', 'preview'}
         with self._transaction(ledger):
             self._authority(snapshot, ledger)
             turn = self._query(ledger, '''SELECT status,calls FROM turns
@@ -633,11 +633,11 @@ class NoteStore:
         return result
 
     def _cited(self, snapshot, ref, bank, ledger):
-        """One of the user's own earlier messages, as quote evidence.
+        """One of the user's own earlier messages, as quote or pattern evidence.
 
         Only a current conversation reference from this archive epoch, to a
         user-role message in a conversation granted to this bank. The exact
-        body is read here; the quote is matched against it by the caller.
+        body is read here. The caller verifies a quote or binds two choices.
         """
         value = self.memory._decode(snapshot, bank['handle_key'], ref)
         if (not isinstance(value, list) or len(value) != 5 or value[0] != 'h'
@@ -647,7 +647,7 @@ class NoteStore:
         if not source or source['conversation_id'] != value[2] or source['role'] != 'user':
             raise Failure('note_quote_invalid', 'source_ref must name one of the user\'s own messages in a granted conversation.')
         body = self.store._history.body(value[3], 'user_message', ledger, 4 * ledger.profile.context_limit)
-        return dict(artifact_id=value[3], body=body)
+        return dict(artifact_id=value[3], body=body, created_at=source['created_at'], turn_id=source['turn_id'])
 
     def _target(self, snapshot, args, ledger):
         owned = self._query(ledger, '''SELECT 1 FROM note_records
@@ -802,7 +802,8 @@ class NoteStore:
                 if error.code not in ('note_span_conflict', 'note_whole_replace', 'note_quota', 'note_basis_invalid',
                                       'invalid_memory_reference', 'note_target_unavailable', 'note_revision_conflict',
                                       'memory_unavailable', 'memory_source_unavailable', 'note_origin_size',
-                                      'note_fields_invalid', 'note_thread_status_invalid', 'note_quote_invalid'):
+                                      'note_fields_invalid', 'note_thread_status_invalid', 'note_quote_invalid',
+                                      'note_preference_invalid'):
                     raise
                 result = {'status': 'rejected', 'operation_key': key, 'reason': error.code}
             if result['status'] == 'committed':

@@ -45,6 +45,10 @@ MAX_ROWS = 12000
 MAX_BYTES = 8 * 1024 * 1024
 MAX_STEPS = 5_000_000
 SECONDS = 5
+# Only whole-note preview and confirmation scan and hash every retained row.
+# Keep status lookups and exchange actions on the shorter maintenance budget.
+SCAN_STEPS = 80_000_000
+SCAN_SECONDS = 16
 TABLES = (
     'reminder_snoozes','reminder_offers','reminder_reply_references',
     'interest_scan','interest_reviewed','interests','interest_findings','interest_offers','reply_references','interest_stops','interest_controls',
@@ -82,7 +86,7 @@ def key_digest(key):
 
 def strings(value, depth=0):
     """Include decoded JSON leaves; escaped copies must not evade the guard."""
-    if depth > 20:
+    if depth > 64:
         raise Failure('removal_limit', 'Metadata nesting exceeds the removal check bound.')
     if isinstance(value, bytes):
         try:yield from strings(value.decode('utf-8'),depth+1)
@@ -133,17 +137,19 @@ class NoteRemovalStore:
         return self.db.execute(sql, parameters)
 
     @contextmanager
-    def _transaction(self, *, write=False):
+    def _transaction(self, *, write=False, scan_archive=False):
         if self.db.in_transaction:
             raise Failure('removal_busy', 'Removal cannot commit another owner\'s transaction.')
         if not self.store.path.is_file():
             raise Failure('removal_unavailable', 'The selected store is unavailable.')
-        deadline, steps = time.monotonic() + SECONDS, 0
+        deadline = time.monotonic() + (SCAN_SECONDS if scan_archive else SECONDS)
+        allowance = SCAN_STEPS if scan_archive else MAX_STEPS
+        steps = 0
 
         def progress():
             nonlocal steps
             steps += 1000
-            return steps > MAX_STEPS or time.monotonic() >= deadline
+            return steps > allowance or time.monotonic() >= deadline
 
         def charge():
             nonlocal steps
@@ -152,7 +158,7 @@ class NoteRemovalStore:
             # charging that batch for every row made ordinary archives fail
             # after ~5,000 rows, often within milliseconds of a five-second cap.
             steps += 1
-            if steps > MAX_STEPS or time.monotonic() >= deadline:
+            if steps > allowance or time.monotonic() >= deadline:
                 raise Failure('removal_limit', 'Removal reached its maintenance work bound; nothing changed.')
 
         self._charge = charge
@@ -171,6 +177,8 @@ class NoteRemovalStore:
             self.db.rollback()
             if uncertain:
                 raise Failure('removal_outcome_unknown', 'Inspect the removal operation ID before a new intent.') from error
+            if isinstance(error, sqlite3.Error) and getattr(error, 'sqlite_errorcode', None) == sqlite3.SQLITE_INTERRUPT:
+                raise Failure('removal_limit', 'Removal reached its maintenance work bound. Nothing changed.') from error
             if isinstance(error, sqlite3.Error):
                 raise Failure('removal_unavailable', 'Removal storage/check failed; no change committed.') from error
             raise
@@ -384,7 +392,7 @@ class NoteRemovalStore:
                     head=note['head_revision'])
 
     def preview(self, conversation, note_id):
-        with self._transaction() as deadline:
+        with self._transaction(scan_archive=True) as deadline:
             plan = self._plan(conversation, note_id, deadline)
             return {'status': 'preview', 'note_id': note_id, 'preview_token': plan['token'],
                     'head_revision': plan['head'], 'revisions': [
@@ -396,7 +404,7 @@ class NoteRemovalStore:
     def preview_page(self, conversation, note_id, start=0, limit=20, expected_token=None):
         if type(start) is not int or start < 0 or type(limit) is not int or not 1 <= limit <= 50:
             raise Failure('removal_identity', 'Removal preview page is invalid.')
-        with self._transaction() as deadline:
+        with self._transaction(scan_archive=True) as deadline:
             plan = self._plan(conversation, note_id, deadline)
             if expected_token is not None and not hmac.compare_digest(plan['token'], expected_token):
                 raise Failure('removal_preview_changed', 'Active state changed; request a new removal preview.')
@@ -440,7 +448,7 @@ class NoteRemovalStore:
         if (not identity(note_id) or not isinstance(preview_token, str) or len(preview_token) != 64
                 or any(c not in '0123456789abcdef' for c in preview_token)):
             raise Failure('removal_identity', 'An exact note identity and unchanged preview token are required.')
-        with self._transaction(write=True) as deadline:
+        with self._transaction(write=True, scan_archive=True) as deadline:
             bank = self._authority(conversation)
             prior = self._status(conversation, bank['id'], operation_id)
             if prior['status'] == 'removed':

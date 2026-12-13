@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
+  import { copyText } from "$lib/api/clipboard";
   export let text = "";
   export let label = "Copy answer";
   let copied = false;
@@ -7,7 +8,7 @@
   let timer: ReturnType<typeof setTimeout>;
   async function copy() {
     try {
-      await navigator.clipboard.writeText(text);
+      await copyText(text);
       copied = true;
       error = "";
       clearTimeout(timer);

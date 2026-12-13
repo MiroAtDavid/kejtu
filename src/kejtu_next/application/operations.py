@@ -6,10 +6,13 @@ second note writer, allocator, semantic router or retry policy lives here.
 import asyncio
 import json
 from functools import partial
+from dataclasses import replace
 from datetime import datetime, timezone
-from ..core.records import Failure, Message
+from ..core.records import Failure, Message, message_record
 from ..core.providers import provider
-from ..core.context import RequestAccounting
+from ..core.vision import supported as supports_images
+from ..core.context import RequestAccounting, digest, message_ids
+from ..core.coding_context import compacted_assistant, retained_inputs
 from ..core.reference import arguments
 from ..core.tools import HistoryArgumentFailure, history_arguments
 from ..core.memory import MemoryArgumentFailure, memory_arguments
@@ -25,6 +28,8 @@ from ..core.web import arguments as web_arguments
 from ..core.mcp import arguments as mcp_arguments
 from ..core.skills import arguments as skill_arguments, TOOLS as SKILL_TOOLS
 from ..core.workspace import arguments as workspace_arguments
+from ..core.host_development import arguments as host_arguments, TOOLS as HOST_TOOLS, PatchCancelled
+from .diagnostics import host_receipt, record as record_diagnostic
 
 
 PEOPLE_READS = set(PEOPLE_FIELDS) - set(PEOPLE_WRITES)
@@ -41,6 +46,7 @@ class OperationLoop:
     mcp = None
     skills = None
     workspace = None
+    host_session = None
     progress = None
     before_operation = None
     read_web_group = None
@@ -61,12 +67,53 @@ class OperationLoop:
     def closing_reserve(self):
         return ()
 
+    def _prepare_commands(self, first, count, attempt, index, size, result, timing):
+        # One provider pair, one body-free receipt per operation. A group-level
+        # refusal applies to every slot. Never journal the nested output array.
+        rows = result.get('results', [result] * count)
+        details = timing.pop('commands', [{} for _ in range(count)])
+        for i in range(count):
+            self.prepare_operation(first + i, rows[i])
+            record_diagnostic(self.store, self.origin_id, host_receipt(
+                first + i, attempt, index, size, 'exec', None, rows[i],
+                dict(timing, **details[i], command_position=i + 1, command_count=count)))
+
     async def continue_with(self, request, reply, call_model):
         ledger = self.ledger
         clock = asyncio.get_running_loop().time
         interest_reads = set()
         while reply.tool_calls or reply.finish_reason == 'tool_calls':
+            requesting_attempt = ledger.calls  # A context checkpoint may itself call a model.
             interest_results = []
+            assistant = Message('assistant', reply.text, tool_calls=reply.tool_calls, reasoning=reply.reasoning)
+            native_assistant = compacted_assistant(ledger.profile, reply) if request.coding_compaction else None
+            pins = ()
+            if native_assistant is not None:
+                # Size every retained original before admitting effects. Move the
+                # pins after the new call/result pairs when building the actual
+                # request so the provider sees them on the new side of its marker.
+                user, pins = retained_inputs(request.messages)
+                ledger.resume_native_context(request.messages, user, clock())
+                self.store.context_event(self.origin_id, dict(kind='context_checkpoint', phase='openai_coding',
+                    status='prepared', removed_messages=max(0, len(request.messages)-len(user)-len(pins)),
+                    source_fingerprint=digest(message_ids(request.messages)), summary_sha256=None))
+                if self.progress:
+                    self.progress.compacted(self.origin_id)
+                request = replace(request, messages=user + pins)
+                assistant = native_assistant
+                self.context_ranges = []
+                self.initial_length = len(user)
+                if self.notes:
+                    self.notes.reads.clear()
+                if self.workspace:
+                    self.workspace.clear_reads()
+                if self.reminders:
+                    self.reminders.clear_reads()
+                for owner in (self.tasks, self.research, self.people):
+                    if owner:
+                        owner.reads.clear()
+                if self.host_session:
+                    self.host_session.files.clear_reads()
             if not request.allow_tool_calls:
                 raise Failure('tool_limit', 'The final phase requested another operation; nothing ran.')
             if not reply.tool_calls or reply.finish_reason != 'tool_calls':
@@ -77,11 +124,23 @@ class OperationLoop:
             # Preflight the entire batch before any operation. Do not silently
             # execute a valid prefix when a later request is malformed/ungranted.
             identities, parsed, preflight_errors = set(), [], {}
+            edit_paths = set()
+            command_counts = {}
+            host_targets = {}
             for position, call in enumerate(reply.tool_calls, 1):
                 if call.id in identities or (provider(ledger.profile.provider).unique_tool_ids and call.id in self.call_ids):
                     raise Failure('invalid_tool_call', 'Duplicate provider call identity; no operation in this batch ran.')
                 identities.add(call.id)
-                if self.workspace and call.name in ('university','media'):
+                if self.host_session and call.name in HOST_TOOLS:
+                    try:
+                        args = host_arguments(call)
+                        host_targets[position-1] = self.host_session.preflight(call.name, args, edit_paths=edit_paths)
+                        if call.name == 'exec' and 'commands' in args:
+                            command_counts[position - 1] = len(args['commands'])
+                    except Failure as error:
+                        preflight_errors[position-1] = dict(status='not_executed', reason=error.code, recovery=error.detail)
+                        args = None
+                elif self.workspace and call.name in ('university','media'):
                     try:
                         args=workspace_arguments(call)
                         self.workspace.preflight(call.name,args)
@@ -255,9 +314,14 @@ class OperationLoop:
                             recovery='This task may read internal context but cannot change it. No operation in this batch ran.')
                         args = None
                 parsed.append(args)
+            # Count every parallel command before admitting even an unrelated
+            # preceding operation. A malformed batch only receives feedback.
+            if command_counts and not preflight_errors:
+                required = len(parsed) + sum(n - 1 for n in command_counts.values())
+                if required > ledger.max_operations - ledger.reads:
+                    raise Failure('tool_limit', 'Each parallel command costs one operation; no operation in this batch ran.')
             self.call_ids.update(identities)
-            messages = request.messages + (Message('assistant', reply.text,
-                tool_calls=reply.tool_calls, reasoning=reply.reasoning),)
+            messages = request.messages + (assistant,)
             def tail(call, result):
                 return Message('tool', json.dumps(result, ensure_ascii=False, separators=(',', ':')),
                                tool_call_id=call.id, tool_name=call.name)
@@ -277,38 +341,22 @@ class OperationLoop:
                     recovery='No operation in this batch ran. Finish the private report from earlier results.'))
                     for c in reply.tool_calls)
                 messages = self.closing_messages(messages, 'tool_limit')
+                if pins:
+                    messages = user + messages[len(request.messages):] + pins
                 self.check_operations()
                 request = ledger.next_history_request(messages, clock(), final=True)
                 reply = await call_model(self.origin_id, ledger, request)
                 if ledger.remaining_input(request.messages) < 0:
                     raise Failure('context_measurement_unavailable', 'The private closing report lacks usable input accounting.')
                 continue
-            remeasure = False
-            checkpointed = False
-            finalizing = False
-            if ledger.remaining_input(messages + pending + self.closing_reserve()) < 128:
+            checkpointed = native_assistant is not None
+            room = ledger.remaining_input(messages + pending + self.closing_reserve())
+            # Never summarize a provider checkpoint again. Both kinds of prefix
+            # replacement join the same admission path below.
+            if (room < 128 and not checkpointed and self.checkpoint and not self.checkpoint.used
+                    and ledger.max_calls - ledger.calls >= 2):
                 eligible = self.compression_ranges(request.messages)
-                if (not self.checkpoint or self.checkpoint.used or not eligible
-                        or ledger.max_calls - ledger.calls < 2):
-                    if preflight_errors:
-                        # Invalid batches retain their preflight boundary. The
-                        # terminal escape is for valid work that ran out of
-                        # room, not another malformed-argument recovery attempt.
-                        raise Failure('result_context_limit', 'Native batch and its result envelopes do not fit; no operation in this batch ran.')
-                    # Do not lose gathered evidence just because another native
-                    # batch cannot fit. Pair ALL proposed calls as not executed,
-                    # retain the exact thinking chain, and spend only the
-                    # existing final call. This path can never authorize effects.
-                    finalizing = remeasure = True
-                    rejected = tuple(preflight_errors.get(i, dict(status='not_executed',
-                        reason='result_context_limit', recovery='No call in this batch ran. '
-                        'Search work has ended because context is tight. Answer now from delivered evidence; '
-                        'state any gaps and do not claim these operations completed.'))
-                        for i in range(len(reply.tool_calls)))
-                    pending = tuple(tail(c, rejected[i]) for i,c in enumerate(reply.tool_calls))
-                    if not ledger.can_finish_history(messages + pending):
-                        raise Failure('result_context_limit', 'Native batch and its result envelopes do not fit; no operation in this batch ran.')
-                else:
+                if eligible:
                     removed = {i for start, end in eligible for i in range(start,end)}
                     required = tuple(m for i,m in enumerate(messages) if i not in removed) + pending
                     fresh = RequestAccounting(ledger.profile, ledger.accounting.schema, counter=ledger.accounting.counter)
@@ -317,6 +365,8 @@ class OperationLoop:
                         raise Failure('result_context_limit', 'Protected pending batch alone cannot fit; no summary or operation ran.')
                     compact = await self.checkpoint.compress(request.messages,
                         eligible, phase='mid_turn')
+                    if self.host_session:
+                        self.host_session.files.clear_reads()
                     if self.workspace:
                         self.workspace.clear_reads()
                     if self.tasks:
@@ -330,27 +380,41 @@ class OperationLoop:
                     # The model already authored the pending batch. No operation
                     # from it has run; keep its complete native call state exact.
                     messages = compact + (messages[-1],)
-                    if ledger.remaining_input(messages + pending) < 128:
-                        # Rewriting the prefix invalidates its usage anchor. Do not
-                        # pretend its byte bound is a measured overflow, or execute
-                        # a write against unmeasured receipt capacity. Pair every
-                        # untouched native call truthfully, then let the existing
-                        # capability-gated checkpoint request establish fresh usage.
-                        remeasure = True
-                        rejected = tuple(preflight_errors.get(i, dict(status='not_executed',
-                            reason='context_checkpoint', recovery='No call in this batch ran. '
-                            'Context was compressed; retry the needed operation after this feedback. '
-                            'An edit still requires a complete current read; a summary is not a read.'))
-                            for i in range(len(reply.tool_calls)))
-                        pending = tuple(tail(c, rejected[i]) for i,c in enumerate(reply.tool_calls))
-                        if not ledger.can_probe_context(messages + pending):
-                            raise Failure('result_context_limit', 'Compressed context cannot fit the pending batch; no operation in it ran.')
                     ledger.resume_context(compact, clock())
                     checkpointed = True
                     self.context_ranges = []
                     self.initial_length = len(compact)
+                    room = ledger.remaining_input(messages + pending)
+            remeasure = room < 128
+            finalizing = False
+            if remeasure:
+                # Refusals cost an operation each. Only invite fresh requests
+                # when the existing allowance still covers work and an answer.
+                finalizing = (not checkpointed or ledger.max_calls - ledger.calls < 2
+                              or ledger.reads + len(pending) >= ledger.max_operations)
+                if finalizing:
+                    if preflight_errors:
+                        # Terminal recovery is for valid work, not malformed calls.
+                        raise Failure('result_context_limit', 'Native batch and its result envelopes do not fit; no operation in this batch ran.')
+                    feedback = dict(status='not_executed', reason='result_context_limit',
+                        recovery='No call in this batch ran. Search work has ended because context is tight. '
+                        'Answer now from delivered evidence; state any gaps and do not claim these operations completed.')
+                    admit = ledger.can_finish_history
+                else:
+                    # A rewritten prefix has lost its usage anchor. Pair every
+                    # untouched call and measure the complete feedback before
+                    # admitting any fresh operation. Never replay this batch.
+                    feedback = dict(status='not_executed', reason='context_checkpoint',
+                        recovery='No call in this batch ran. Request only work still needed, with fresh call IDs. '
+                        'Do not repeat earlier effects. An edit still requires a complete current read; a summary is not a read.')
+                    admit = ledger.can_probe_context
+                rejected = tuple(preflight_errors.get(i, feedback) for i in range(len(reply.tool_calls)))
+                pending = tuple(tail(c, result) for c, result in zip(reply.tool_calls, rejected))
+                if not admit(messages + pending):
+                    raise Failure('result_context_limit', 'Native batch and its result envelopes do not fit; no operation in this batch ran.')
             ordinals, admitted_reads, task_reads, reminder_reads, people_reads, research_reads, workspace_reads = [], [], [], [], [], [], []
             capacity_refused = False
+            source_reads = []
             end_work_reason = None
             web_pages = {}
             for index, (call, args) in enumerate(zip(reply.tool_calls, parsed)):
@@ -373,12 +437,13 @@ class OperationLoop:
                 if (preflight_errors or remeasure) and self.notes:
                     self.notes.check()
                 sizing = messages + pending[index + 1:] + self.closing_reserve()
+                if self.host_session:self.host_session.check()
                 if self.skills:self.skills.check()
                 if self.workspace:self.workspace.check()
                 workspace_tool=call.name in ('university','media')
                 skilled = call.name in SKILL_TOOLS
                 connected = call.name in ('mcp_tools','mcp_call','mcp_read')
-                searching = call.name in ('search_history', 'search_memory', 'web_search') or connected or skilled
+                searching = call.name in ('search_history', 'search_memory', 'web_search') or connected or skilled or call.name in HOST_TOOLS
                 task = call.name == 'personal_tasks'
                 research = call.name == 'research_tasks'
                 reminder = call.name == 'reminders'
@@ -395,6 +460,7 @@ class OperationLoop:
                                  else ledger.read_allowance(sizing, tail(call, refused)))
                 if not web_pages and self.read_web_group and call.name == 'web_read' and allowance > 0:
                     web_pages = await self.read_web_group(reply.tool_calls, parsed, index, allowance)
+                count = 1 if preflight_errors or remeasure or end_work_reason else command_counts.get(index, 1)
                 parallel_page = None
                 if web_pages:
                     self.web.check()
@@ -404,9 +470,14 @@ class OperationLoop:
                     ordinal = ledger.reads
                     if preflight_errors or remeasure or end_work_reason:
                         self.start_operation(ordinal, call, preflight_rejected=True)
+                    elif count > 1:
+                        for _ in range(count - 1):
+                            ledger.reserve_history_operation(clock())
+                        self.start_operation(ordinal, call, host_commands=count)
                     else:
                         self.start_operation(ordinal, call)
-                ordinals.append(ordinal)
+                ordinals.extend(range(ordinal, ordinal + count))
+                host_timing = {}
                 if end_work_reason:
                     result = dict(status='not_executed', reason=end_work_reason,
                         recovery='Earlier work reached the review limit. This operation did not run. Finish the private report.')
@@ -433,7 +504,21 @@ class OperationLoop:
                                 self.progress.activity(self.origin_id, phase, operation=call.name,
                                     action=action,
                                     skill=selectors.get('name') if skilled else None)
-                            if workspace_tool:
+                            if call.name in HOST_TOOLS:
+                                host_timing['started_at'] = datetime.now(timezone.utc).isoformat()
+                                started = clock()
+                                try:
+                                    result = await self.host_session.operation(call.name, args, allowance, budget, ledger.deadline,
+                                        prepared=host_targets[index],
+                                        image_input=supports_images(ledger.profile.provider, ledger.profile.model), timing=host_timing)
+                                except PatchCancelled as stop:
+                                    # No model continuation on Stop. Preserve the checked prefix
+                                    # in the existing operation journal before cancelling the turn.
+                                    self.prepare_operation(ordinal, stop.receipt)
+                                    raise
+                                finally:
+                                    host_timing['duration_ms'] = round((clock() - started) * 1000)
+                            elif workspace_tool:
                                 result=await self.workspace.operation(call.name,args,allowance,budget)
                             elif skilled:
                                 result = self.skills.operation(call.name,args,allowance,budget)
@@ -520,7 +605,15 @@ class OperationLoop:
                     if note:
                         raise Failure('note_result_capacity', 'Note outcome delivery could not fit; inspect durable outcomes.')
                     result = refused
-                self.prepare_operation(ordinal, result)
+                if count > 1:
+                    self._prepare_commands(ordinal, count, requesting_attempt, index, len(reply.tool_calls), result, host_timing)
+                else:
+                    self.prepare_operation(ordinal, result)
+                if count == 1 and call.name in HOST_TOOLS:
+                    record_diagnostic(self.store, self.origin_id, host_receipt(
+                        ordinal, requesting_attempt, index, len(reply.tool_calls), call.name, args, result, host_timing))
+                if call.name == 'read_source' and not (preflight_errors or remeasure):
+                    source_reads.append((host_targets[index], args, result))
                 end_work_reason = end_work_reason or self.stopping_reason(result)
                 capacity_refused |= result.get('status') in ('not_delivered', 'rejected') and result.get('reason') in (
                     'result_context_limit', 'insufficient_result_capacity', 'result_capacity',
@@ -551,6 +644,8 @@ class OperationLoop:
             # Submit only a complete batch. Earlier prepared receipts remain
             # truthful if a later read, budget check or authority check fails.
             self.check_operations()
+            if pins:
+                messages = user + messages[len(request.messages):] + pins
             if (capacity_refused and not checkpointed and self.checkpoint
                     and not self.checkpoint.used and ledger.max_calls - ledger.calls >= 2):
                 eligible = self.compression_ranges(request.messages)
@@ -561,6 +656,8 @@ class OperationLoop:
                     # older spans change; no IO or committed effect is replayed.
                     compact = await self.checkpoint.compress(request.messages, eligible, phase='mid_turn', optional=True)
                     changed = compact != request.messages
+                    if changed and self.host_session:
+                        self.host_session.files.clear_reads()
                     if changed and self.workspace:
                         self.workspace.clear_reads()
                     if changed and self.tasks:
@@ -586,12 +683,26 @@ class OperationLoop:
                     messages = self.closing_messages(messages, reason)
                     finalizing = True
             request = ledger.next_history_request(messages, clock(), probe=checkpointed, final=finalizing)
+            if native_assistant is not None:
+                # Private only. Link to the normal request accounting and actual
+                # usage by ordinal; measure the opaque state without parsing it.
+                record_diagnostic(self.store, self.origin_id, dict(kind='checkpoint_preflight',
+                    model_attempt=requesting_attempt, continuation=ledger.calls,
+                    native_state_bytes=len(native_assistant.reasoning.encode()),
+                    retained_bytes=sum(len(json.dumps(message_record(m), ensure_ascii=False,
+                        separators=(',', ':')).encode()) for m in pins),
+                    pending_calls=len(pending), remaining_input=room,
+                    decision='final' if finalizing else 'remeasure' if remeasure else 'fit'))
             if self.memory:
                 self.memory.check()
             if preflight_errors and self.notes:
                 self.notes.check()
             for ordinal in ordinals:
                 self.submit_operation(ordinal)
+            for files, args, result in source_reads:
+                # Another operation may have moved a link since this page was read.
+                # Credit the admitted bytes only to the original directory.
+                files.observe(args, result)
             for name, args, result in workspace_reads:
                 self.workspace.observe(name,args,result)
             for args, result in admitted_reads:

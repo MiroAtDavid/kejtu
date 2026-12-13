@@ -4,7 +4,8 @@
   import type { KejtuGesture } from "./kejtu-state";
   import { companionGesture, spinOnDoubleClick } from "./companion";
   import { chatAppearance } from "./theme";
-  export let subtitle = "Your quiet space";
+  export let subtitle: string =
+    import.meta.env.VITE_KEJTU_SIDEBAR_SUBTITLE || "Your quiet space";
   /** A reply is being worked on: Kejtu stays awake, and the quiet time
    *  before it dozes counts again from when the work ends. */
   export let working = false;

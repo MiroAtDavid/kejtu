@@ -16,6 +16,34 @@ Search snippets are leads, not the full page. Kejtu can read sources and retain
 results with source identities for the current work. It should say when coverage
 is partial and distinguish verified page contents from an inference.
 
+## Browse beside chat
+
+For a standalone page, click the HTML file link in the reply. It runs offline
+beside chat, including local JavaScript. You can leave Bash off.
+
+For an app that needs a running server, click its address in the reply.
+On Linux, HTTP links to localhost or 127.0.0.1 on ports 1024–65535 except
+1431 open in **Browser**. Switching between a file link and a local app link
+reuses the page tab. Opening a file from Resources, editing its source or
+typing an address keeps that tab separate.
+
+Ordinary web links in replies open in your default browser. To visit a website
+beside chat, click the globe below the message box and enter its address.
+Public pages use Web access and Kejtu’s Chromium runtime. Use Back, Forward or
+Reload in the toolbar. Escape returns to the address bar. A local app can load
+resources only from its own address and port. Switching between local and
+public pages starts a fresh session.
+
+**Show Kejtu** adds a screenshot of the visible page to the draft. Check it
+for private details before sending. You can scroll, take another screenshot
+and compare them in **Images**. Browsing alone gives the model no view of
+this tab. Sites still receive your requests.
+
+The browser uses a temporary session separate from your usual browser. Closing
+the tab or leaving the chat ends it. Downloads, pop-ups, form submissions that
+use POST and live connections such as WebSockets are unavailable. If a session
+reaches its time or traffic limit, enter the address again.
+
 ## Interactive browsing and other MCP connections
 
 The standard setup installs and enables a temporary browser connection.
@@ -25,8 +53,8 @@ inspect its actual tools, select allowed tools and grant the required network an
 folder access. Enabled web access is additionally required for connections marked
 as needing the web. Importing a connection is not a successful connection check.
 
-A browser connection can navigate and interact with pages using its available
-tools. It is distinct from built-in search/page reading. No login, email sending,
+A browser connection lets Kejtu interact with pages in its own session. It
+cannot see or control your Browser tab. No login, email sending,
 account access or arbitrary desktop control is supplied merely by installing
 Kejtu. External effects depend on the actual connection and your permissions.
 
@@ -107,14 +135,15 @@ Imported and updated skills start disabled; review them and enable deliberately.
 Kejtu can discover enabled skills. To select one yourself, type **/** or **/skill**
 in the message box, then type part of its name. Use the arrow keys and Enter,
 or click a single-line entry. The selection appears beside the message box;
-clear it to return to Automatic. Escape closes the picker without sending.
+click its name and choose **Automatic** to clear it. Escape closes the picker without sending.
 
 The built-in **kejtu-app-help** skill reads this guide without installing anything.
-Shelf includes three packages. **Projects** helps organize work and find linked
+Kejtu also includes three skill packages. **Projects** helps organize work and find linked
 files and conversations. **Learning & study** helps with tutoring, study
-planning and course research. **Development** helps Kejtu work on code using
-the terminal connection when you have enabled it and granted its tools. The
-packages update with Kejtu. In Shelf you can disable a package or individual
+planning and course research. **Development** guides code review, changes and
+testing. See **Help → Coding and Bash** for when it needs Terminal Use and how
+to work with Host commands in a configured development build.
+The packages update with Kejtu. In Shelf you can disable a package or individual
 skills and keep your projects, conversations and files. Tool permissions still apply.
 Installed scripts are preserved as files; the skill library does not execute them.
 Complete main instructions must fit the current context or refuse explicitly.
@@ -192,6 +221,10 @@ its saved selection. Connection checks discover capabilities; they do not prove
 that a particular document operation has succeeded.
 
 ### Terminal Use and Quick Terminal on Linux
+
+These are Shelf connections. The optional **Host commands** switch in a
+development build is separate and runs directly as your desktop user. Ending
+one kind of access leaves the others unchanged.
 
 Open **Shelf → Installed → Connections**, open the terminal you want and turn it
 on. Both are included and start off. On an existing installation, a missing

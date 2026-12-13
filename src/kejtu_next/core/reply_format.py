@@ -1,10 +1,15 @@
 """Current desktop display capability, charged by the ordinary turn ledger."""
 
-GUIDE = r'''
+FILE_LINK_GUIDE = ('Link local files as [name](</actual/absolute path>). Give one link per page. '
+                   'Standalone HTML runs offline beside chat without Bash or a server.')
+SERVER_LINK_GUIDE = ('Only when a server is needed, link its verified localhost URL for Browser instead. '
+                     'Users open links themselves. Show Kejtu adds a screenshot to their draft.')
+
+GUIDE = FILE_LINK_GUIDE + r'''
+For server apps link only the verified running address. The user clicks to open.
 Reply display supports Markdown, LaTeX math (\(...\), \[...\]), fenced mermaid
-diagrams and fenced kejtu-chart JSON. Put display math on its own line. The app renders these from completed replies;
-no tool, search or rendering command is needed. Use them when they help the current
-question; prose remains appropriate. Explain a diagram in nearby text. Mermaid
+diagrams and fenced kejtu-chart JSON. They render on completion without tools.
+Put display math on its own line. Explain useful diagrams in nearby prose. Mermaid
 flow/sequence/state/class/ER diagrams, timelines, pie charts, mind maps, Gantt,
 quadrant charts, Venn, treemaps and tree views use the app's theme. Use `mindmap` with an
 indented hierarchy; `gantt` with `dateFormat YYYY-MM-DD` and explicit task dates
@@ -36,8 +41,8 @@ Keep treemaps compact; accompany small or clipped labels with exact data in pros
 or a table. These diagrams do not read folders or establish actual file contents.
 For pies use `pie showData` and labelled values. No Mermaid init/frontmatter,
 authored style/classDef/linkStyle/click directives, images or icons. Keep Mermaid
-under 12000 characters and 150 edges. Executable HTML, remote images, lesson and
-quiz widgets are unavailable. Malformed blocks remain readable code.
+under 12000 characters and 150 edges. No inline HTML, remote images or lesson/quiz
+widgets.
 
 Interactive chart example; use complete opening/closing fences and JSON only:
 ```kejtu-chart

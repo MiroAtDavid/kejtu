@@ -1,5 +1,13 @@
 /** Only explicit inline PNG/JPEG bytes. Never load a path or remote URL. */
 import type { ImageAttachment, Results } from "$lib/api/wire.generated";
+import type { Readable } from "svelte/store";
+export const OPEN_GALLERY = Symbol("open-gallery");
+export type GalleryLink = {
+  images: Readable<GalleryImage[]>;
+  index: number;
+  load: (image: GalleryImage) => Promise<string>;
+};
+export type OpenGallery = (gallery: GalleryLink) => boolean;
 export type VisibleBody = Results["body.read"] &
   Partial<
     Pick<Results["body.view"], "images" | "source_sha256" | "source_bytes">

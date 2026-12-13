@@ -55,7 +55,14 @@ fn validate_rendered_evidence(evidence: &Value) -> Result<(&str, &str, u64, u64,
         || !phase.is_some_and(|value| {
             matches!(
                 value,
-                "ready" | "1" | "reopen" | "delay" | "note_delay" | "note_reopen"
+                "ready"
+                    | "1"
+                    | "reopen"
+                    | "delay"
+                    | "note_delay"
+                    | "note_reopen"
+                    | "worker"
+                    | "worker_failed"
             )
         })
     {
@@ -239,6 +246,7 @@ impl Backend {
                 Some(&package.profile),
                 NoteSelection::Write,
                 Some(&package.standing),
+                None,
                 settings_key,
             )
             .await;
@@ -248,7 +256,54 @@ impl Backend {
             .parent()
             .and_then(Path::parent)
             .ok_or("candidate path unavailable")?;
-        let state_dir = candidate.join(".state/runtime");
+        // A host shell is never offered to content served by a development HTTP server,
+        // except where the owner's saved launch environment names a folder for this app
+        // itself. That separate name keeps this app's own archive; the controller's
+        // name keeps its isolated profile. Neither exists in a release build.
+        let debug_linux = cfg!(all(target_os = "linux", debug_assertions));
+        let app_root = if debug_linux {
+            std::env::var_os("KEJTU_HOST_DEVELOPMENT_APP_ROOT").map(PathBuf::from)
+        } else {
+            None
+        };
+        let controller_root = if debug_linux && !tauri::is_dev() {
+            std::env::var_os("KEJTU_HOST_DEVELOPMENT_ROOT").map(PathBuf::from)
+        } else {
+            None
+        };
+        if app_root.is_some() && controller_root.is_some() {
+            return Err(
+                "host Development is either this app's or the controller's, not both".into(),
+            );
+        }
+        let state_dir = if let Some(run) = std::env::var_os("KEJTU_WORKER_DESKTOP_SMOKE_ID") {
+            let run = run.to_str().ok_or("invalid worker smoke id")?;
+            if !cfg!(all(target_os = "linux", debug_assertions))
+                || tauri::is_dev()
+                || run.len() != 32
+                || !run.bytes().all(|b| b.is_ascii_hexdigit())
+                || std::env::var_os("KEJTU_NATIVE_PROFILE").is_some()
+                || std::env::var_os("KEJTU_HOST_DEVELOPMENT_ROOT").is_some()
+                || std::env::var_os("KEJTU_HOST_DEVELOPMENT_APP_ROOT").is_some()
+                || std::env::var("KEJTU_R013_INITIALIZE").as_deref() != Ok("1")
+                || std::env::var("KEJTU_DEVELOPMENT_WORKER_DEMO").as_deref() != Ok("1")
+            {
+                return Err("worker smoke requires a fresh fake-only development launch".into());
+            }
+            let path = candidate
+                .join(".state/worker-desktop-smoke")
+                .join(run)
+                .join("runtime");
+            if path.exists() {
+                return Err("worker smoke profile is not fresh".into());
+            }
+            path
+        } else if controller_root.is_some() {
+            candidate.join(".state/host-controller/runtime")
+        } else {
+            candidate.join(".state/runtime")
+        };
+        let host_root = app_root.or(controller_root);
         let initialize = std::env::var("KEJTU_R013_INITIALIZE").as_deref() == Ok("1");
         let profile = std::env::var_os("KEJTU_NATIVE_PROFILE").map(PathBuf::from);
         let standing = std::env::var_os("KEJTU_NATIVE_STANDING_PROFILE").map(PathBuf::from);
@@ -267,6 +322,7 @@ impl Backend {
             profile.as_deref(),
             notes,
             standing.as_deref(),
+            host_root,
             settings_key,
         )
         .await
@@ -285,6 +341,7 @@ impl Backend {
         profile_path: Option<&Path>,
         notes: NoteSelection,
         standing_path: Option<&Path>,
+        host_root: Option<PathBuf>,
         prompt: fn(&Path, &Path, &str) -> Result<Vec<u8>, String>,
     ) -> Result<Self, String> {
         // This is a new-conversation grant, not a profile setting or global
@@ -411,6 +468,22 @@ impl Backend {
             // Selection is verified by the store before SQLite recovery, not
             // only by the post-start readiness/hello checks below.
             command.args(["--expected-state-id", expected]);
+        }
+        if let Some(root) = host_root {
+            command.arg("--host-development-root").arg(root);
+            if cfg!(all(target_os = "linux", debug_assertions))
+                && state_dir == candidate.join(".state/host-controller/runtime")
+            {
+                match std::env::var("KEJTU_PROJECT_CODING").as_deref() {
+                    Ok("1") => {
+                        command.arg("--project-coding");
+                    }
+                    Ok("memory") => {
+                        command.args(["--project-coding", "memory"]);
+                    }
+                    _ => {}
+                }
+            }
         }
         if let (Some(path), Some((digest, _))) = (profile_path, &selected) {
             command

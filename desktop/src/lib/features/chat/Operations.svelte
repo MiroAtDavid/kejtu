@@ -51,6 +51,7 @@
   export let modelsBusy = false;
   export let onModelsChanged: () => Promise<void> = async () => {};
   export let notebookLock = false;
+  export let onNoteRemoved: () => void = () => {};
   export let showNotes = false;
   export let inspectTurnId = "";
   export let showInspection = 0;
@@ -91,6 +92,11 @@
   let viewedConversation = "";
   let target: Section | undefined;
   let notesSection: HTMLDivElement;
+  // Both panels stay mounted after first visit. Drop the other panel's cached
+  // note bodies on removal, then reload the notebook only when visible.
+  let notebookStale = false;
+  let preferenceVersion = 0;
+  $: if (panel === "conversation") notebookStale = false;
   let inspectSection: HTMLElement;
   let diagnosticSection: HTMLElement;
   let profileBusy = false,
@@ -354,7 +360,16 @@
             </section>
           {/if}
           <div class="subsection" bind:this={notesSection}>
-            <slot name="notes" openAccess={() => select("access")} />
+            {#if !notebookStale}
+              <slot
+                name="notes"
+                openAccess={() => select("access")}
+                onRemoved={() => {
+                  preferenceVersion++;
+                  onNoteRemoved();
+                }}
+              />
+            {/if}
           </div>
         </div>
       {/if}
@@ -394,8 +409,14 @@
               busy={accessBusy}
               bind:locked={accessLock}
               hasConversation={!!selected}
+              conversation={selected}
               {workspace}
               onOpenNotes={() => select("conversation", "notes")}
+              {preferenceVersion}
+              onPreferenceRemoved={() => {
+                notebookStale = true;
+                onNoteRemoved();
+              }}
             />{/key}
         </div>
       {/if}

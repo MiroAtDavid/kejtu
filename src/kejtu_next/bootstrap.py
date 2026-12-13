@@ -141,11 +141,15 @@ def workspace_controls(app):
     from .adapters.mcp.course_material import CourseMaterials
     from .adapters.web.media.runtime import CalendarRuntime
     from .adapters.web.html_preview import HtmlPreview
+    from .adapters.web.sidebar_browser import SidebarBrowser
     from .application.media import CalendarControls
     from .application.workspace import WorkspaceControls
     materials=CourseMaterials(app.store,getattr(app.mcp_host,'files',None))
+    browser = None
+    if sys.platform == 'linux' and getattr(app.mcp_host, 'root', None):
+        browser = SidebarBrowser(app.mcp_host.root, lambda: app.store.web.settings()['enabled'])
     return WorkspaceControls(app,materials=materials,media=CalendarControls(app,CalendarRuntime()),
-        html_preview=HtmlPreview(materials))
+        html_preview=HtmlPreview(materials),browser=browser)
 
 
 def native_main(argv=None) -> int:
@@ -172,9 +176,16 @@ def native_main(argv=None) -> int:
     parser.add_argument('--standing-profile', type=Path)
     parser.add_argument('--standing-profile-sha256')
     parser.add_argument('--deepseek-key-stdin', action='store_true')  # Legacy explicit operator path.
+    parser.add_argument('--host-development-root', type=Path)
+    parser.add_argument('--project-coding', nargs='?', const='history', choices=('history', 'memory'),
+                        help='Use a dedicated Host Shell archive with chat history or archive-local recall.')
     parser.add_argument('--model-key-stdin', action='store_true')
     parser.add_argument('--lifecycle-event-handle', help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
+    if args.project_coding and (not args.host_development_root or not args.standing_profile):
+        parser.error('--project-coding requires a project folder and standing profile')
+    if args.project_coding == 'history' and (args.notes_write or args.synthetic_notes):
+        parser.error('History-only project chats require notes off')
     if args.profile_sha256 is not None and args.profile is None:
         parser.error('--profile-sha256 requires --profile')
     if args.notes_write and args.profile is None:
@@ -235,19 +246,24 @@ def native_main(argv=None) -> int:
         mcp_host = McpHost(args.state_dir, secrets=ConnectionSecrets(
             lambda identity, label: DesktopKeyring(spec=SecretItem('mcp-connection', identity, label),
                                                    validate=credential_value, encoding='utf-8', limit=MAX_VALUE_BYTES)))
+        if args.project_coding:
+            mcp_host.files.suggested_workspace = args.host_development_root
         if args.initialize and args.profile is not None:
             from .adapters.skills.starter import install_starter
             install_starter(store)
             initialize_desktop_web(store, mcp_host)
-            initialize_desktop_terminals(mcp_host)
-            initialize_desktop_workspace(store)
-            store.onboarding.offer()
-            initialize_desktop_reflection(store, profile, notes_write=args.notes_write)
+            if not args.project_coding or args.project_coding == 'memory':
+                initialize_desktop_workspace(store)
+            if not args.project_coding:
+                initialize_desktop_terminals(mcp_host)
+                store.onboarding.offer()
+                initialize_desktop_reflection(store, profile, notes_write=args.notes_write)
         application = NativeApplication(store, model, launch_profile=profile, provider_mode=provider_mode,
                                         protocol=PROTOCOL, schema_sha256=SCHEMA_SHA256,
                                         bounds=BOUNDS, id_pattern=ID.pattern,
                                         notes_write=args.notes_write or args.synthetic_notes,
-                                        standing_profile=standing,
+                                        standing_profile=standing, project_coding=args.project_coding,
+                                        on_demand_guides=os.environ.get('KEJTU_NATIVE_ON_DEMAND_GUIDES') == '1',
                                         hybrid_memory=True,
                                         task_tools=True, saved_models=saved_models, mcp_host=mcp_host,
                                         skill_importer=PackageImporter(),
@@ -257,6 +273,18 @@ def native_main(argv=None) -> int:
                                             keyrings={name: DesktopKeyring(spec=spec) for name, spec in SEARCH_PROVIDERS.items()
                                                 if spec.requires_key or spec.optional_key} if args.profile is not None else None),
                                         build_fingerprint=build_fingerprint(),workspace_factory=workspace_controls)
+        if args.host_development_root is not None:
+            from .adapters.host_development import HostDevelopment
+            from .adapters.mcp.code_files import CodingFiles
+            application.host_development = HostDevelopment(args.host_development_root, args.state_dir, source_files=CodingFiles)
+        if args.development_fake and os.name == 'posix' and os.environ.get('KEJTU_DEVELOPMENT_WORKER_DEMO') == '1':
+            from .adapters.coding_demo import for_store
+            application.service.worker_demo = for_store(store, args.state_dir)
+            run = os.environ.get('KEJTU_WORKER_DESKTOP_SMOKE_ID', '')
+            if (args.initialize and not args.host_development_root and len(run) == 32
+                    and all(c in '0123456789abcdef' for c in run)
+                    and args.state_dir == Path.cwd() / '.state' / 'worker-desktop-smoke' / run / 'runtime'):
+                application.worker_smoke_id = run
         return asyncio.run(serve(application, lifecycle_event_handle=args.lifecycle_event_handle))
     except Failure as error:
         # The private readiness pipe carries only a bounded failure code, never

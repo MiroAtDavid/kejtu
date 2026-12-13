@@ -1,7 +1,6 @@
 """Exact course-file projections under the current operator-owned Files grants."""
 import asyncio
 import base64
-from contextlib import contextmanager
 import hashlib
 import io
 import math
@@ -19,9 +18,8 @@ from ...core.records import Failure
 from ...core.reference import exact_page
 from ...core.vision import inspect_image
 from .files import grants
-from .code_files import CODE_SUFFIXES, MAX_TEXT_BYTES, CodeSaves, validate_text
+from .code_files import CODE_SUFFIXES, MAX_FILE_BYTES, MAX_TEXT_BYTES, CodeSaves, ProjectFiles, validate_text
 
-MAX_FILE_BYTES=32*1024*1024
 TEXT_SUFFIXES=CODE_SUFFIXES | {'.md','.markdown','.csv','.tsv','.tex','.rst'}
 
 
@@ -97,10 +95,18 @@ def image_record(mime,raw):
     except ValueError as error:raise Failure('material_image',str(error)) from None
 
 
-class CourseMaterials:
+class CourseMaterials(ProjectFiles):
     def __init__(self,store,files):
         self.store,self.files=store,files
         self.code_saves = CodeSaves()
+
+    async def linked_file(self, host, **args):
+        from .linked_file import linked_file
+        return await linked_file(self, host, **args)
+
+    def linked_html(self, host, conversation_id, path, version_id, maximum):
+        from .linked_file import linked_html
+        return linked_html(self, host, conversation_id, path, version_id, maximum)
 
     def code_writable(self, target):
         _, config = self._settings()
@@ -111,13 +117,7 @@ class CourseMaterials:
         try:
             self.files.validate_connection_paths([], [str(target)])
             info = target.stat(follow_symlinks=False)
-            if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
-                    or info.st_mode & (stat.S_ISUID | stat.S_ISGID)):
-                return False
-            if os.name != 'nt' and (info.st_uid != os.geteuid()
-                    or (hasattr(os, 'listxattr') and 'security.capability' in os.listxattr(target, follow_symlinks=False))):
-                return False
-            return os.access(target, os.W_OK) and os.access(target.parent, os.W_OK)
+            return self.writable_original(target, info)
         except (Failure, OSError):
             return False
 
@@ -218,43 +218,6 @@ class CourseMaterials:
         if page.get('reason'):raise Failure('material_page',page['reason'])
         return dict(common,**page,complete=page['next_offset'] is None)
 
-    @contextmanager
-    def _open(self,root,target,*,directory=False):
-        """Open originals without following links; directory policy is platform-specific."""
-        if sys.platform == 'win32':
-            from ..safe_files import open_regular
-            try:
-                if directory:
-                    from ..safe_files import held_windows_directory
-                    with held_windows_directory(target):
-                        yield target, target.stat(follow_symlinks=False)
-                else:
-                    with open_regular(target) as source:
-                        info=os.fstat(source.fileno())
-                        if info.st_nlink != 1: raise OSError('Multiply linked file is not shared.')
-                        yield source.fileno(),info
-            except OSError:
-                raise Failure('material_unavailable','The selected original is unavailable or changed; refresh the material list.') from None
-            return
-        descriptors=[]
-        try:
-            fd=os.open('/',os.O_RDONLY|os.O_DIRECTORY)
-            descriptors.append(fd)
-            parts=target.parts[1:]
-            for index,part in enumerate(parts):
-                flags=os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK
-                if index<len(parts)-1 or directory:flags|=os.O_DIRECTORY
-                fd=os.open(part,flags,dir_fd=fd)
-                descriptors.append(fd)
-            info=os.fstat(fd)
-            if not (stat.S_ISDIR(info.st_mode) if directory else stat.S_ISREG(info.st_mode)):
-                raise Failure('material_type','Choose an ordinary course file or directory.')
-            yield fd,info
-        except OSError:
-            raise Failure('material_unavailable','The selected original is unavailable or changed; refresh the material list.') from None
-        finally:
-            for descriptor in reversed(descriptors):os.close(descriptor)
-
     def listing(self,course_id,relative='',*,offset=0,limit=50):
         if type(offset) is not int or not 0<=offset<=100000 or type(limit) is not int or not 1<=limit<=100:
             raise Failure('material_page','Choose a bounded directory page.')
@@ -281,39 +244,28 @@ class CourseMaterials:
         return dict(course_id=course_id,path=relative,items=entries[offset:offset+limit],
                     next_offset=offset+limit if len(entries)>offset+limit else None,total=len(entries))
 
-    def _read(self,root,target,*,maximum=MAX_FILE_BYTES):
-        with self._open(root,target) as (fd,before):
-            if before.st_size>maximum:
-                raise Failure('material_size',f'Choose a course file within the {maximum // (1024 * 1024)} MB local-reader limit.')
-            chunks=[];size=0
-            while True:
-                chunk=os.read(fd,min(65536,maximum+1-size))
-                if not chunk:break
-                chunks.append(chunk);size+=len(chunk)
-                if size>maximum:
-                    raise Failure('material_size','The file grew beyond the local-reader size limit.')
-            after=os.fstat(fd)
-            if (before.st_ino,before.st_size,before.st_mtime_ns)!=(after.st_ino,after.st_size,after.st_mtime_ns):
-                raise Failure('material_changed','The file changed during reading; refresh before continuing.')
-        return b''.join(chunks),before
-
     def document(self,course_id,relative,*,offset=0,sha256=None):
         """Local UI bytes only, paged under the existing live course/Files authority.
 
         Each chunk re-reads and hashes one stable original. A changed file can
         never be spliced into the opened document; no bytes enter model context.
         """
+        return self.document_bytes(lambda: self.path(course_id, relative), offset=offset, sha256=sha256)
+
+    def document_bytes(self, resolve, *, offset=0, sha256=None, linked=False, raster=False):
         if type(offset) is not int or not 0<=offset<MAX_FILE_BYTES:
             raise Failure('material_page','Choose a valid document byte offset.')
         if sha256 is not None and (not isinstance(sha256,str) or not re.fullmatch('[0-9a-f]{64}',sha256)):
             raise Failure('material_identity','Use the opened document identity.')
         if offset and sha256 is None:
             raise Failure('material_identity','Continue with the same opened document identity.')
-        revision,root,target=self.path(course_id,relative)
+        revision,root,target=resolve()
         code = target.suffix.lower() in CODE_SUFFIXES
-        if not code and target.suffix.lower() not in ('.pdf','.docx','.md','.markdown'):
+        if not raster and not code and target.suffix.lower() not in ('.pdf','.docx','.md','.markdown'):
             raise Failure('material_format','Choose a supported document or code file.')
         raw,info=self._read(root,target)
+        if linked and info.st_nlink != 1:
+            raise Failure('material_path', 'Choose an independent copy of this file.')
         if code:
             if info.st_nlink != 1:
                 raise Failure('material_path', 'Open an independent copy of this linked file.')
@@ -342,7 +294,7 @@ class CourseMaterials:
         if sha256 is not None and digest!=sha256:
             raise Failure('material_changed','This document changed. Reopen it before continuing.')
         if offset>=len(raw) and not (offset==0 and not raw):raise Failure('material_page','This document byte offset is outside the file.')
-        if self._settings()[0]!=revision:
+        if resolve()[0]!=revision:
             raise Failure('files_changed','File permissions changed during reading.')
         end=min(len(raw),offset+1024*1024)
         result = dict(path=str(target),sha256=digest,total_bytes=len(raw),offset=offset,
@@ -424,6 +376,37 @@ class CourseMaterials:
                 raise Failure('material_size', 'This PDF page is too large to display. Choose exact text.')
             return pages, data
 
+    async def pdf_page(self, raw, page, view):
+        rotation = 0
+        if not raw.startswith(b'%PDF-'):
+            raise Failure('material_projection','The selected file is not a PDF.')
+        # Count and projection use the same already-authorized bytes. The reader
+        # can stop at the final page without probing invalid pages or guessing.
+        if sys.platform == 'win32':
+            pages, content = await self._windows_pdf(raw, page, view)
+        else:
+            info=await self._process('pdfinfo',['-'],raw,65536)
+            count=re.search(rb'^Pages:\s+(\d+)\s*$',info,re.MULTILINE)
+            if count is None or not 1<=int(count[1])<=100000:
+                raise Failure('material_projection','The PDF page count could not be determined.')
+            pages=int(count[1])
+            if page>pages:
+                raise Failure('material_projection','This PDF page could not be read. Check its page number or protection.')
+            if view=='text':
+                content=await self._process('pdftotext',['-f',str(page),'-l',str(page),'-layout','-enc','UTF-8','-','-'],raw,MAX_TEXT_BYTES)
+            elif view=='layout':
+                # Same Poppler page box as pdftoppm (media box). The page
+                # size Poppler reports for the boxes ignores /Rotate.
+                detail=await self._process('pdfinfo',['-f',str(page),'-l',str(page),'-'],raw,65536)
+                turn=re.search(rb'^Page\s+%d rot:\s+(\d+)\s*$' % page,detail,re.MULTILINE)
+                if turn is None or int(turn[1])%90:
+                    raise Failure('material_projection','Paragraph positions could not be read for this page.')
+                rotation=int(turn[1])%360
+                content=await self._process('pdftotext',['-f',str(page),'-l',str(page),'-bbox-layout','-enc','UTF-8','-','-'],raw,MAX_LAYOUT_BYTES)
+            else:
+                content=await self._process('pdftoppm',['-f',str(page),'-l',str(page),'-singlefile','-scale-to','1600','-jpeg','-'],raw,1400000)
+        return pages, content, rotation
+
     async def read(self,course_id,relative,*,page=1,offset=0,maximum=16384,view='text'):
         if type(page) is not int or not 1<=page<=100000 or view not in ('text','image','layout'):
             raise Failure('material_page','Choose a page number and text, image or layout view.')
@@ -435,33 +418,7 @@ class CourseMaterials:
         suffix=target.suffix.lower()
         metadata={}
         if suffix=='.pdf':
-            if not raw.startswith(b'%PDF-'):
-                raise Failure('material_projection','The selected file is not a PDF.')
-            # Count and projection use the same already-authorized bytes. The reader
-            # can stop at the final page without probing invalid pages or guessing.
-            if sys.platform == 'win32':
-                pages, content = await self._windows_pdf(raw, page, view)
-            else:
-                info=await self._process('pdfinfo',['-'],raw,65536)
-                count=re.search(rb'^Pages:\s+(\d+)\s*$',info,re.MULTILINE)
-                if count is None or not 1<=int(count[1])<=100000:
-                    raise Failure('material_projection','The PDF page count could not be determined.')
-                pages=int(count[1])
-                if page>pages:
-                    raise Failure('material_projection','This PDF page could not be read. Check its page number or protection.')
-                if view=='text':
-                    content=await self._process('pdftotext',['-f',str(page),'-l',str(page),'-layout','-enc','UTF-8','-','-'],raw,MAX_TEXT_BYTES)
-                elif view=='layout':
-                    # Same Poppler page box as pdftoppm (media box). The page
-                    # size Poppler reports for the boxes ignores /Rotate.
-                    detail=await self._process('pdfinfo',['-f',str(page),'-l',str(page),'-'],raw,65536)
-                    turn=re.search(rb'^Page\s+%d rot:\s+(\d+)\s*$' % page,detail,re.MULTILINE)
-                    if turn is None or int(turn[1])%90:
-                        raise Failure('material_projection','Paragraph positions could not be read for this page.')
-                    rotation=int(turn[1])%360
-                    content=await self._process('pdftotext',['-f',str(page),'-l',str(page),'-bbox-layout','-enc','UTF-8','-','-'],raw,MAX_LAYOUT_BYTES)
-                else:
-                    content=await self._process('pdftoppm',['-f',str(page),'-l',str(page),'-singlefile','-scale-to','1600','-jpeg','-'],raw,1400000)
+            pages, content, rotation = await self.pdf_page(raw, page, view)
             metadata['page_count'] = pages
             if view == 'text':
                 body = content.decode('utf-8')

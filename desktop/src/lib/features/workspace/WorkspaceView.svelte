@@ -10,6 +10,9 @@
   import Week from "./Week.svelte";
   import Semesters from "./Semesters.svelte";
   import Course from "./Course.svelte";
+  import Material from "./Material.svelte";
+  import type { ShellLink } from "./document-tabs";
+  import type { PreviewLink } from "./html-preview";
   export let workspace: Workspace;
   export let view: View = "journal";
   export let courseId = "";
@@ -17,6 +20,10 @@
   export let projectListVisit = 0;
   export let projectScopeVisit = 0;
   export let conversationModule = "";
+  export let conversationId = "";
+  export let shellRevision = "";
+  export let standaloneOpen = false;
+  export let onClosePreviews: () => void = () => {};
   export let documentModule = "";
   export let dockBounds: import("./document-dock").DocumentDockBounds | null =
     null;
@@ -44,8 +51,32 @@
   let courses = new Set<string>();
   let week: Week | undefined;
   let courseViews: Record<string, Course> = {};
+  let previews: Material | undefined;
+  export function openChatPane(pane: import("./document-tabs").ChatPane) {
+    const owner = conversationModule
+      ? courseViews[conversationModule]
+      : previews;
+    return owner?.openChatPane(pane) ?? false;
+  }
+  export function openShell(link: ShellLink) {
+    return (
+      (conversationModule
+        ? courseViews[conversationModule]
+        : previews
+      )?.openShell(link) ?? false
+    );
+  }
+  export function openPreview(link: PreviewLink) {
+    const owner = conversationModule
+      ? courseViews[conversationModule]
+      : previews;
+    return owner?.openPreview(link) ?? false;
+  }
   export function openMaterial(id: string, source: Source) {
     courseViews[id]?.openMaterial(source);
+  }
+  export function openFile(id: string, path: string, code: boolean) {
+    return courseViews[id]?.openFile(path, code) ?? false;
   }
   $: if (view !== "journal") visited = new Set([...visited, view]);
   $: if (view === "journal" && conversationModule)
@@ -113,6 +144,22 @@
         onFilesModule={(id) => (projectFilesModule = id)}
       />
     </div>{/if}
+  {#if !conversationModule}
+    <div hidden={!standaloneOpen || !dockBounds}>
+      <Material
+        bind:this={previews}
+        courseId=""
+        {conversationId}
+        {shellRevision}
+        {dockBounds}
+        {busy}
+        active={active && standaloneOpen}
+        onDocumentsChange={(count) => {
+          if (!count && standaloneOpen) onClosePreviews();
+        }}
+      />
+    </div>
+  {/if}
   {#each [...courses] as id (id)}{@const course =
       $workspace.snapshot?.courses.find((row) => row.id === id)}{#if course}<div
         hidden={!(view === "journal" && documentModule === id) ||
@@ -126,6 +173,8 @@
           {busy}
           active={active && view === "journal" && documentModule === id}
           conversation={view === "journal" && conversationModule === id}
+          {conversationId}
+          {shellRevision}
           files={pageFiles === id}
           docked={view === "journal" && documentModule === id}
           {dockBounds}

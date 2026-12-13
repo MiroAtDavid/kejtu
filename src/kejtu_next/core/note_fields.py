@@ -67,8 +67,9 @@ def validate_fields(args):
             raise ValueError('flags')
     if 'source_quote' in args and (not text(args['source_quote'],2048) or not args['source_quote'].strip()):
         raise ValueError('source_quote')
+    observation = args.get('basis') == 'observation' and args.get('preference_scope')
     if 'source_ref' in args and (not text(args['source_ref'],512) or not args['source_ref']
-            or not args.get('source_quote')):
+            or not (args.get('source_quote') or observation)):
         raise ValueError('source_ref')
     if 'correction_reason' in args and (not text(args['correction_reason'],256) or
             not args['correction_reason'].strip() or not args.get('source_quote') or not args.get('read_ref')):
@@ -83,9 +84,8 @@ def field_schemas():
     return {**{name:{'type':'string'} for name in
         ('title','source_quote','correction_reason')},
         'source_ref':{'type':'string','description':
-            'Optional read_ref of the user\'s own earlier message; source_quote must then match it exactly. '
-            'Only when the user asks to adopt an older note as a preference: keep that note unchanged and '
-            'link it in basis_refs. Never combine with correction_reason; a correction quotes the current message.'},
+            'Earlier user message read_ref from search_memory. For adoption on request, quote it exactly and link the unchanged '
+            'old note in basis_refs. Corrections quote the current message without source_ref.'},
         **{name:{'type':'string','enum':list(values)} for name,values in
            (('purpose',PURPOSES),('basis',BASES),('thread_status',THREAD_STATES))},
         'tags':{'type':'array','items':{'type':'string'}},
@@ -95,7 +95,8 @@ def field_schemas():
             'Discovery context only: new notes inherit the turn; about_user defaults global. '
             'Edits preserve context unless supplied.'},
         'preference_scope':{'type':'string','description':
-            'Optional concrete activity where an explicitly stated standing user preference applies '
-            '(for example: gathering a daily news roundup). Keep it in a short separate about_user note, '
-            'basis user_statement/user_summary with source_quote. Do not promote guesses or one-off '
-            'requests to preferences. Empty string removes preference status; omitted preserves it.'}}
+            'Save durable preferences as short about_user notes scoped to the specific activity. '
+            'Explicit: user_statement/user_summary + source_quote. For repeated choices or corrections, '
+            'use observation + source_ref (same choice and workspace now and 1–90 days ago, no quote). '
+            'Never infer from moods, one-offs, silence or your own replies. Revise on changed patterns. '
+            'Empty clears scope, omission preserves it.'}}

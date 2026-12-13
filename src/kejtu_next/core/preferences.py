@@ -1,15 +1,32 @@
-"""Conservative admission of explicitly scoped, user-attributed preferences.
+"""Conservative admission of scoped preferences and owner-selected defaults.
 
 These gates are tuning policies, not calibrated probabilities. Ordinary recall
 and explicit searches retain their own ranking. No topic dictionary or extra
 model call guesses a preference's applicability.
 """
+from datetime import datetime, timedelta, timezone
 import re
 from .recall import CONTEXT_STOP
 
 STRENGTHS = ('off', 'subtle', 'balanced', 'broader')
 MAX_PREFERENCES = 2
 MAX_PREFERENCE_BYTES = 1024
+MAX_ALWAYS_WORDS = 300
+MAX_ALWAYS_BYTES = 6144
+STATED = ('user_statement', 'user_summary')
+OBSERVATION_LIFETIME = timedelta(days=90)
+
+
+def recurring(earlier, latest):
+    """Dates come from the two original user messages, never from a note edit."""
+    try:
+        first, last = datetime.fromisoformat(earlier), datetime.fromisoformat(latest)
+        return (timedelta(days=1) <= last - first <= OBSERVATION_LIFETIME
+                and timedelta(0) <= datetime.now(timezone.utc) - last < OBSERVATION_LIFETIME)
+    except (TypeError, ValueError, OverflowError):
+        return False
+
+
 # Meaning checks. A note body mostly explains a preference, so a short request
 # scores low against it (about .62 for a plain "what are the news?" against a
 # news-source note with the local encoder). The scope names the activity where

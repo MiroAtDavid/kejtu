@@ -1,13 +1,31 @@
 <script lang="ts">
-  import { onDestroy, tick } from "svelte";
+  import { getContext, onDestroy, tick } from "svelte";
+  import { writable } from "svelte/store";
   import ImageTile from "./ImageTile.svelte";
   import ImageViewer from "./ImageViewer.svelte";
-  import { queuedImage, type GalleryImage } from "./images";
+  import {
+    OPEN_GALLERY,
+    type OpenGallery,
+    queuedImage,
+    type GalleryImage,
+  } from "./images";
   export let images: GalleryImage[] = [];
   export let compact = false;
   export let disabled = false;
   export let onRemove: ((index: number) => void) | undefined = undefined;
   export let onViewerChange: (open: boolean) => void = () => {};
+  export let onSelect: ((index: number) => void) | undefined = undefined;
+  export let current = -1;
+  const dock = getContext<OpenGallery | undefined>(OPEN_GALLERY);
+  const collection = writable<GalleryImage[]>([]);
+  $: collection.set(images);
+  let strip: HTMLDivElement;
+  $: if (strip && current >= 0) {
+    strip.children[current]?.scrollIntoView?.({
+      inline: "nearest",
+      block: "nearest",
+    });
+  }
   let urls: Record<string, string> = {},
     errors: Record<string, string> = {};
   const visible = new Set<string>();
@@ -68,21 +86,31 @@
   }
   onDestroy(() => {
     destroyed = true;
+    collection.set([]);
     if (selected >= 0) onViewerChange(false);
   });
 </script>
 
 {#if images.length}
-  <div class="image-gallery" class:compact aria-label="Attached images">
+  <div
+    class="image-gallery"
+    bind:this={strip}
+    class:compact
+    class:strip={!!onSelect}
+    aria-label={onSelect ? "Choose image" : "Attached images"}
+  >
     {#each images as image, index (image.id)}
-      <div class="tile">
+      <div class="tile" class:current={index === current}>
         <ImageTile
           {index}
           {compact}
+          current={index === current}
           src={image.src ?? urls[image.id] ?? ""}
           error={errors[image.id] ?? ""}
           onVisible={(shown) => visibility(image, shown)}
           onOpen={(button) => {
+            if (onSelect) return onSelect(index);
+            if (dock?.({ images: collection, index, load })) return;
             restore = button;
             selected = index;
             onViewerChange(true);
@@ -130,6 +158,22 @@
     min-width: 0;
     width: fit-content;
     max-width: min(220px, 100%);
+  }
+  .image-gallery.strip {
+    flex: none;
+    flex-wrap: nowrap;
+    overflow: auto hidden;
+    padding: 6px 10px;
+    box-sizing: border-box;
+    scroll-padding-inline: 8px;
+  }
+  .strip .tile {
+    flex: none;
+    border-radius: var(--ke-radius-sm);
+  }
+  .strip .tile.current {
+    outline: 2px solid var(--ke-focus-ring);
+    outline-offset: 1px;
   }
   .remove {
     position: absolute;

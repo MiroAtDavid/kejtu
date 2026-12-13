@@ -8,18 +8,20 @@ import asyncio
 from http.client import IncompleteRead
 import json
 import sys
-from urllib.error import HTTPError, URLError
+import uuid
+from urllib.error import HTTPError
 from urllib.request import ProxyHandler, Request as HttpRequest, build_opener
 
+from ...core.coding_context import coding_compaction_threshold
 from ...core.providers import provider
 from ...core.records import Failure, ModelProgress, OutputLimitExceeded, Profile, Reply, Request
 from ...core.vision import wire_content, MAX_REQUEST_IMAGES
-from ._failures import RequestFailure, subscription_failure
+from ._failures import RequestFailure, connection_failure, subscription_failure
 from ._secrets import CredentialText, credential_echo, validate_key
 from ._streaming import sse, invalid
 from ._responses_output import ResponseOutput
 from ._tools import decode_calls, tool_specs
-from ._transport import NoRedirect, request_bytes, worker as transport_worker
+from ._transport import NoRedirect, measure_wire, request_bytes, worker as transport_worker
 
 STATE_FORMAT = 'openai_responses_v1'
 
@@ -72,6 +74,9 @@ def _output(items, *, allow_tools, names, maximum, incomplete=False, subscriptio
                 raise ValueError('invalid reasoning summary')
             if not incomplete and (not isinstance(item.get('encrypted_content'), str) or not item['encrypted_content']):
                 raise ValueError('stateless reasoning is missing its encrypted state')
+        elif kind == 'compaction':
+            if not isinstance(item.get('encrypted_content'), str) or not item['encrypted_content']:
+                raise ValueError('missing encrypted compaction state')
         elif kind == 'function_call':
             if subscription and item.get('namespace') != 'kejtu':
                 raise ValueError('unexpected function namespace')
@@ -84,7 +89,7 @@ def _output(items, *, allow_tools, names, maximum, incomplete=False, subscriptio
     return ''.join(text), decoded
 
 
-def decode_reply(body, *, allow_tools=False, names=('read_reference',), maximum=1, subscription=False):
+def decode_reply(body, *, allow_tools=False, names=('read_reference',), maximum=1, subscription=False, request_id=None):
     try:
         result = json.loads(body)
         if not isinstance(result, dict) or result.get('object') != 'response':
@@ -93,9 +98,10 @@ def decode_reply(body, *, allow_tools=False, names=('read_reference',), maximum=
         if status == 'failed':
             code = (result.get('error') or {}).get('code')
             if subscription:
-                raise subscription_failure(code)
-            reason = 'provider_context_limit' if code == 'context_length_exceeded' else 'provider_interrupted'
-            raise Failure(reason, 'OpenAI could not complete the response; no retry was sent.')
+                raise subscription_failure(code, event='response.failed')
+            reason = {'context_length_exceeded':'provider_context_limit', 'rate_limit_exceeded':'provider_rate_limit',
+                      'server_error':'provider_service_error', 'content_filter':'provider_filtered'}.get(code, 'provider_interrupted')
+            raise RequestFailure(reason, 'OpenAI', provider_code=code, request_id=request_id)
         if status == 'incomplete':
             reason = (result.get('incomplete_details') or {}).get('reason')
             if reason == 'content_filter':
@@ -137,7 +143,9 @@ def decode_reply(body, *, allow_tools=False, names=('read_reference',), maximum=
                            ensure_ascii=False, separators=(',', ':')) if result['output'] else ''
         return Reply(text, 'length' if status == 'incomplete' else 'tool_calls' if calls else 'stop',
                      state, counts[0], counts[1], calls, cached_input_tokens=cached)
-    except Failure:
+    except Failure as error:
+        if error.code == 'provider_filtered' and request_id and not isinstance(error, RequestFailure):
+            raise RequestFailure(error.code, 'OpenAI', request_id=request_id) from None
         raise
     except (ValueError, TypeError, KeyError, AttributeError, UnicodeError):
         raise Failure('invalid_response', 'OpenAI did not return a valid completed response envelope.') from None
@@ -148,7 +156,11 @@ def wire_input(messages, profile):
     subscription = provider(profile.provider).subscription
     state_format = provider(profile.provider).reasoning_state_format
     images = 0
-    for message in messages:
+    # This adapter requests current_turn reasoning. History admission rebuilds
+    # the availability notice on each user turn, so only the active tool
+    # exchange can replay reasoning against its original prefix.
+    latest_user = max((i for i, message in enumerate(messages) if message['role'] == 'user'), default=-1)
+    for index, message in enumerate(messages):
         role = message['role']
         try:
             content = wire_content(message, profile.provider, profile.model)
@@ -171,7 +183,10 @@ def wire_input(messages, profile):
                 expected = tuple((c['id'], c['name'], c['arguments']) for c in message.get('tool_calls', []))
                 if text != message['content'] or tuple((c.id, c.name, c.arguments) for c in calls) != expected:
                     raise ValueError('reasoning identity mismatch')
-                result.extend(state['output'])
+                if index < latest_user:
+                    result.extend(item for item in state['output'] if item['type'] not in ('reasoning', 'compaction'))
+                else:
+                    result.extend(state['output'])
             except (ValueError, TypeError, KeyError, Failure):
                 raise Failure('provider_state_integrity', 'OpenAI reasoning state does not match its assistant message.') from None
         elif role == 'tool':
@@ -192,11 +207,15 @@ def wire_input(messages, profile):
 
 
 def response_stream(response, packet, progress):
-    """Only provisional text leaves SSE; a valid terminal envelope releases tools."""
+    """Only provisional text and phases leave SSE; a valid terminal envelope releases tools."""
     text, size, identity, sequence = [], 0, None, -1
+    request_id = response.headers.get('x-request-id')
+    label = 'ChatGPT' if packet['profile']['provider'] == 'chatgpt' else 'OpenAI'
+    eof = RequestFailure('provider_interrupted', label, request_id=request_id, connection_cause='stream_eof')
     output = ResponseOutput(packet['response_bytes'])
+    compacting = None
     try:
-        for raw in sse(response, packet['response_bytes']):
+        for raw in sse(response, packet['response_bytes'], eof_error=eof):
             event = json.loads(raw)
             if not isinstance(event, dict) or not isinstance(event.get('type'), str):
                 raise invalid()
@@ -219,6 +238,8 @@ def response_stream(response, packet, progress):
                 if size > packet['response_bytes']:
                     raise Failure('response_size', 'OpenAI progress exceeded the inherited byte bound.')
                 text.append(delta)
+                if delta:
+                    compacting = None
                 progress(ModelProgress('text', delta))
             elif kind == 'response.output_item.added':
                 if identity is None:
@@ -226,11 +247,22 @@ def response_stream(response, packet, progress):
                 output.item(event, complete=False)
                 item = event.get('item')
                 if item and item.get('type') in ('function_call', 'reasoning'):
+                    compacting = None
                     progress(ModelProgress('phase', 'tools' if item['type'] == 'function_call' else 'thinking'))
+                elif (item and item.get('type') == 'compaction' and item.get('status') in (None, 'in_progress')
+                      and not item.get('encrypted_content')):
+                    # Only an open output item, never a replayed input checkpoint,
+                    # token estimate, long wait or already completed snapshot.
+                    compacting = event['output_index']
+                    progress(ModelProgress('phase', 'compacting'))
             elif kind == 'response.output_item.done':
                 if identity is None:
                     raise invalid()
                 output.item(event, complete=True)
+                if compacting == event['output_index']:
+                    # Generation can continue before a terminal envelope arrives.
+                    compacting = None
+                    progress(ModelProgress('phase', 'thinking'))
             elif kind in ('response.completed', 'response.incomplete', 'response.failed'):
                 value = event['response']
                 if identity is None or value.get('id') != identity or kind != 'response.' + value.get('status', ''):
@@ -243,19 +275,18 @@ def response_stream(response, packet, progress):
                 # Terminal content must agree with the text actually streamed.
                 reply = decode_reply(body, allow_tools=bool(packet.get('allow_tool_calls')),
                     names=tuple(s['function']['name'] for s in tool_specs(packet)),
-                    maximum=packet.get('operation_limit', 1), subscription=packet['profile']['provider'] == 'chatgpt')
+                    maximum=packet.get('operation_limit', 1), subscription=packet['profile']['provider'] == 'chatgpt',
+                    request_id=request_id)
                 if reply.text != ''.join(text):
                     raise invalid()
                 progress(ModelProgress('phase', 'finishing'))
                 return body
             elif kind in ('error', 'response.refusal.delta', 'response.refusal.done'):
                 if kind == 'error' and packet['profile']['provider'] == 'chatgpt':
-                    raise subscription_failure(event.get('code'))
-                raise Failure('provider_filtered' if 'refusal' in kind else 'provider_interrupted',
-                              'OpenAI did not complete this response; no retry was sent.')
-        if packet['profile']['provider'] == 'chatgpt':
-            raise RequestFailure('provider_interrupted', 'ChatGPT')
-        raise invalid()
+                    raise subscription_failure(event.get('code'), event='error')
+                raise RequestFailure('provider_filtered' if 'refusal' in kind else 'provider_interrupted',
+                                     'OpenAI', provider_code=event.get('code'), request_id=request_id)
+        raise eof
     except (ValueError, TypeError, KeyError, AttributeError, UnicodeError):
         raise invalid() from None
 
@@ -269,12 +300,13 @@ def _check_secret(reply, key):
 class OpenAIResponses:
     supports_streaming = True
 
-    def __init__(self, provider_id, api_key, *, spawn=None):
+    def __init__(self, provider_id, api_key, *, spawn=None, session_id=None):
         self.spec = provider(provider_id)
         if self.spec.transport != 'responses':
             raise ValueError('The provider requires another transport')
         self.rejects_context_overflow = self.spec.rejects_context_overflow
         self._api_key = bearer(api_key, self.spec.subscription)
+        self._session_id = session_id if self.spec.subscription else None
         self.spawn = spawn or asyncio.create_subprocess_exec
 
     async def complete(self, request: Request):
@@ -286,8 +318,10 @@ class OpenAIResponses:
     async def _complete(self, request, progress=None):
         if request.profile.provider != self.spec.id:
             raise Failure('provider_configuration', 'The adapter requires its own saved OpenAI profile.')
+        extra = {'session_id': str(self._session_id)} if self._session_id is not None else None
         body = await request_bytes(request, 'kejtu_next.adapters.models.openai', self.spec.label,
-                                   spawn=self.spawn, api_key=self._api_key, progress=(progress or (lambda event: None)) if self.spec.subscription else progress)
+                                   spawn=self.spawn, api_key=self._api_key, extra=extra,
+                                   progress=(progress or (lambda event: None)) if self.spec.subscription else progress)
         names = tuple(s['function']['name'] for s in tool_specs(vars(request)))
         reply = decode_reply(body, allow_tools=request.allow_tool_calls, names=names, maximum=request.operation_limit, subscription=self.spec.subscription)
         _check_secret(reply, self._api_key)
@@ -305,6 +339,10 @@ def exchange(packet, *, opener=None, progress=None):
                    store=False, truncation='disabled', reasoning=dict(
                        effort='none' if profile.thinking_level is False else profile.thinking_level,
                        context='current_turn'))
+    if packet.get('coding_compaction'):
+        threshold = coding_compaction_threshold(profile)
+        if threshold is not None:
+            payload['context_management'] = [dict(type='compaction', compact_threshold=threshold)]
     if subscription:
         # ChatGPT plan inference rejects these API-only controls. Keep the
         # saved allowance as a local acceptance bound, never a claimed spend cap.
@@ -324,12 +362,19 @@ def exchange(packet, *, opener=None, progress=None):
     encoded = json.dumps(payload, ensure_ascii=False).encode()
     if len(encoded) > 48 * 1024 * 1024:
         raise Failure('request_size', 'The OpenAI request exceeded the transport size bound.')
+    measure_wire(packet, payload, 'input')
     request = HttpRequest(profile.endpoint.rstrip('/') + '/responses', data=encoded,
         headers={'Content-Type': 'application/json', 'Accept-Encoding': 'identity',
                  'Authorization': 'Bearer ' + key}, method='POST')
+    if subscription and packet.get('session_id') is not None:
+        # ChatGPT uses this HTTP header for cache routing. Keep the full
+        # stateless input and never send a local conversation ID in its place.
+        request.add_header('session-id', str(uuid.UUID(packet['session_id'])))
     opener = opener or build_opener(ProxyHandler({}), NoRedirect())
+    request_id = None
     try:
         with opener.open(request, timeout=packet['timeout']) as response:
+            request_id = response.headers.get('x-request-id')
             if response.headers.get('Content-Encoding', 'identity') != 'identity':
                 raise Failure('invalid_response', 'Compressed provider responses are not supported.')
             guard = CredentialText(key)
@@ -345,7 +390,8 @@ def exchange(packet, *, opener=None, progress=None):
             if len(body) > packet['response_bytes']:
                 raise Failure('response_size', 'OpenAI response exceeded the inherited byte bound.')
             reply = decode_reply(body, allow_tools=bool(packet.get('allow_tool_calls')),
-                names=tuple(s['function']['name'] for s in native), maximum=packet.get('operation_limit', 1), subscription=packet['profile']['provider'] == 'chatgpt')
+                names=tuple(s['function']['name'] for s in native), maximum=packet.get('operation_limit', 1),
+                subscription=subscription, request_id=request_id)
             _check_secret(reply, key)
             if subscription:
                 if reply.output_tokens is None:
@@ -369,7 +415,7 @@ def exchange(packet, *, opener=None, progress=None):
             error.close()
         code = detail.get('code')
         if subscription:
-            raise subscription_failure(code, status) from None
+            raise subscription_failure(code, status, event='http') from None
         reason = {401: 'provider_auth', 403: 'provider_auth', 402: 'provider_balance',
                   429: 'provider_rate_limit'}.get(status, 'provider_http')
         if status == 400 and code == 'context_length_exceeded':
@@ -378,13 +424,10 @@ def exchange(packet, *, opener=None, progress=None):
             reason = 'provider_filtered'
         elif status == 429 and code in ('insufficient_quota', 'billing_hard_limit_reached'):
             reason = 'provider_balance'
-        raise Failure(reason, 'OpenAI rejected the request; no retry was sent.') from None
-    except IncompleteRead:
-        raise RequestFailure('provider_interrupted', provider(profile.provider).label) from None
-    except OSError as error:
-        cause = error.reason if isinstance(error, URLError) else error
-        reason = 'provider_network_timeout' if isinstance(cause, TimeoutError) else 'provider_connection'
-        raise RequestFailure(reason, provider(profile.provider).label) from None
+        raise RequestFailure(reason, 'OpenAI', status, provider_code=code,
+                             request_id=error.headers.get('x-request-id') if error.headers else None) from None
+    except (IncompleteRead, OSError) as error:
+        raise connection_failure(provider(profile.provider).label, error, request_id=request_id) from None
     return body
 
 

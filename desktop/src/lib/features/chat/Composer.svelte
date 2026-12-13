@@ -17,6 +17,8 @@
   export let selectedSkill: SkillSelection | null = null;
   /** Conversation-level chips beside the chosen skill (the project chip). */
   export let tools: Snippet | undefined = undefined;
+  /** Controls kept at the far end of the row, after the context chips. */
+  export let endTools: Snippet | undefined = undefined;
   import { afterUpdate, onDestroy, onMount, tick } from "svelte";
   import { CompositionGuard, composerAction } from "./keys";
   import {
@@ -143,10 +145,7 @@
       return;
     }
     const files = transferredFiles(event.dataTransfer);
-    if (!files.length) {
-      imageError = "Drop a local PNG or JPEG image file on the message box.";
-      return;
-    }
+    if (!files.length) return;
     void attach(files);
   }
   function preventFileNavigation(event: DragEvent) {
@@ -557,9 +556,6 @@
             visibleDraft.images.filter((_, i) => i !== index),
           ))}
       />
-      {#if dragDepth > 0}<p class="drop-hint">
-          Drop PNG or JPEG images to attach
-        </p>{/if}
       <p
         id="composer-image-limits"
         class="image-limits"
@@ -611,21 +607,26 @@
       >
     </button>
   </div>
-  <div class="composer-notes" class:reserved={!!tools}>
-    {#if tools}{@render tools()}{/if}
-    {#if !documentMode}<SkillChooser
-        bind:this={skills}
-        bind:activeOptionId
-        bind:selectedSkill
-        anchor={field}
-        query={skillQuery}
-        disabled={disabled || readOnly || sending}
-        onChoose={chooseSkill}
-        onDismiss={() => {
-          dismissedSlash = field?.value.slice(slashStart, slashEnd) ?? "";
-          skillQuery = null;
-        }}
-      />{/if}
+  <div class="composer-notes" class:reserved={!!tools || !!endTools}>
+    <div class="composer-context">
+      {#if tools}{@render tools()}{/if}
+      {#if !documentMode}<SkillChooser
+          bind:this={skills}
+          bind:activeOptionId
+          bind:selectedSkill
+          anchor={field}
+          query={skillQuery}
+          disabled={disabled || readOnly || sending}
+          onChoose={chooseSkill}
+          onDismiss={() => {
+            dismissedSlash = field?.value.slice(slashStart, slashEnd) ?? "";
+            skillQuery = null;
+          }}
+        />{/if}
+    </div>
+    {#if endTools}<div class="composer-end-tools">
+        {@render endTools()}
+      </div>{/if}
   </div>
 </form>
 
@@ -651,11 +652,6 @@
   form.dragging .composer-box {
     outline: 1px dashed var(--ke-text-secondary);
     outline-offset: 3px;
-  }
-  .drop-hint {
-    margin: 0;
-    color: var(--ke-text-secondary);
-    font-size: var(--ke-text-xs);
   }
   .image-error {
     font-size: var(--ke-text-xs);
@@ -706,15 +702,27 @@
     background: var(--ke-soft-fill);
   }
   /* The project and the chosen skill are a quiet line under the field, where
-     their menus can still open over the transcript. Its inset lines the
-     first note's icon up with the draft text. */
+     their menus can still open over the transcript. Align the first icon
+     with the draft text and the trailing control with Send. */
   .composer-notes {
     display: flex;
+    align-items: flex-start;
+    gap: 0 var(--ke-space-1);
+    min-width: 0;
+    padding-inline: 6px var(--ke-space-2);
+  }
+  .composer-context {
+    display: flex;
+    flex: 1 1 0;
     flex-wrap: wrap;
     align-items: center;
     gap: 0 var(--ke-space-1);
     min-width: 0;
-    padding-inline: 6px;
+  }
+  .composer-end-tools {
+    display: flex;
+    min-width: 0;
+    max-width: 50%;
   }
   /* Hold the line's height while the project is still loading. */
   .composer-notes.reserved {

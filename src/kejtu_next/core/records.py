@@ -1,5 +1,5 @@
 """Immutable boundary values for the bounded development conversation core."""
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import math
 from .providers import provider
 
@@ -17,6 +17,9 @@ def message_byte_limit(context_limit: int) -> int:
 
 class Failure(Exception):
     """An application-authored reason, never an untrusted provider error body."""
+
+    connection_cause: str | None = None
+    retryable_connection = False
 
     def __init__(self, code: str, detail: str):
         super().__init__(detail)
@@ -122,11 +125,16 @@ class Request:
     mcp: bool = False
     skills: bool = False
     workspace: bool = False
+    host_development: bool = False
+    coding_compaction: bool = False
+    # Local routing scope only. Never serialize this conversation ID to a worker or provider.
+    cache_scope: str | None = field(default=None, repr=False, compare=False)
 
 
 @dataclass(frozen=True)
 class ModelProgress:
     """Provisional display progress; never a Reply, usage receipt or tool dispatch."""
+    PHASES = ('thinking', 'tools', 'finishing', 'compacting')
     kind: str
     text: str = ''
 

@@ -126,6 +126,6 @@ def tool_specs(values):
         return [tool_schema()]
     flags = {name: values.get(name, False) for name in (
         'reference', 'memory', 'notes', 'notes_write', 'tasks', 'notebook_only',
-        'web_only', 'reminders', 'people', 'people_write', 'web', 'mcp', 'skills', 'workspace')}
+        'web_only', 'reminders', 'people', 'people_write', 'web', 'mcp', 'skills', 'workspace', 'host_development')}
     return schemas(history=True, hybrid=values.get('hybrid_memory', False),
                    web_provider=values.get('web_provider', 'searxng'), **flags)

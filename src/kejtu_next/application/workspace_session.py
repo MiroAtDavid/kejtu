@@ -66,6 +66,10 @@ class WorkspaceSession:
             # no saved configuration is treated as empty or rewritten here.
             return 'mcp_unavailable'
 
+    def _can_inspect_page(self):
+        return bool(self.browser_folder and self.controls.html_preview is not None
+                    and supported(self.ledger.profile.provider, self.ledger.profile.model))
+
     def project_context(self):
         self.check()
         link=self.store.conversation_project(self.cid)
@@ -75,10 +79,9 @@ class WorkspaceSession:
             context.update(module_id=link['module_id'],module_title=link['module_title'])
         label='Current conversation project/module' if link['module_available'] else 'Current conversation project'
         context_text = label+' (quoted metadata): '+json.dumps(context,ensure_ascii=False)
-        if (self.browser_folder and self.controls.html_preview is not None
-                and supported(self.ledger.profile.provider, self.ledger.profile.model)):
-            context_text += ('\nFor visual checks of local HTML, university action materials.screenshot '
-                             'opens a relative path in this module. Use describe for the browser actions.')
+        if self._can_inspect_page():
+            context_text += ('\nCheck saved HTML in a separate session with university action materials.screenshot '
+                             'using a module-relative path. Use describe for actions. Share the file by link.')
         return context_text
 
     def clear_reads(self):
@@ -154,15 +157,9 @@ class WorkspaceSession:
             self.sources.add(result['source']['artifact_id'])
 
     def describe(self):
-        return dict(actions={key:dict(required=sorted(required),optional=sorted(optional))
+        details = dict(actions={key:dict(required=sorted(required),optional=sorted(optional))
                     for key,(required,optional) in FIELDS.items() if key in READS|{'record.save','operation.lookup'}},
             section_discovery='Use record.page with kind=course and project_id to list only that project’s modules and resource folders, then materials.list/read for an exact module. Files access still applies.',
-            project_screenshots='materials.screenshot returns an image after each action in one offline browser for this turn. '
-                'Open with {"action":"open","path":"site/index.html"}. The path is relative to this chat’s module Resources. '
-                'Open accepts width/height (default 1024 by 720) and theme (light/dark). Click with action=click and '
-                'viewport pixel x,y. Scroll takes x,y,dx,dy. Key takes key, text takes text, and resize takes width,height and optional theme. '
-                'Use include_image=false on intermediate actions to save context. Use action=screenshot for the current view. '
-                'Open again to load saved edits.',
             conversation_discovery='conversation.page returns linked conversation identities without message content. Add module_id to project_id for a module’s conversations; project_id=null is only for a standalone module. Omit module_id for the whole project. When search_memory supports conversation_id, use that filter to search relevant originals under existing recall permissions and exclusions.',
             records={name:[field.name for field in fields(record)] for name,record in
                      [('semester',Semester),('course',Course),('event',Event)]},
@@ -182,6 +179,19 @@ class WorkspaceSession:
             source_fields=['path','sha256','page','artifact_id'],
             paging='Read material in exact pages of at most 32768 UTF-8 bytes; continue with next_offset. PDF page numbers start at 1.',
             notice='All date/time offsets must match timezone, including DST. first/last are an exclusive-end instant range. Task creation/completion and reminders use their existing tools. Settings, grants and layouts are local controls only.')
+
+        if self._can_inspect_page():
+            details['project_screenshots'] = (
+                'materials.screenshot checks saved HTML in a separate offline session for this turn. '
+                'It returns an image to you. Give the user a link to the saved file. '
+                'Open with {"action":"open","path":"site/index.html"} relative to this module’s Resources. '
+                'Open accepts width/height (default 1024 by 720) and theme (light/dark). Click with action=click and '
+                'viewport pixel x,y. Scroll takes x,y,dx,dy. Key takes key, text takes text, and resize takes width,height and optional theme. '
+                'Use include_image=false on intermediate actions to save context. Use action=screenshot for the current view. '
+                'Open again to load saved edits.')
+        else:
+            details['actions'].pop('materials.screenshot')
+        return details
 
     async def operation(self,name,args,maximum,budget):
         self.check()

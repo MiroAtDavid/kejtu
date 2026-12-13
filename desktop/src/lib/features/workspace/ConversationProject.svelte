@@ -83,9 +83,9 @@
   // A saved or drafted choice that is no longer offered (cancelled, moved or
   // not yet listed) stays shown and selected; it is never silently replaced.
   $: missingProject = projectId ? title || "Unavailable project" : "No project";
-  $: missing = moduleId
-    ? `${(conversationId && link?.module_available && link.module_title) || "Unavailable module"} · ${missingProject}`
-    : missingProject;
+  $: missingModule =
+    (conversationId && link?.module_available && link.module_title) ||
+    "Unavailable module";
   $: options = [
     ...offered,
     ...(selection &&
@@ -94,7 +94,16 @@
         option.value === selection ||
         option.children.some((child) => child.value === selection),
     )
-      ? [{ value: selection, label: missing, disabled: true }]
+      ? [
+          {
+            value: selection,
+            label: moduleId
+              ? `${missingModule} · ${missingProject}`
+              : missingProject,
+            shortLabel: moduleId ? missingModule : undefined,
+            disabled: true,
+          },
+        ]
       : []),
     ...(projectId && title
       ? [
@@ -126,6 +135,7 @@
     return rows.map((row) => ({
       value: choiceValue(project, row.id),
       label: row.data.title,
+      shortLabel: row.data.title,
     }));
   }
   async function load(id: string) {

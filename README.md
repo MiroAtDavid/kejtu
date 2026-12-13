@@ -30,6 +30,8 @@ choose the model.
 - **Documents.** Open Markdown, Word, code or a PDF beside the conversation. Mark
   a paragraph of a PDF and your question travels with the exact words, the file
   and the page.
+- **[Coding and Bash](src/kejtu_next/help/09-coding.md).** Review a diff, ask
+  about selected lines or run tests with a terminal you enable.
 - **Research.** Kejtu searches and reads the web and keeps where each finding
   came from. A search can repeat on a schedule and leave a report for you to
   review.
@@ -81,8 +83,9 @@ on a compatible GPU.
 ## Permissions
 
 Folders, web access, tools, notes, tasks and People each have their own setting.
-A folder stays private until you share it. Kejtu never repeats on its own an
-action whose outcome was uncertain.
+You choose which folders to share through Files. Specially configured Linux
+development builds can also offer **Host commands**, which runs as your desktop
+user and can reach files outside those shares.
 
 ## The Shelf
 

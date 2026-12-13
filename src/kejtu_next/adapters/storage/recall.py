@@ -16,7 +16,8 @@ from ...core.recall import CONTRACT, EmbeddingNotReady, document_text, query_tex
 from ...core.records import Failure
 from ...core.reference import exact_page
 from ...core.note_fields import tag_key
-from ...core.preferences import applies, MAX_PREFERENCES, MAX_PREFERENCE_BYTES
+from ...core.preferences import applies, MAX_PREFERENCES, MAX_PREFERENCE_BYTES, STATED
+from .note_metadata import supported_observation
 from .history import encoded
 from .conversation_import import source_info
 
@@ -763,7 +764,7 @@ class RecallStore:
     def automatic(self, snapshot, args, ledger, maximum):
         """Two eligibility lanes, one existing automatic-recall allowance.
 
-        No new inference call or standing preference list. Whole preference
+        Owner-selected defaults are handled separately. Whole preference
         notes get first consideration; ordinary discovery uses remaining room.
         Explicit searches never call this policy and keep their normal cursors.
         """
@@ -890,13 +891,18 @@ class RecallStore:
         if (not scope or item['revision_id'] != ranked['row']['source_id']
                 or item['total_bytes'] > MAX_PREFERENCE_BYTES
                 or details.get('purpose') != 'about_user'
-                or details.get('basis') not in ('user_statement','user_summary')
+                or item['revision_id'] in self.store.memory.preference_settings.always
+                or any(getattr(snapshot, key, None) != value
+                       for key, value in details.get('workspace', {}).items())
                 or not applies(args['_preference_question'], scope, args['_preference_strength'],
                     ranked.get('semantic_score'), scope_score)):
             return None
         mem = self.store.memory
         fields = self.store.notes.metadata(snapshot, item['revision_id'], ledger)
-        if not fields.get('attribution'):
+        if fields.get('basis') == 'observation':
+            if not supported_observation(self.store, snapshot, fields.get('observed_sources', []), ledger):
+                return None
+        elif fields.get('basis') not in STATED or not fields.get('attribution'):
             return None
         original = mem._revision(snapshot, item['record_id'], item['revision_id'], ledger)
         meta = mem._meta(snapshot, original['payload_id'], 'memory', ledger)

@@ -1,18 +1,21 @@
 """Native Anthropic Messages; existing grants, ledger and owned-child transport.
 
 Signed thinking and ordered content use the private provider-state owner. No
-hosted tools, automatic retries, account login or independent execution path.
+hosted tools, account login or independent execution path. The foreground
+turn owns connection retries.
 """
 import asyncio
 import hashlib
+from http.client import IncompleteRead
 import json
 import sys
-from urllib.error import HTTPError, URLError
+from urllib.error import HTTPError
 from urllib.request import ProxyHandler, Request as HttpRequest, build_opener
 
 from ...core.providers import provider
 from ...core.records import Failure, ModelProgress, Profile, Reply, message_record
 from ...core.vision import wire_content, MAX_REQUEST_IMAGES
+from ._failures import RequestFailure, connection_failure
 from ._secrets import CredentialText, credential_echo, validate_key
 from ._streaming import Assembly, sse, invalid
 from ._tools import decode_calls, system_prefix, tool_specs
@@ -202,10 +205,11 @@ def request_context(profile, messages, native):
 
 def message_stream(response, packet, progress):
     assembly = Assembly(packet['response_bytes'], progress)
+    eof = RequestFailure('provider_interrupted', 'Anthropic', connection_cause='stream_eof')
     message, active, partial, ended = None, None, [], False
     final_usage = False
     try:
-        for raw in sse(response, packet['response_bytes']):
+        for raw in sse(response, packet['response_bytes'], eof_error=eof):
             event = json.loads(raw)
             kind = event['type']
             if kind == 'ping':
@@ -289,7 +293,7 @@ def message_stream(response, packet, progress):
         raise
     except (ValueError, TypeError, KeyError, AttributeError, UnicodeError, RecursionError):
         raise invalid() from None
-    raise invalid()
+    raise eof
 
 
 def _check_secret(reply, key):
@@ -379,8 +383,8 @@ def exchange(packet, *, opener=None, progress=None):
         reason = {401: 'provider_auth', 403: 'provider_auth', 402: 'provider_balance',
                   429: 'provider_rate_limit'}.get(status, 'provider_http')
         raise Failure(reason, 'Anthropic rejected the request; no retry was sent.') from None
-    except (URLError, TimeoutError, OSError):
-        raise Failure('provider_unavailable', 'Anthropic transport failed; no retry was sent.') from None
+    except (IncompleteRead, OSError) as error:
+        raise connection_failure('Anthropic', error) from None
 
 
 if __name__ == '__main__':

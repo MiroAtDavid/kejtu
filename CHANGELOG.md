@@ -1,5 +1,14 @@
 # Kejtu changelog
 
+## 0.1.8
+
+- Links in a reply open inside Kejtu. An HTML or Markdown file opens beside chat, without a project. Pictures open together in **Images**, with zoom and thumbnails. Other files open in a local preview.
+- **Browser** beside chat: click the globe below the message box to visit a page in a temporary session, or click a local app's address in a reply. **Show Kejtu** adds a screenshot of the visible page to your draft.
+- Kejtu can notice a repeated choice and keep it as a preference. Under **Settings → Privacy & access → Preference recall** you choose the **Always preferences** that every chat with memory receives.
+- **Help → Coding and Bash** explains how to review, change and test code with Kejtu. Long coding tasks on OpenAI and ChatGPT plan models compact their context and keep working. An interrupted model request is retried without running tools again.
+- **GPT-6.3 Astra** can be chosen for OpenAI and the ChatGPT plan.
+- Copying chat text uses the Linux desktop clipboard. Dark Ink replies are softer, and labels are brighter in Ink and Default.
+
 ## 0.1.7
 
 - Notices appear as a quiet line by the message field instead of coloured bands across the window. Sending pauses only when Kejtu cannot tell whether a message went out. A refused message keeps your draft and shows the reason. Without a model set up, Kejtu says so at once.

@@ -11,6 +11,7 @@ this guide is not confirmation that a service is connected.
 | Remember people          | Inspectable people and relationship records with sources                                     | Privacy & access → People                     |
 | Find current information | Search and read web pages; interactive browsing through a configured browser MCP             | Web; Connections                                  |
 | Work with local files    | Read, list, search, create, edit and move files in shared folders                            | Files and its installed runtime                   |
+| Work on code | Review a diff, edit source and run available tests. | Help → Coding and Bash for terminal choices and access |
 | Organize a project | Expand modules and see open tasks on Overview. Find linked chats under Conversations. | Projects → choose a project |
 | Work on a document | Edit Markdown, preview Word, edit code or read a PDF beside chat. Ask about a passage in the same conversation. | Chat sidebar → Resources in a linked module |
 | Learn from material | Ask for an explanation, a hint or one practice question at a time. | Chat with a readable source, or Practise in the PDF reader |
@@ -27,6 +28,7 @@ this guide is not confirmation that a service is connected.
 - With a PDF passage marked, ask “How does the author support this claim?”
 - With a Markdown paragraph selected, ask “Make this paragraph shorter and keep the names.”
 - “Create a draft project plan in my writable working folder.”
+- “Review the diff I pasted. Which test would have caught the bug?”
 - “Help me practise this material. Give me one question and wait for my answer.”
 - “Add a personal task to finish the first draft on Friday.”
 - “Research this topic every weekday, using these criteria, and retain a report.”

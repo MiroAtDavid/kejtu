@@ -20,7 +20,10 @@ export function clipboardImage(): Promise<string | null> {
 }
 
 /** Tokens originate in an actual OS drop; callers cannot supply a file path. */
-export function droppedImage(token: string, index: number): Promise<string> {
+export function droppedImage(
+  token: string,
+  index: number,
+): Promise<string | null> {
   return invoke("read_dropped_image", { token, index });
 }
 

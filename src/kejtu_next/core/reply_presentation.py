@@ -38,6 +38,9 @@ def response_text(state, profile):
                     if part['type'] != 'output_text' or not isinstance(part['text'], str):
                         raise ValueError
                     parts.append(part)
+            elif item['type'] == 'compaction':
+                if not isinstance(item.get('encrypted_content'), str) or not item['encrypted_content']:
+                    raise ValueError
             elif item['type'] not in ('reasoning', 'function_call'):
                 raise ValueError
         return value, parts, ''.join(part['text'] for part in parts)

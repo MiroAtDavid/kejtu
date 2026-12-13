@@ -39,8 +39,13 @@
       </p>
     {:else if item.kind === "context_checkpoint"}
       <p>
-        Compression ({item.phase}): {item.status}. Originals retained; summary
-        is fallible working context.
+        {#if item.phase === "openai_coding"}
+          OpenAI compacted this coding request. Kejtu kept its original
+          receipts.
+        {:else}
+          Compression ({item.phase}): {item.status}. Originals retained; summary
+          is fallible working context.
+        {/if}
       </p>
     {/if}
   {/each}

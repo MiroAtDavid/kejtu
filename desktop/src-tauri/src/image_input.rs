@@ -80,9 +80,10 @@ fn image_url(bytes: &[u8]) -> Result<String, String> {
     ))
 }
 
-fn read_image(path: PathBuf) -> Result<String, String> {
+fn read_image(path: PathBuf) -> Result<Option<String>, String> {
     if !path.is_absolute() {
-        return Err("Drop a local PNG or JPEG file.".into());
+        // A non-file drag can arrive as a relative path. Never try to open it.
+        return Ok(None);
     }
     let mut options = std::fs::OpenOptions::new();
     options.read(true);
@@ -108,7 +109,7 @@ fn read_image(path: PathBuf) -> Result<String, String> {
     file.take((MAX_BYTES + 1) as u64)
         .read_to_end(&mut bytes)
         .map_err(|_| "The dropped image could not be read.")?;
-    image_url(&bytes)
+    image_url(&bytes).map(Some)
 }
 
 #[derive(Clone, Serialize)]
@@ -170,7 +171,7 @@ pub async fn read_dropped_image(
     state: tauri::State<'_, ImageInput>,
     token: String,
     index: usize,
-) -> Result<String, String> {
+) -> Result<Option<String>, String> {
     if window.label() != "main" {
         return Err("Image input is unavailable here.".into());
     }

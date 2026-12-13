@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { copyText } from "$lib/api/clipboard";
   import {
     editSummary,
     replySummary,
@@ -76,7 +77,7 @@
   }
   async function copy(value = question) {
     try {
-      await navigator.clipboard.writeText(value);
+      await copyText(value);
       message = "Copied";
     } catch {
       message = "Could not copy. Select the text to copy it.";

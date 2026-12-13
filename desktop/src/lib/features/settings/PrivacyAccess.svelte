@@ -12,7 +12,10 @@
   export let locked = false;
   export let workspace: Workspace = createWorkspace();
   export let onOpenNotes: () => void = () => {};
+  export let preferenceVersion = 0;
+  export let onPreferenceRemoved: () => void = () => {};
   export let hasConversation = false;
+  export let conversation = "";
   type Feature = "people" | "reminders" | "tasks";
   const features: { id: Feature; title: string; description: string }[] = [
     {
@@ -306,15 +309,19 @@
       >Check saved access</button
     >{/if}
 
-  <PreferenceRecall
-    busy={busy ||
-      working ||
-      uncertain ||
-      !!editing ||
-      !!plannerDraft ||
-      recoveryLock}
-    bind:locked={preferenceLock}
-  />
+  {#key conversation + ":" + preferenceVersion}
+    <PreferenceRecall
+      {conversation}
+      onRemoved={onPreferenceRemoved}
+      busy={busy ||
+        working ||
+        uncertain ||
+        !!editing ||
+        !!plannerDraft ||
+        recoveryLock}
+      bind:locked={preferenceLock}
+    />
+  {/key}
   {#if hasConversation}<button
       class="plain"
       disabled={locked || busy}

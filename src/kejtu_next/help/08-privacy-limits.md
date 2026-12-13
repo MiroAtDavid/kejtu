@@ -25,6 +25,18 @@ archive, launch settings, backups or logs. Project Resources applies the same
 private-state boundary. Existing read-only program/dependency mounts may be listed
 separately in Connections. Review the actual saved choices.
 
+## Code and command output
+
+Sharing a folder with Files and allowing a Shelf terminal to use that folder
+are separate choices. On specially configured Linux development builds,
+**Host commands** gives one chat your desktop account’s file and network
+access. It can reach private files outside your shares. End it with the
+same switch under Send. See **Help → Coding and Bash**.
+
+Commands can print secrets. Review what a program may expose before asking
+Kejtu to run it. An online model can receive source, output and images.
+Opening **Shell output** to watch the latest lines makes no model request.
+
 ## What is not promised
 
 - Perfect recall, correctness, document fidelity or semantic understanding.
@@ -33,16 +45,14 @@ separately in Connections. Review the actual saved choices.
 - A permanent background service or desktop notification alarms.
 - General document-vault/vector-database ingestion from the older app.
 - Arbitrary terminal/script execution merely because a skill contains code.
-- Operating-system-wide control, automatic email sending or account login
-  without an actual authorized connection that supplies those actions.
+- Automatic email sending or account login without access to the relevant
+  service and a tool that can perform the action.
 - Complete erasure of quotations, exports, backups or provider-held data when
   one exchange is deleted.
 
-This is an experimental Linux source preview for people comfortable with setup.
-Mac and Windows installation have not been verified, and desktop installer
-bundling is disabled. Some optional tools depend on Linux services, Bubblewrap or
-external providers. The interface and first-run installation still have
-known unfinished work; the README and release status describe it.
+Kejtu is available as a Linux preview in Debian, Arch and Fedora packages
+and as source. Some optional tools depend on Linux services, Bubblewrap or
+external providers. Check **Settings → About** for your version.
 
 The published LongMemEval development result concerns a specific history-only
 test. It is not a measure of every feature, a reliability guarantee or evidence

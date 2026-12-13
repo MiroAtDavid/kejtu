@@ -8,7 +8,7 @@ def invalid():
     return Failure('invalid_response', 'Provider stream was incomplete or malformed.')
 
 
-def lines(response, cap):
+def lines(response, cap, *, eof_error=None):
     total = 0
     ceiling = cap * 6 + 65536
     while True:
@@ -20,14 +20,17 @@ def lines(response, cap):
             raise Failure('response_size', 'Provider stream exceeded its transport bound.')
         try:
             yield line.decode('utf-8')
-        except UnicodeError:
+        except UnicodeDecodeError as error:
+            if eof_error is not None and error.reason == 'unexpected end of data':
+                raise eof_error from None
             raise invalid() from None
 
 
-def sse(response, cap):
+def sse(response, cap, *, eof_error=None):
     data = []
     size = 0
-    for line in lines(response, cap):
+    for line in lines(response, cap, eof_error=eof_error):
+        terminated = line.endswith(('\n', '\r'))
         line = line.rstrip('\r\n')
         if not line:
             if data:
@@ -44,10 +47,20 @@ def sse(response, cap):
                 raise Failure('response_size', 'Provider stream event exceeded its byte bound.')
             data.append(value)
         elif field not in ('event', 'id', 'retry'):
+            if (eof_error is not None and not terminated and
+                    any(name.startswith(field) for name in ('data', 'event', 'id', 'retry'))):
+                raise eof_error
             raise invalid()
     if data:
-        # A complete final event may close without an extra blank line.
-        yield '\n'.join(data)
+        # Accept a complete final JSON event without a blank line. The EOF of
+        # an unfinished event is recoverable; malformed delimited events still fail.
+        event = '\n'.join(data)
+        if eof_error is not None:
+            try:
+                json.loads(event)
+            except json.JSONDecodeError:
+                raise eof_error from None
+        yield event
 
 
 class Assembly:

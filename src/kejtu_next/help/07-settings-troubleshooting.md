@@ -15,6 +15,7 @@ returns to your workspace; Escape also closes it when no save or recovery is pen
 | Privacy & access | Set conversational access to projects, calendar, people, reminders, tasks and memory. |
 | Files | Choose a working folder and grant read or write access to shared folders. |
 | Help | Read the guide and find diagnostics for this installation. |
+| About | Check the running version, homepage, source and credits. |
 
 Open **Shelf → Installed** to manage skills and connections. For the time zone and optional external calendars, open **Calendar → Calendar settings**.
 
@@ -29,6 +30,10 @@ During a reply, the status follows Kejtu’s current action. You might see
 **Thinking…**, **Writing…** or **Reading terminal output…**.
 After ten seconds on the same action, its elapsed time appears beside **Stop**.
 The clock starts again when the next action begins.
+
+During long coding tasks, **Compacting context…** means the model is making
+room to keep working. If the provider reports only the result, you may just
+see **Context compacted**. Your original messages stay in the conversation.
 
 Quick tool calls stay on the same status line for about three seconds so you
 can read them before **Thinking…** returns. After the reply, open the message
@@ -94,6 +99,16 @@ If a pending-operation notice is shown, use its recovery control first; do not
 repeatedly submit the same request.
 
 ## A tool is missing or fails
+
+For Bash, check **Help → Coding and Bash** first. In a regular chat with
+Host Shell off, the **Development** skill checks for **Terminal Use** before
+contacting the model. If that check fails, review the connection and its
+permitted tools under **Shelf → Installed → Connections**, or choose
+**Automatic** to discuss code without running a command.
+
+If a host command is still running, open its activity label or **Shell output**
+to see recent output. After an interruption check **Tool activity** and the
+files before deciding whether to run it again.
 
 Check the specific feature's panel. Distinguish permission off, runtime not
 installed, missing credentials, an unavailable service and a partial result.

@@ -77,7 +77,7 @@ class HistoryTurn(OperationLoop):
     def source_operation(self, name, args, ledger, allowance, *, budget=None):
         return self.store.history_operation(self.snapshot, name, args, ledger, allowance, budget=budget)
 
-    def __init__(self, store: Store, conversation, turn_id, ledger, *, memory=None, notes=None, working=None, tasks=None, research=None, reminders=None, people=None, web=None, mcp=None, skills=None, workspace=None, progress=None, clock_context=None):
+    def __init__(self, store: Store, conversation, turn_id, ledger, *, memory=None, notes=None, working=None, tasks=None, research=None, reminders=None, people=None, web=None, mcp=None, skills=None, workspace=None, host_session=None, progress=None, clock_context=None):
         self.store = store
         self.conversation = conversation
         self.ledger = ledger
@@ -93,6 +93,7 @@ class HistoryTurn(OperationLoop):
         self.mcp = mcp
         self.skills = skills
         self.workspace = workspace
+        self.host_session = host_session
         self.context_ranges = []
         self.initial_length = 0
         self.checkpoint = None

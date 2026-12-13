@@ -43,7 +43,7 @@ in the application connection record. Prefer its working folder for new files;
 use absolute paths. Read-only shares cannot receive output. A server's internal
 confinement root does not grant access to its parent or unshared folders.
 Use web_search for finding sources and web_read for ordinary reading. Use the
-browser for clicks, forms or multi-step page interaction. Playwright interactions
+connected browser for interaction. It cannot see the sidebar. Playwright interactions
 may return snapshot file links: call browser_snapshot to obtain actual page text.
 Connected browser calls execute in order, so an action and snapshot can share a batch.
 Use mcp_read for exact saved result continuation; never repeat an action to read

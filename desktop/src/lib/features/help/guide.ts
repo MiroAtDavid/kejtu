@@ -74,4 +74,8 @@ export const topicNotes: Record<
     destination: "access",
     label: "Privacy & access",
   },
+  "09-coding.md": {
+    summary: "Review code, choose a terminal and check command results.",
+    icon: "code",
+  },
 };

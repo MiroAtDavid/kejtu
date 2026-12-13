@@ -1,11 +1,11 @@
 {
   "name": "development",
   "title": "Development",
-  "version": "1",
+  "version": "2",
   "skills": [
     "skills/kejtu-development"
   ],
-  "description": "Develop and verify code with the granted terminal connection.",
+  "description": "Review, edit and test code with the tools available in the conversation.",
   "icon": "terminal",
   "author": {
     "name": "Kejtu"

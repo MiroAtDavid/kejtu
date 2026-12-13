@@ -13,6 +13,7 @@ import time
 
 from ...core.budget import message_cost
 from ...core.web import MAX_PARALLEL_READS
+from ...core.host_development import MAX_COMMANDS
 from ...core.history import HistorySnapshot, HistoryUnit
 from ...core.records import Failure, Message, WORKER_REPORT_REASONS
 from ...core.reference import exact_page
@@ -332,9 +333,11 @@ class HistoryStore:
             body = self.body(conv.reference_id, 'reference', ledger, 4 * ledger.profile.context_limit)
             return exact_page(conv.reference_id, body, args[0], min(args[1], maximum)).envelope()
 
-    def start_operation(self, snapshot, ordinal, call, *, preflight_rejected=False, following_web_reads=()):
-        # Reserve the complete group before any browser starts. All other tools
-        # still require the preceding operation to have finished.
+    def start_operation(self, snapshot, ordinal, call, *, preflight_rejected=False, following_web_reads=(), host_commands=1):
+        # Reserve the complete group before starting any browser or command.
+        if type(host_commands) is not int or not 1 <= host_commands <= MAX_COMMANDS or (
+                host_commands > 1 and (call.name != 'exec' or preflight_rejected or following_web_reads)):
+            raise Failure('tool_limit', 'Only a bounded exec group may reserve parallel commands.')
         if following_web_reads and (preflight_rejected or len(following_web_reads) >= MAX_PARALLEL_READS
                 or any(c.name != 'web_read' for c in (call, *following_web_reads))):
             raise Failure('tool_limit', 'Only a bounded group of page reads may start together.')
@@ -352,7 +355,7 @@ class HistoryStore:
                 or not 1 <= turn['calls'] < limits.calls
                 or turn['conversation_id'] != snapshot.conversation_id
                 or not conv.history_enabled or type(ordinal) is not int
-                or ordinal < 1 or ordinal + len(following_web_reads) > limits.operations
+                or ordinal < 1 or ordinal + len(following_web_reads) + host_commands - 1 > limits.operations
                 or previous[0] != previous[1] or ordinal != previous[1] + 1
                 or unfinished):
             raise Failure('tool_limit', 'No operation is permitted under the saved execution policy.')
@@ -371,7 +374,7 @@ class HistoryStore:
                     # not persist another copy in native delivery receipts.
                     arguments = encoded({'operation_key': operation_key(snapshot.turn_id, args),
                                          'intent_sha256': intent_digest(args)})
-                elif call.name in ('people','university','media'):
+                elif call.name in ('people','university','media','exec','process','read_source','edit_source','patch_source','get_media'):
                     arguments = encoded({'arguments_sha256': hashlib.sha256(call.arguments.encode()).hexdigest()})
                 elif call.name == 'background_interests':
                     from ...core.interests import tool_arguments, control_key
@@ -387,8 +390,16 @@ class HistoryStore:
                     if args['action'] in ('save', 'cancel', 'dismiss', 'acknowledge', 'later', 'resolve'):
                         record['mutation_key'] = mutation_key(self.store.state_id, snapshot.turn_id, args)
                     arguments = encoded(record)
-                self.db.execute('INSERT INTO history_operations VALUES(?,?,?,?,?,?,NULL)',
-                    (snapshot.turn_id, ordinal, call.id, call.name, arguments, 'started'))
+                records = [arguments]
+                if host_commands > 1:
+                    # Preserve the sole provider call ID; distinguish positions
+                    # without ever storing the command text or directory.
+                    digest = json.loads(arguments)
+                    records = [encoded(dict(digest, command_position=i + 1, command_count=host_commands))
+                               for i in range(host_commands)]
+                for offset, record in enumerate(records):
+                    self.db.execute('INSERT INTO history_operations VALUES(?,?,?,?,?,?,NULL)',
+                        (snapshot.turn_id, ordinal + offset, call.id, call.name, record, 'started'))
                 for offset, sibling in enumerate(following_web_reads, 1):
                     self.db.execute('INSERT INTO history_operations VALUES(?,?,?,?,?,?,NULL)',
                         (snapshot.turn_id, ordinal + offset, sibling.id, sibling.name, sibling.arguments, 'started'))

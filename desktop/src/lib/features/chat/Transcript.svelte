@@ -154,6 +154,7 @@
   export let turns: Turn[] = [];
   export let stream: Stream | null = null;
   export let progressPaused = false;
+  export let onShell: (() => void) | undefined = undefined;
   export let onInspect: ((id: string) => void) | undefined = undefined;
   export let readInspection:
     | ((id: string, cursor: string | null) => Promise<Results["turn.inspect"]>)
@@ -177,6 +178,7 @@
   export let showComposer = false;
   /** Chips the coordinator places in the composer's tool row. */
   export let composerTools: Snippet | undefined = undefined;
+  export let composerEndTools: Snippet | undefined = undefined;
   /** What the coordinator has to tell the person, shown directly above the
    * message field. Passed only while there is something to say. */
   export let status: Snippet | undefined = undefined;
@@ -872,7 +874,11 @@
                         paused={progressPaused}
                         turnId={view.turn.id}
                         recentTools={live?.recent_tools ?? []}
+                        operation={live?.activity?.operation}
+                        shellJobs={live?.shell_jobs ?? []}
+                        {onShell}
                         phase={live?.phase}
+                        contextCompacted={live?.context_compacted}
                         elapsedSeconds={live?.activity?.elapsed_seconds}
                         label={progressPaused
                           ? "Progress unavailable"
@@ -921,7 +927,11 @@
           paused={progressPaused}
           turnId={local?.turn_id ?? ""}
           recentTools={local?.recent_tools ?? []}
+          operation={local?.activity?.operation}
+          shellJobs={local?.shell_jobs ?? []}
+          {onShell}
           phase={local?.phase}
+          contextCompacted={local?.context_compacted}
           elapsedSeconds={local?.activity?.elapsed_seconds}
           label={progressPaused
             ? "Progress unavailable"
@@ -958,6 +968,7 @@
               conversationId={selected}
               bind:selectedSkill
               tools={composerTools}
+              endTools={composerEndTools}
               disabled={composerDisabled}
               readOnly={composerReadOnly}
               {sending}
@@ -974,6 +985,7 @@
             conversationId={selected}
             bind:selectedSkill
             tools={composerTools}
+            endTools={composerEndTools}
             autoFocus={visible && loaded && turns.length === 0}
             disabled={composerDisabled}
             readOnly={composerReadOnly}

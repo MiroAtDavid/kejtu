@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { setContext, untrack } from "svelte";
+  import { getContext, setContext, untrack } from "svelte";
+  import { CHAT_FILE, localFilePath, type OpenChatFile } from "./file-links";
   import SvelteMarkdown, { allowHtmlOnly } from "@humanspeak/svelte-markdown";
   import { markedKatex } from "@humanspeak/svelte-markdown/extensions/katex";
   import { markedMermaid } from "@humanspeak/svelte-markdown/extensions/mermaid";
@@ -7,6 +8,7 @@
   import { request } from "$lib/api/client";
   import type { WebSourceSummary } from "$lib/api/wire.generated";
   import SourceLink from "./SourceLink.svelte";
+  import ReplyImage from "./ReplyImage.svelte";
   import CodeBlock from "./CodeBlock.svelte";
   import Diagram from "$lib/features/replies/Diagram.svelte";
   import Math from "$lib/features/replies/Math.svelte";
@@ -77,13 +79,14 @@
   const renderers = {
     link: SourceLink,
     code: CodeBlock,
-    image: null,
+    image: ReplyImage,
     inlineKatex: Math,
     blockKatex: Math,
     mermaid: Diagram,
     html: allowHtmlOnly([]),
   };
   const extensions = [markedKatex(), markedMermaid()];
+  const openFile = getContext<OpenChatFile | undefined>(CHAT_FILE);
 </script>
 
 <div class="rich-visuals">
@@ -93,7 +96,8 @@
     streaming
     {renderers}
     {extensions}
-    sanitizeUrl={(value) => webUrl(value) ?? ""}
+    sanitizeUrl={(value) =>
+      webUrl(value) ?? (openFile && localFilePath(value) ? value : "")}
     sanitizeAttributes={() => ({})}
   />
 </div>

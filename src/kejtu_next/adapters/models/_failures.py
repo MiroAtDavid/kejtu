@@ -1,5 +1,11 @@
 """User-facing model errors. Only known reasons and numeric observations cross the pipe."""
+import errno
+from http.client import IncompleteRead, RemoteDisconnected
 import json
+import re
+import socket
+import ssl
+from urllib.error import URLError
 
 from ...core.records import Failure, OutputLimitExceeded
 
@@ -60,16 +66,95 @@ _CHATGPT_CODES = {
 }
 
 
+_API_CODES = frozenset(_CHATGPT_CODES) | {
+    'invalid_api_key', 'invalid_request_error', 'insufficient_quota', 'billing_hard_limit_reached',
+    'model_not_found', 'model_overloaded', 'invalid_prompt', 'invalid_value', 'unsupported_parameter',
+    'content_policy_violation', 'tokens', 'requests',
+}
+
+
+# Only these labels can cross the worker pipe. Exception text can contain
+# private hosts, credentials or provider data.
+_CONNECTION_DETAILS = {
+    'dns_temporary': 'DNS lookup temporarily failed.',
+    'dns_lookup': 'DNS could not resolve the host.',
+    'reset': 'The network connection was reset.',
+    'remote_closed': 'The remote side closed the connection before sending a response.',
+    'aborted': 'The network connection was aborted.',
+    'refused': 'The host refused the connection.',
+    'unreachable': 'The network or host was unreachable.',
+    'broken_pipe': 'The connection closed during transmission.',
+    'stream_eof': 'The stream ended before its completion event.',
+    'timeout': 'The network wait timed out.',
+    'certificate': 'TLS certificate verification failed.',
+    'tls': 'TLS negotiation failed.',
+    'permission': 'The operating system denied network access.',
+    'other': 'The transport reported no more specific network cause.',
+}
+
+
+def _connection_code(cause):
+    if cause == 'timeout':
+        return 'provider_network_timeout'
+    if cause == 'stream_eof':
+        return 'provider_interrupted'
+    return 'provider_connection'
+
+
+def connection_failure(provider, error, *, request_id=None):
+    error = error.reason if isinstance(error, URLError) else error
+    if isinstance(error, (IncompleteRead, ssl.SSLEOFError)):
+        cause = 'stream_eof'
+    elif isinstance(error, RemoteDisconnected):
+        cause = 'remote_closed'
+    elif isinstance(error, ssl.SSLCertVerificationError):
+        cause = 'certificate'
+    elif isinstance(error, ssl.SSLError):
+        cause = 'tls'
+    elif isinstance(error, socket.gaierror):
+        cause = 'dns_temporary' if error.errno == socket.EAI_AGAIN else 'dns_lookup'
+    elif isinstance(error, TimeoutError):
+        cause = 'timeout'
+    elif isinstance(error, ConnectionResetError):
+        cause = 'reset'
+    else:
+        cause = {errno.ECONNABORTED: 'aborted', errno.ECONNREFUSED: 'refused',
+                 errno.EPIPE: 'broken_pipe', errno.ENETDOWN: 'unreachable',
+                 errno.ENETUNREACH: 'unreachable', errno.EHOSTUNREACH: 'unreachable',
+                 errno.EACCES: 'permission', errno.EPERM: 'permission'}.get(getattr(error, 'errno', None), 'other')
+    return RequestFailure(_connection_code(cause), provider, connection_cause=cause, request_id=request_id)
+
+
 class RequestFailure(Failure):
-    def __init__(self, code, provider, status=None):
+    def __init__(self, code, provider, status=None, *, provider_code=None, request_id=None, connection_cause=None,
+                 subscription_event=None, subscription_code=None):
         self.status = status
+        # Keep these private. Neither an unrecognized provider string nor a
+        # subscription error body may cross the worker boundary.
+        self.subscription_event = subscription_event if subscription_event in ('http', 'error', 'response.failed') else None
+        self.subscription_code = None
+        if self.subscription_event:
+            self.subscription_code = (subscription_code if isinstance(subscription_code, str)
+                                      and subscription_code in _API_CODES else
+                                      'absent' if subscription_code in (None, 'absent') else 'unknown')
+        self.provider_code = provider_code if isinstance(provider_code, str) and provider_code in _API_CODES else None
+        self.request_id = request_id if isinstance(request_id, str) and re.fullmatch(r'req_[0-9a-fA-F-]{8,64}', request_id) else None
         detail = _DETAILS[code].format(provider=provider)
+        if (isinstance(connection_cause, str) and connection_cause in _CONNECTION_DETAILS and
+                code == _connection_code(connection_cause) and status is None and provider_code is None):
+            self.connection_cause = connection_cause
+            self.retryable_connection = connection_cause not in ('certificate', 'tls', 'permission', 'dns_lookup')
+            detail += ' ' + _CONNECTION_DETAILS[connection_cause]
         if status is not None:
             detail += f' (HTTP {status})'
+        if self.provider_code:
+            detail += f' Provider code: {self.provider_code}.'
+        if self.request_id:
+            detail += f' Request ID: {self.request_id}.'
         super().__init__(code, detail)
 
 
-def subscription_failure(code, status=None):
+def subscription_failure(code, status=None, *, event=None):
     reason = _CHATGPT_CODES.get(code) if isinstance(code, str) else None
     if reason is None:
         reason = {401: 'chatgpt_authorization', 403: 'chatgpt_permission',
@@ -77,14 +162,18 @@ def subscription_failure(code, status=None):
                   504: 'provider_service_timeout'}.get(status)
     if reason is None:
         reason = 'provider_service_error' if status is not None and 500 <= status < 600 else 'chatgpt_request'
-    return RequestFailure(reason, 'ChatGPT', status)
+    return RequestFailure(reason, 'ChatGPT', status, subscription_event=event, subscription_code=code)
 
 
 def failure_record(error):
     if isinstance(error, OutputLimitExceeded):
         return {'code': error.code, 'output_tokens': error.output_tokens}
-    if isinstance(error, RequestFailure) and error.status is not None:
-        return {'code': error.code, 'status': error.status}
+    if isinstance(error, RequestFailure):
+        extra = {key: getattr(error, key) for key in ('status', 'provider_code', 'request_id', 'connection_cause',
+                                                     'subscription_event', 'subscription_code')
+                 if getattr(error, key) is not None}
+        if extra:
+            return dict(code=error.code, **extra)
     return error.code
 
 
@@ -103,7 +192,11 @@ def read_failure(body, provider, limit):
                 return OutputLimitExceeded(count, limit)
             return RequestFailure('invalid_response', provider)
         status = reported.get('status')
-        if (set(reported) == {'code', 'status'} and isinstance(code, str) and code in _DETAILS
-                and type(status) is int and 100 <= status <= 599):
-            return RequestFailure(code, provider, status)
+        if (set(reported) <= {'code', 'status', 'provider_code', 'request_id', 'connection_cause',
+                              'subscription_event', 'subscription_code'} and isinstance(code, str) and code in _DETAILS
+                and ('status' not in reported or type(status) is int and 100 <= status <= 599)):
+            return RequestFailure(code, provider, status, provider_code=reported.get('provider_code'),
+                                  request_id=reported.get('request_id'), connection_cause=reported.get('connection_cause'),
+                                  subscription_event=reported.get('subscription_event'),
+                                  subscription_code=reported.get('subscription_code'))
     return RequestFailure('provider_worker_exit', provider)

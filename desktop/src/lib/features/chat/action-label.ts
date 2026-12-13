@@ -5,6 +5,8 @@ import { partTitle, readableName } from "$lib/features/settings/shelf-names";
 const labels = new Map(
   Object.entries({
     tool_result: "Checking the tool result…",
+    exec: "Running a command…",
+    process: "Checking a command…",
     web_search: "Searching the web…",
     web_read: "Reading a web page…",
     read_reference: "Reading the reference…",

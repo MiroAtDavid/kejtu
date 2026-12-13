@@ -7,6 +7,7 @@ import hashlib
 import json
 import re
 from ...core.note_fields import FIELDS, tag_key
+from ...core.preferences import recurring, STATED
 from ...core.records import Failure
 from .history import encoded
 
@@ -47,6 +48,15 @@ def original_quote(quote,body):
     if len(exact.encode())>2048:
         raise Failure('note_quote_invalid','Use a shorter exact source_quote; original whitespace exceeded the quote bound.')
     return exact
+
+def supported_observation(store, snapshot, sources, ledger):
+    """Recheck each original through current archive grants, including exclusions."""
+    if not snapshot.hybrid or len(sources) != 2 or not all(sources) or sources[0] == sources[1]:
+        return False
+    pair = [store.recall._source(snapshot, 'message', ident, ledger) for ident in sources]
+    return (all(item and item['role'] == 'user' for item in pair)
+            and recurring(pair[0]['created_at'], pair[1]['created_at']))
+
 
 def prepare(notes,snapshot,args,origin,ledger):
     parent=args.get('expected_revision')
@@ -95,7 +105,7 @@ def prepare(notes,snapshot,args,origin,ledger):
             body,artifact=notes.store._history.body(origin['user_id'],'user_message',ledger,4*ledger.profile.context_limit),origin['user_id']
         quote=original_quote(supplied['source_quote'],body)
         value['attribution']={'source_quote':quote,'artifact_id':artifact}
-    if value['basis'] in ('user_statement','user_summary'):
+    if value['basis'] in STATED:
         if not value.get('attribution'):
             raise Failure('note_quote_invalid','A user-attributed note needs an exact source_quote; your own ideas do not.')
         if (args['operation']!='metadata' and value['basis']=='user_statement'
@@ -103,11 +113,34 @@ def prepare(notes,snapshot,args,origin,ledger):
             value['basis']='user_summary'
     else:
         value.pop('attribution',None)
+    if (previous.get('preference_scope') and previous.get('basis') in STATED
+            and value['basis'] == 'observation'):
+        raise Failure('note_preference_invalid', 'An observation cannot replace a stated preference.')
+    if value.get('preference_scope') and value['basis'] == 'observation':
+        # A fresh inference requires two real user actions. Renaming or flagging
+        # the same note preserves its original clock and cannot renew it.
+        if value['purpose'] != 'about_user' or supplied.get('source_quote'):
+            raise Failure('note_preference_invalid', 'Keep observations separate from stated preferences.')
+        if (args['operation'] != 'metadata' or previous.get('preference_scope') != value['preference_scope']
+                or previous.get('workspace') != value.get('workspace')):
+            # Running turns are not in history_sources yet. The write owner
+            # verifies this turn and resolves the older message under its grant.
+            cited = args.get('cited')
+            if (not cited or not origin['user_id'] or not snapshot.hybrid
+                    or not recurring(cited['created_at'], origin['created_at'])
+                    or notes.store._history.workspace_context(cited['turn_id'], ledger) != context):
+                raise Failure('note_preference_invalid', 'An observation needs two separate user choices.')
+            value['observed_sources'] = [cited['artifact_id'], origin['user_id']]
+            if context:
+                value['workspace'] = context
+            else:
+                value.pop('workspace', None)
+    else:
+        value.pop('observed_sources', None)
     if value.get('preference_scope') and (value['purpose'] != 'about_user'
-            or value['basis'] not in ('user_statement','user_summary') or not value.get('attribution')):
+            or not (value.get('observed_sources') or value.get('attribution'))):
         raise Failure('note_preference_invalid',
-            'A scoped preference needs purpose about_user and an explicitly sourced user statement or summary. '
-            'For an ordinary note omit preference_scope, or clear an existing scope with an empty string.')
+            'A scoped preference needs a sourced statement or a supported observation about the user.')
     # The exact same user action has one lifecycle owner. This does not gate
     # independent observations or ordinary edits of an existing open thread.
     attribution=value.get('attribution')

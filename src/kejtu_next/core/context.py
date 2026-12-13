@@ -9,10 +9,17 @@ from .tools import schemas
 from .vision import projection, image_token_bound
 
 
+FRAMING_ALLOWANCE = 64
+
+
+def input_window(profile):
+    return profile.context_limit - profile.generation_limit - profile.safety_margin - FRAMING_ALLOWANCE
+
+
 def request_schema(*, history=False, reference=False, memory=False, notes=False,
-                   notes_write=False, hybrid=False, tasks=False, notebook_only=False, web_only=False, reminders=False, people=False, people_write=False, web=False, web_provider='searxng', mcp=False, skills=False, workspace=False):
+                   notes_write=False, hybrid=False, tasks=False, notebook_only=False, web_only=False, reminders=False, people=False, people_write=False, web=False, web_provider='searxng', mcp=False, skills=False, workspace=False, host_development=False):
     return (schemas(history=True, reference=reference, memory=memory, notes=notes,
-                    notes_write=notes_write, hybrid=hybrid, tasks=tasks, notebook_only=notebook_only, web_only=web_only, reminders=reminders, people=people, people_write=people_write, web=web, web_provider=web_provider, mcp=mcp, skills=skills, workspace=workspace) if history else
+                    notes_write=notes_write, hybrid=hybrid, tasks=tasks, notebook_only=notebook_only, web_only=web_only, reminders=reminders, people=people, people_write=people_write, web=web, web_provider=web_provider, mcp=mcp, skills=skills, workspace=workspace, host_development=host_development) if history else
             [tool_schema()] if reference else [])
 
 
@@ -104,5 +111,5 @@ class RequestAccounting:
         return dict(method=self.last_mode, request_input=estimate,
             request_fingerprint=digest([self.identity, message_ids(messages)]),
             generation_reserved=self.profile.generation_limit,
-            safety_margin=self.profile.safety_margin, framing_allowance=64,
+            safety_margin=self.profile.safety_margin, framing_allowance=FRAMING_ALLOWANCE,
             context_limit=self.profile.context_limit)

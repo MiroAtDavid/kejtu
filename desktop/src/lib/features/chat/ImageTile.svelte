@@ -3,6 +3,7 @@
   export let src = "";
   export let index = 0;
   export let compact = false;
+  export let current = false;
   export let error = "";
   export let onOpen: (button: HTMLButtonElement) => void;
   export let onVisible: (visible: boolean) => void = () => {};
@@ -26,6 +27,7 @@
   type="button"
   class="thumbnail"
   class:compact
+  aria-current={current ? "true" : undefined}
   aria-label={`Open image ${index + 1}`}
   on:click={() => onOpen(button)}
 >

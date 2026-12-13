@@ -3,6 +3,8 @@
   type Nested = {
     value: string;
     label: string;
+    /** Optional visual label; the full label and parent remain accessible. */
+    shortLabel?: string;
     detail?: string;
     disabled?: boolean;
   };
@@ -109,9 +111,9 @@
     if (!owner || !child) return undefined;
     return {
       label: `${child.label} · ${owner.label}`,
-      shortLabel: owner.shortLabel
-        ? `${child.label} · ${owner.shortLabel}`
-        : undefined,
+      shortLabel:
+        child.shortLabel ??
+        (owner.shortLabel ? `${child.label} · ${owner.shortLabel}` : undefined),
     };
   }
 

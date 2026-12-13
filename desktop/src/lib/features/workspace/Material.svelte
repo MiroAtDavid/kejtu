@@ -6,14 +6,27 @@
   import { prepareDocumentSource } from "./document-source";
   import WordReader from "./WordReader.svelte";
   import CodeEditor from "./CodeEditor.svelte";
+  import LinkedPreview from "./LinkedPreview.svelte";
+  import GalleryPane from "../chat/GalleryPane.svelte";
+  import BrowserPane from "./BrowserPane.svelte";
+  import { linkedPreviewFormat } from "../chat/file-links";
+  import type { PreviewLink } from "./html-preview";
   import MaterialFiles from "./MaterialFiles.svelte";
   import { materialPortal } from "./material-portal";
   import type { Source } from "./workspace";
-  import { reorderDocuments, type OpenDocument } from "./document-tabs";
+  import CommandOutput from "../development/CommandOutput.svelte";
+  import {
+    reorderDocuments,
+    type OpenDocument,
+    type ChatPane,
+    type ShellLink,
+  } from "./document-tabs";
   import type { DocumentDockBounds } from "./document-dock";
   export let dockBounds: DocumentDockBounds | null = null;
   export let onDocumentsChange: (count: number) => void = () => {};
   export let courseId: string;
+  export let conversationId = "";
+  export let shellRevision = "";
   export let courseTitle = "";
   export let fileSidebar: HTMLElement | null = null;
   export let folder: string | null = null;
@@ -41,11 +54,13 @@
   let serial = 0,
     changing = false;
   let activeTab: number | null = null;
+  let imageTools: HTMLDivElement | null = null;
   let readers: Record<number, MaterialReader> = {};
   let editors: Record<
     number,
     {
       confirmDiscard: () => Promise<boolean>;
+      refreshDesign?: () => Promise<void>;
     }
   > = {};
   let sources: Record<number, Source | null> = {};
@@ -56,7 +71,9 @@
       doc.id === lastPdf && doc.kind === "reader" && /\.pdf$/i.test(doc.file),
   );
   $: selectedDocument = documents.find((doc) => doc.id === activeTab);
-  $: selected = selectedDocument?.lookupFile ?? selectedDocument?.file ?? "";
+  $: selected = selectedDocument?.preview
+    ? ""
+    : (selectedDocument?.lookupFile ?? selectedDocument?.file ?? "");
   function patch(id: number, values: Partial<OpenDocument>) {
     if (
       !documents.some(
@@ -100,20 +117,134 @@
     )
       lastPdf = id;
   }
-  function addDocument(values: Omit<OpenDocument, "id" | "dirty">) {
-    const doc = { ...values, id: ++serial, dirty: false };
-    documents = [...documents, doc];
-    tabOrder = [...tabOrder, doc.id];
+  // Only a page opened by a reply link can switch between file and server.
+  // Opening Source, choosing a Resource or typing an address keeps that tab.
+  let linkedPage: number | null = null;
+  let pageConversation = conversationId;
+  function keepTab(id: number) {
+    if (linkedPage === id) linkedPage = null;
+  }
+  function addDocument(
+    values: Omit<OpenDocument, "id" | "dirty">,
+    pageLink = false,
+  ) {
+    const previous = pageLink && documents.find((doc) => doc.id === linkedPage);
+    // Distinct files remain separate. Never infer file identity from a URL.
+    const replace =
+      previous &&
+      !previous.dirty &&
+      (previous.kind === "browser") !== (values.kind === "browser");
+    const doc = {
+      ...values,
+      id: replace ? previous.id : ++serial,
+      dirty: false,
+    };
+    if (replace) {
+      documents = documents.map((item) => (item.id === doc.id ? doc : item));
+    } else {
+      documents = [...documents, doc];
+      tabOrder = [...tabOrder, doc.id];
+    }
+    if (pageLink) linkedPage = doc.id;
     selectTab(doc.id);
     return doc;
   }
+  // A module's editors outlive a chat visit, but a linked preview must not.
+  $: if (conversationId !== pageConversation) {
+    pageConversation = conversationId;
+    linkedPage = null;
+  }
+  $: discardOtherPreviews(conversationId, shellRevision);
+  function discardOtherPreviews(conversation: string, revision: string) {
+    const stale = documents.filter(
+      (doc) =>
+        (doc.chat !== undefined && doc.chat !== conversation) ||
+        (doc.preview && doc.preview.conversation !== conversation) ||
+        (doc.shell &&
+          (doc.shell.conversation !== conversation ||
+            doc.shell.revision !== revision)),
+    );
+    if (!stale.length) return;
+    const ids = new Set(stale.map((doc) => doc.id));
+    documents = documents.filter((doc) => !ids.has(doc.id));
+    tabOrder = tabOrder.filter((id) => !ids.has(id));
+    if (activeTab !== null && ids.has(activeTab))
+      activeTab = tabOrder.at(-1) ?? null;
+  }
+  export function openChatPane(pane: ChatPane) {
+    if (changing) return false;
+    const existing = documents.find((doc) => doc.kind === pane.kind);
+    if (existing) {
+      patch(existing.id, pane);
+      if (pane.kind === "browser" && pane.visit) linkedPage = existing.id;
+      selectTab(existing.id);
+    } else {
+      addDocument(
+        {
+          ...pane,
+          file: "",
+          chat: conversationId,
+          label: pane.kind === "browser" ? "Browser" : "Images",
+        },
+        pane.kind === "browser" && !!pane.visit,
+      );
+    }
+    void tick().then(revealTab);
+    return true;
+  }
+  export function openShell(link: ShellLink) {
+    if (
+      changing ||
+      !conversationId ||
+      link.conversation !== conversationId ||
+      !shellRevision ||
+      link.revision !== shellRevision
+    )
+      return false;
+    const existing = documents.find((doc) => doc.shell);
+    if (existing) {
+      patch(existing.id, { shell: link });
+      selectTab(existing.id);
+    } else
+      addDocument({
+        kind: "shell",
+        file: "",
+        label: "Shell output",
+        shell: link,
+      });
+    void tick().then(revealTab);
+    return true;
+  }
+  export function openPreview(link: PreviewLink) {
+    if (changing || !conversationId || link.conversation !== conversationId)
+      return false;
+    const existing = documents.find((doc) => doc.preview?.path === link.path);
+    const html = linkedPreviewFormat(link.path) === "html";
+    if (existing) {
+      patch(existing.id, { preview: link });
+      if (html) linkedPage = existing.id;
+      selectTab(existing.id);
+    } else
+      addDocument(
+        {
+          kind: "preview",
+          file: link.path,
+          label: link.path.split(/[\\/]/).pop(),
+          preview: link,
+        },
+        html,
+      );
+    void tick().then(revealTab);
+    return true;
+  }
   let browser: MaterialFiles;
   $: fileTarget = active || showFiles ? fileSidebar : null;
-  function chooseFile(path: string, code = false) {
-    if (changing || !onShowReader()) return;
-    if (code) openDocument(path, "code");
+  export function chooseFile(path: string, code = false, fromReply = false) {
+    if (changing || !onShowReader()) return false;
+    if (code) openDocument(path, "code", fromReply);
     else select(path);
     void tick().then(revealTab);
+    return true;
   }
   function newMarkdown() {
     if (!changing && onShowReader()) openDocument("", "md");
@@ -188,7 +319,11 @@
       },
     };
   }
-  function openDocument(file: string, kind: "docx" | "md" | "code") {
+  function openDocument(
+    file: string,
+    kind: "docx" | "md" | "code",
+    fromReply = false,
+  ) {
     if (changing) return;
     const existing =
       file &&
@@ -196,10 +331,16 @@
         (doc) => (doc.lookupFile ?? doc.file) === file && doc.kind === kind,
       );
     if (existing) {
+      if (!fromReply) keepTab(existing.id);
       selectTab(existing.id);
+      if (kind === "code")
+        void tick().then(() => editors[existing.id]?.refreshDesign?.());
       return existing;
     }
-    return addDocument({ file, kind });
+    return addDocument(
+      { file, kind },
+      fromReply && linkedPreviewFormat(file) === "html",
+    );
   }
   function select(path: string, readOriginal = false) {
     if (changing) return;
@@ -318,25 +459,36 @@
   }}
 />
 
-<div class="workspace docked" style={dockStyle}>
+<div
+  class="workspace docked"
+  class:with-preview={!!selectedDocument?.preview ||
+    !!selectedDocument?.shell ||
+    selectedDocument?.chat !== undefined}
+  style={dockStyle}
+>
+  {#if courseId}
+    <div
+      class="file-browser"
+      class:in-sidebar={!!fileTarget}
+      hidden={!active && !showFiles}
+      use:materialPortal={fileTarget}
+    >
+      <MaterialFiles
+        bind:this={browser}
+        {courseId}
+        {courseTitle}
+        {selected}
+        sidebar={!!fileTarget}
+        disabled={busy || changing}
+        onSelect={chooseFile}
+        onNewMarkdown={newMarkdown}
+      />
+    </div>
+  {/if}
   <div
-    class="file-browser"
-    class:in-sidebar={!!fileTarget}
-    hidden={!active && !showFiles}
-    use:materialPortal={fileTarget}
+    class="document-strip"
+    class:gallery-active={!!selectedDocument?.gallery}
   >
-    <MaterialFiles
-      bind:this={browser}
-      {courseId}
-      {courseTitle}
-      {selected}
-      sidebar={!!fileTarget}
-      disabled={busy || changing}
-      onSelect={chooseFile}
-      onNewMarkdown={newMarkdown}
-    />
-  </div>
-  <div class="document-strip">
     <div
       class="document-tabs"
       class:more-before={moreBefore}
@@ -368,7 +520,14 @@
             on:keydown={(event) => tabKeys(event, doc.id)}
             on:click={() => selectTab(doc.id)}
           >
-            <Icon name="file" size={14} /><span
+            <Icon
+              name={doc.kind === "browser"
+                ? "globe"
+                : doc.kind === "images"
+                  ? "image"
+                  : "file"}
+              size={14}
+            /><span
               >{doc.label ||
                 doc.file.split("/").pop() ||
                 `Untitled.${doc.kind}`}{doc.source
@@ -392,6 +551,11 @@
         </div>
       {/each}
     </div>
+    <div
+      class="image-tools"
+      hidden={!selectedDocument?.gallery}
+      bind:this={imageTools}
+    ></div>
   </div>
   <div class="panes" class:tab-drag-active={draggedTab !== null}>
     {#each documents as doc (doc.id)}
@@ -404,7 +568,39 @@
         aria-labelledby={`document-tab-${courseId}-${doc.id}`}
         hidden={!visible}
       >
-        {#if doc.kind === "reader"}
+        {#if doc.gallery}
+          {#key doc.gallery}
+            <GalleryPane
+              gallery={doc.gallery}
+              toolbar={imageTools}
+              onClose={() => closeTab(doc)}
+            />
+          {/key}
+        {:else if doc.kind === "browser"}
+          {#if active && conversationId === doc.chat}
+            <BrowserPane
+              {busy}
+              {visible}
+              visitLink={doc.visit}
+              onManual={() => keepTab(doc.id)}
+              onVisit={() => patch(doc.id, { visit: undefined })}
+            />
+          {/if}
+        {:else if doc.shell}
+          {#if active && visible && conversationId === doc.shell.conversation && shellRevision === doc.shell.revision}
+            {#key doc.shell}<CommandOutput link={doc.shell} />{/key}
+          {/if}
+        {:else if doc.preview}
+          {#if active && visible && conversationId === doc.preview.conversation}
+            {#key doc.preview}
+              <LinkedPreview
+                link={doc.preview}
+                {busy}
+                onReload={(preview) => patch(doc.id, { preview })}
+              />
+            {/key}
+          {/if}
+        {:else if doc.kind === "reader"}
           <MaterialReader
             bind:this={readers[doc.id]}
             {courseId}
@@ -426,6 +622,7 @@
             active={active && visible}
             {busy}
             {onDiscuss}
+            onShowSource={() => keepTab(doc.id)}
             onChange={(dirty) => patch(doc.id, { dirty })}
             onOriginal={() => void select(doc.file, true)}
           />
@@ -478,6 +675,17 @@
     z-index: 5;
     background: var(--ke-surface);
   }
+  .workspace.with-preview {
+    display: flex;
+    flex-direction: column;
+  }
+  .with-preview .panes {
+    flex: 1;
+    min-height: 0;
+  }
+  .with-preview .document-pane {
+    height: 100%;
+  }
   .file-browser.in-sidebar {
     display: flex;
     flex-direction: column;
@@ -492,6 +700,37 @@
     margin: 0 0 2px;
     padding-right: 34px;
     border-bottom: 1px solid var(--ke-border);
+  }
+  .document-strip.gallery-active {
+    container: gallery-bar / inline-size;
+  }
+  /* When the tools share the strip, reveal the active tab's close button too. */
+  .gallery-active .document-tabs {
+    scroll-padding-inline: 8px;
+    --tab-fade: 8px;
+  }
+  .gallery-active .chosen button[role="tab"] {
+    scroll-margin-right: 26px;
+  }
+  @container gallery-bar (max-width: 290px) {
+    .gallery-active .document-tabs {
+      scroll-padding-inline: 4px;
+      --tab-fade: 4px;
+    }
+    .document-tabs .chosen {
+      max-width: 100%;
+    }
+    .document-tabs .chosen button[role="tab"] {
+      min-width: 0;
+      padding-inline: 5px;
+    }
+    .document-tabs .chosen button[role="tab"] :global(svg) {
+      display: none;
+    }
+  }
+  .image-tools {
+    margin-left: auto;
+    flex: none;
   }
   .document-tabs {
     display: flex;

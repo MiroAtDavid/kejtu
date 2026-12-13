@@ -11,6 +11,8 @@ import re
 import struct
 import zlib
 
+from .mcp import digest as mcp_digest
+
 MAX_IMAGE_BYTES = 1_400_000  # Fits the existing 2 MB normalized MCP receipt.
 MAX_IMAGES = 32
 MAX_REQUEST_IMAGES = 600
@@ -18,10 +20,12 @@ MAX_REQUEST_IMAGES = 600
 MAX_SIDE = 4096
 IMAGE_TOKENS = 1024 + 64  # DeepSeek's documented image ceiling plus framing.
 ENCODING = 'MCP visual result v1'
+HOST_IMAGE = 'Host image v1'
 DATA_URL = re.compile(r'(?m)^data:(image/(?:png|jpeg));base64,([A-Za-z0-9+/=]+)[ \t]*\r?$')
 IMAGE_LINE = re.compile(r'(?m)^data:image/[^\r\n]*\r?$')
 SUPPORTED_MODELS = frozenset(('deepseek-flash', 'deepseek-v4-flash', 'deepseek-v4-flash-vision-exp'))
-OPENAI_MODELS = frozenset(('gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-sol', 'gpt-6-astra', 'gpt-6-luna'))
+OPENAI_MODELS = frozenset(('gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6.2-astra',
+                           'gpt-6.1-sol', 'gpt-6-astra', 'gpt-6-luna'))
 ANTHROPIC_MODELS = frozenset(('claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-2'))
 
 
@@ -101,6 +105,71 @@ def inspect_image(mime, data):
                 sha256=hashlib.sha256(raw).hexdigest(), bytes=len(raw))
 
 
+def _project_mirrors(result, references, *, ordered_mirror=False):
+    """Replace only typed image data identical to a primary image in this MCP result."""
+    if not references or not isinstance(result, dict) or 'structuredContent' not in result:
+        return result
+
+    structured = result['structuredContent']
+    if not isinstance(structured, (dict, list)):
+        return result
+    copied = structured.copy()
+    pending = [copied]
+    while pending:
+        node = pending.pop()
+        if isinstance(node, dict):
+            mime, data = node.get('mimeType'), node.get('data')
+            if node.get('type') == 'image' and isinstance(mime, str) and isinstance(data, str):
+                index = references.get((mime, data))
+                if index is not None:
+                    del node['data']
+                    node['image_index'] = index
+            children = node.items()
+        else:
+            children = enumerate(node)
+        for key, child in children:
+            if isinstance(child, (dict, list)):
+                node[key] = child.copy()
+                pending.append(node[key])
+    if ordered_mirror:
+        # Equal pixels can occupy two different positions in the SDK's mirror.
+        image_blocks = ((pos, b) for pos, b in enumerate(structured['content'])
+                        if isinstance(b, dict) and b.get('type') == 'image')
+        for index, (pos, original) in enumerate(image_blocks):
+            block = copied['content'][pos]
+            if 'data' in original and 'data' not in block:
+                block['image_index'] = index
+    return {**result, 'structuredContent': copied}
+
+
+def _legacy_mcp_view(result, images, source_digest):
+    if not isinstance(result, dict) or 'structuredContent' not in result or not isinstance(result.get('content'), list):
+        return result
+    indices = {block['sha256']: block['image_index'] for block in result['content']
+               if isinstance(block, dict) and block.get('type') == 'image'
+               and block.get('visual_status') == 'included'
+               and isinstance(block.get('sha256'), str) and type(block.get('image_index')) is int}
+    refs = {(im['mime_type'], im['data']): indices[im['sha256']] for im in images if im['sha256'] in indices}
+    structured = result['structuredContent']
+    mirror = structured.get('content') if isinstance(structured, dict) else None
+    verified = False
+    if isinstance(mirror, list) and source_digest:
+        blocks = [b for b in mirror if isinstance(b, dict) and b.get('type') == 'image']
+        # A previous envelope may have no visual inputs at all (e.g. WebP).
+        # Recover identities only if the mirror recreates the exact saved result.
+        if any('data' in b for b in blocks):
+            try:
+                verified = mcp_digest({**result, 'content': mirror}) == source_digest
+            except (ValueError, RecursionError):
+                pass
+        if verified:
+            for index, block in enumerate(blocks):
+                mime, data = block.get('mimeType'), block.get('data')
+                if isinstance(mime, str) and isinstance(data, str):
+                    refs.setdefault((mime, data), index)
+    return _project_mirrors(result, refs, ordered_mirror=verified)
+
+
 def projection(role, content, tool_name=None, *, strict=False):
     """Return visible text and exact images; input originals are never changed."""
     if role == 'user':
@@ -122,10 +191,12 @@ def projection(role, content, tool_name=None, *, strict=False):
             return '[Image '+str(len(images))+': '+image['sha256']+']'
         text=IMAGE_LINE.sub(replace,content)
         return text,images
-    if role == 'tool' and tool_name in ('mcp_call','mcp_read','university') and (ENCODING in content or 'Workspace visual result v1' in content):
+    envelopes = {'mcp_call': ('mcp', ENCODING), 'mcp_read': ('mcp', ENCODING),
+                 'university': ('workspace', 'Workspace visual result v1'), 'get_media': ('host', HOST_IMAGE)}
+    if role == 'tool' and tool_name in envelopes and envelopes[tool_name][1] in content:
         try: value=json.loads(content)
         except (ValueError,TypeError): return content,[]
-        if not isinstance(value,dict) or (value.get('domain'),value.get('encoding'),tool_name) not in (('mcp',ENCODING,'mcp_call'),('mcp',ENCODING,'mcp_read'),('workspace','Workspace visual result v1','university')):
+        if not isinstance(value,dict) or (value.get('domain'),value.get('encoding')) != envelopes[tool_name]:
             return content,[]
         supplied=value.get('visual_inputs',[])
         if not isinstance(supplied,list) or len(supplied)>MAX_IMAGES:
@@ -138,13 +209,17 @@ def projection(role, content, tool_name=None, *, strict=False):
                 raise ValueError('Image record identity changed.')
             images.append(image)
         value={k:v for k,v in value.items() if k!='visual_inputs'}
+        # Older visual envelopes retained the provider's duplicate structured
+        # block. Repair the model view without changing their saved receipts.
+        if value['domain'] == 'mcp' and 'content' in value:
+            value['content'] = _legacy_mcp_view(value['content'], images, value.get('sha256'))
         return json.dumps(value,ensure_ascii=False,separators=(',',':')),images
     return content,[]
 
 
 def wire_content(message, provider, model):
     text,images=projection(message['role'],message['content'],message.get('tool_name'))
-    if not images: return message['content']
+    if not images: return text
     if not supported(provider,model):
         raise ValueError('Image input is not available for this selected model. Use a supported Claude or OpenAI model, or DeepSeek Flash.')
     if provider in ('openai', 'chatgpt'):
@@ -166,10 +241,14 @@ def result_projection(result, *, enabled, image_index=None):
     if not isinstance(blocks,list) or not any(isinstance(b,dict) and b.get('type')=='image' for b in blocks):
         return None
     output=[]; images=[]; index=0
+    references = {}
     for block in blocks:
         if not isinstance(block,dict) or block.get('type')!='image':
             output.append(block); continue
         current=index; index+=1
+        mime, data = block.get('mimeType'), block.get('data')
+        if isinstance(mime, str) and isinstance(data, str):
+            references.setdefault((mime, data), current)
         meta={k:v for k,v in block.items() if k!='data'}
         meta['image_index']=current
         try:
@@ -177,11 +256,16 @@ def result_projection(result, *, enabled, image_index=None):
             meta.update({k:v for k,v in image.items() if k not in ('data','mime_type')})
             selected=(image_index is None or current==image_index) and len(images)<MAX_IMAGES
             meta['visual_status']='included' if enabled and selected else 'not_included'
-            if enabled and selected: images.append(image)
+            if enabled and selected:
+                images.append(image)
+                references[(mime, data)] = current
             else: meta['reason']='image_not_selected' if enabled else 'model_image_input_unavailable'
         except ValueError as error:
             meta.update(visual_status='not_included',reason='invalid_image',detail=str(error))
         output.append(meta)
     if image_index is not None and image_index>=index:
         raise ValueError('The requested image index does not exist.')
-    return {**result,'content':output},images,index
+    structured = result.get('structuredContent')
+    ordered = isinstance(structured, dict) and structured.get('content') == blocks
+    projected = _project_mirrors(result, references, ordered_mirror=ordered)
+    return {**projected,'content':output},images,index

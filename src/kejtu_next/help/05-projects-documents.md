@@ -8,15 +8,47 @@
 
 Git patch files (`.patch` and `.diff`) open as read-only text. Large diffs have numbered pages. Use the arrows or enter a page number to move through the file.
 
+For a code review, start with the diff. To run tests or make checked edits in
+another checkout, see **Help → Coding and Bash**. Changing the selected
+module changes Resources. It does not change the Host Shell starting folder.
+
 The file list shows the module’s assigned folder. If the list is empty, check which module the conversation is linked to and which Resources folder that module uses. Drag the divider to resize the document pane, or focus it and use the arrow keys. **Close document pane** hides the pane and keeps its open tabs and drafts. Drag tabs to reorder them, or focus a tab and press Alt+Shift+Left or Right.
+
+## Open a file link from a reply
+
+Click the filename in a reply. Supported files in your module can open in
+Resources. Local picture links in the same reply open together in **Images**.
+Other accessible files, including PDFs and source text, open in a local
+preview. Opening a link alone does not send its contents to
+the model. If the file is in another checkout, ask for a link with the full
+path. A previous command’s working folder does not carry over to links.
+
+Click a local `.md` or `.markdown` link in a reply to read it beside chat,
+even without a project. Outside Resources this is a read-only preview. The
+file needs Files access or Host Shell in this chat. Click the link again or
+use **Reload** to update the same tab. **Source** shows the original text,
+including for files too large to format. Switching chats closes linked previews.
 
 ## Preview an HTML page
 
-Open an `.html` or `.htm` file in Resources to see it beside chat. **Preview**
+Ask Kejtu for a single HTML file and click its `.html` or `.htm` link.
+Interactive pages work without a project, Bash or a server. If the app needs
+a development server, use its running address in **Browser** instead.
+Outside Resources, the preview uses just the linked file
+(up to 8 MiB), so include styles, images and scripts in the page itself. The
+file must be shared under Files or accessible through Host Shell in this chat.
+When the saved HTML changes, the open preview checks the new version and
+refreshes in place. Click the link again or choose **Reload** to refresh
+manually. **Source** shows the text without running it. Switching chats closes
+these preview tabs.
+
+Open an HTML file in Resources for editing and multi-file pages. **Preview**
 runs the page and its local JavaScript in a separate offline browser. Styles,
 scripts and images can load from the module’s shared folder. Click the page to
 interact, use Tab to move through it, and press Escape to return to the toolbar.
-Drag the divider to try a narrower layout.
+Drag the divider to try a narrower layout. After a reply, the active HTML
+preview checks for changes to the saved HTML file. Unsaved source edits stay
+intact. Use **Reload from disk** in the file menu to pick up changes to other assets.
 
 Choose **Source** to edit the HTML. **Save & preview** saves your edits and
 opens the updated page. **Show Kejtu** attaches the view you are looking at to

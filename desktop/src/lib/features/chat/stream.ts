@@ -75,6 +75,7 @@ export function phaseLabel(
   phase?: Stream["phase"],
   activity?: Stream["activity"],
 ): string {
+  if (phase === "compacting") return "Compacting context…";
   const action = actionLabel(activity);
   if (action) return action;
   if (phase === "preparing") return "Preparing the conversation…";

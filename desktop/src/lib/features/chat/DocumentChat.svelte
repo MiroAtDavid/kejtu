@@ -16,6 +16,7 @@
   export let conversationId = "";
   export let maximumMessageBytes: number | null = null;
   export let tools: Snippet | undefined = undefined;
+  export let endTools: Snippet | undefined = undefined;
   export let selectedSkill: SkillSelection | null = null;
   export let onImageViewer: (open: boolean) => void = () => {};
   // Keyed by the discussion in Transcript. This lens forwards every edit to the
@@ -83,6 +84,7 @@
     {conversationId}
     {maximumMessageBytes}
     {tools}
+    {endTools}
     bind:selectedSkill
     {onImageViewer}
     disabled={disabled || !$model?.ready}

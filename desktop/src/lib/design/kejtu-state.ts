@@ -80,6 +80,7 @@ export function replyState(phase?: string | null): KejtuState {
       return "preparing";
     case "waiting":
     case "thinking":
+    case "compacting":
       return "thinking";
     case "tools":
     case "connecting":

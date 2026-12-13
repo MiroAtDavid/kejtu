@@ -22,16 +22,53 @@ export async function readCourseDocument(
   code = false,
 ): Promise<DocumentBytes> {
   const text = code || /\.(md|markdown)$/i.test(file);
+  return readDocumentBytes(
+    current,
+    (offset, sha256) =>
+      workspaceRequest<Chunk>("materials.document", {
+        course_id: courseId,
+        path: file,
+        offset,
+        ...(sha256 ? { sha256 } : {}),
+      }),
+    text,
+    code,
+  );
+}
+
+export function readLinkedDocument(
+  conversation: string,
+  path: string,
+  version: string,
+  current: () => boolean,
+) {
+  return readDocumentBytes(
+    current,
+    (offset, sha256) =>
+      workspaceRequest<Chunk>("materials.link", {
+        conversation_id: conversation,
+        path,
+        version_id: version,
+        view: "document",
+        offset,
+        ...(sha256 ? { sha256 } : {}),
+      }),
+    false,
+    false,
+  );
+}
+
+async function readDocumentBytes(
+  current: () => boolean,
+  readChunk: (offset: number, sha256?: string) => Promise<Chunk>,
+  text: boolean,
+  code: boolean,
+): Promise<DocumentBytes> {
   let offset = 0,
     first: Chunk | undefined,
     buffer: Uint8Array | undefined;
   while (current()) {
-    const chunk = await workspaceRequest<Chunk>("materials.document", {
-      course_id: courseId,
-      path: file,
-      offset,
-      ...(first ? { sha256: first.sha256 } : {}),
-    });
+    const chunk = await readChunk(offset, first?.sha256);
     if (!current()) throw new Error("Reader closed.");
     if (
       !Number.isInteger(chunk.total_bytes) ||

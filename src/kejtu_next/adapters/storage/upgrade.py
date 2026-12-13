@@ -149,12 +149,30 @@ def fingerprints(db, names=None):
     return result
 
 
+def _matches_schema(db, version):
+    actual, expected = _schema(db), _expected(version)
+    if actual == expected:
+        return True
+    # The opt-in worker retired in 7c20312 left its nine tables and four
+    # indexes on some v44 stores. Preserve them in place, including on v45
+    # backup checks. Match every core definition and the exact sorted SQLite
+    # definitions from tests/fixtures/retired-coding-schema.sql.
+    if version not in (44, 45):
+        return False
+    core = {(row[0], row[1]) for row in expected}
+    if [row for row in actual if (row[0], row[1]) in core] != expected:
+        return False
+    extra = [row for row in actual if (row[0], row[1]) not in core]
+    encoded = json.dumps(extra, ensure_ascii=True, separators=(',', ':')).encode()
+    return hashlib.sha256(encoded).hexdigest() == 'e10b53ef62c4190f191e5f0822fd42d79397710d2339946323facc29967f0507'
+
+
 def _check(db, expected_id, version):
     if version not in SUPPORTED_SCHEMAS:
         raise Failure('upgrade_schema', 'Unsupported replacement schema after recovery.')
     if db.execute('PRAGMA application_id').fetchone()[0] != APPLICATION_ID:
         raise Failure('foreign_store', 'This is not a replacement archive.')
-    if db.execute('PRAGMA user_version').fetchone()[0] != version or _schema(db) != _expected(version):
+    if db.execute('PRAGMA user_version').fetchone()[0] != version or not _matches_schema(db, version):
         raise Failure('upgrade_schema', 'Archive schema does not exactly match a supported replacement revision.')
     row = db.execute('SELECT state_id FROM state_metadata WHERE singleton=1').fetchone()
     if row != (expected_id,):

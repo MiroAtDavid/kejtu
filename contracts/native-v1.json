@@ -1,5 +1,5 @@
 {
-  "protocol": "kejtu.native.v85",
+  "protocol": "kejtu.native.v90",
   "id_pattern": "^[0-9a-f]{32}$",
   "bounds": {
     "control_request_bytes": 1048576,
@@ -975,9 +975,14 @@
         "history": "bool",
         "memory": "bool",
         "notes_write": "bool",
-        "streaming": "bool"
+        "streaming": "bool",
+        "host_development": "bool",
+        "sidebar_browser": "bool"
       },
-      "optional": []
+      "optional": [
+        "host_development",
+        "sidebar_browser"
+      ]
     },
     "bounds": {
       "fields": {
@@ -1525,6 +1530,7 @@
             "preparing",
             "waiting",
             "thinking",
+            "compacting",
             "writing",
             "tools",
             "finishing",
@@ -1575,14 +1581,21 @@
             "skill"
           ]
         },
+        "context_compacted": "bool",
         "recent_tools": {
           "items": "recent_tool",
           "max": 6
+        },
+        "shell_jobs": {
+          "items": "shell_job",
+          "max": 4
         }
       },
       "optional": [
         "activity",
-        "recent_tools"
+        "context_compacted",
+        "recent_tools",
+        "shell_jobs"
       ]
     },
     "exchange_receipt": {
@@ -2454,6 +2467,22 @@
       },
       "optional": []
     },
+    "preference_choice": {
+      "fields": {
+        "note_id": "id",
+        "revision_id": "id",
+        "title": {
+          "type": "string",
+          "max_bytes": 240
+        },
+        "text": {
+          "type": "string",
+          "max_bytes": 1024
+        },
+        "words": "integer"
+      },
+      "optional": []
+    },
     "preference_settings": {
       "fields": {
         "strength": {
@@ -2465,9 +2494,22 @@
             "broader"
           ]
         },
-        "revision": "integer"
+        "revision": "integer",
+        "always": {
+          "items": "preference_choice",
+          "max": 300
+        },
+        "choices": {
+          "items": "preference_choice",
+          "max": 20
+        },
+        "next_cursor": "?cursor"
       },
-      "optional": []
+      "optional": [
+        "always",
+        "choices",
+        "next_cursor"
+      ]
     },
     "people_access_choice": {
       "type": "string",
@@ -3766,6 +3808,66 @@
         "connection",
         "skill"
       ]
+    },
+    "host_development_status": {
+      "fields": {
+        "enabled": "bool",
+        "folder": {
+          "type": "string",
+          "max_bytes": 4096
+        },
+        "revision": "id",
+        "commands": {
+          "items": "shell_output",
+          "max": 4
+        }
+      },
+      "optional": [
+        "commands"
+      ]
+    },
+    "shell_job": {
+      "fields": {
+        "number": "integer",
+        "workload": {
+          "type": "string",
+          "enum": [
+            "git",
+            "test",
+            "build",
+            "other"
+          ]
+        }
+      },
+      "optional": []
+    },
+    "shell_output": {
+      "fields": {
+        "number": "integer",
+        "status": {
+          "type": "string",
+          "enum": [
+            "running",
+            "completed",
+            "stopped",
+            "timed_out",
+            "not_started",
+            "unknown"
+          ]
+        },
+        "exit_code": "?integer",
+        "signal": "?integer",
+        "elapsed_ms": "?integer",
+        "trimmed": "bool",
+        "at_limit": "bool",
+        "output": {
+          "type": "string",
+          "max_bytes": 24576
+        }
+      },
+      "optional": [
+        "output"
+      ]
     }
   },
   "operations": {
@@ -4603,7 +4705,7 @@
           "protocol": {
             "type": "string",
             "enum": [
-              "kejtu.native.v85"
+              "kejtu.native.v90"
             ]
           },
           "schema_sha256": "digest",
@@ -4620,12 +4722,14 @@
           "creation_intent_sha256": "digest",
           "ingress_context_limit": "integer",
           "maximum_message_bytes": "integer",
-          "update": "update_status"
+          "update": "update_status",
+          "worker_smoke_id": "id"
         },
         "optional": [
           "ingress_context_limit",
           "maximum_message_bytes",
-          "update"
+          "update",
+          "worker_smoke_id"
         ]
       }
     },
@@ -5929,7 +6033,9 @@
               "widget.source",
               "layout.save",
               "materials.document",
+              "materials.link",
               "materials.preview",
+              "browser.control",
               "materials.save_code",
               "conversation.project",
               "conversation.assign",
@@ -5956,8 +6062,14 @@
     },
     "preferences.read": {
       "arguments": {
-        "fields": {},
-        "optional": []
+        "fields": {
+          "conversation": "id",
+          "cursor": "cursor"
+        },
+        "optional": [
+          "conversation",
+          "cursor"
+        ]
       },
       "result": "preference_settings"
     },
@@ -5973,9 +6085,17 @@
               "broader"
             ]
           },
-          "expected_revision": "integer"
+          "expected_revision": "integer",
+          "conversation": "id",
+          "always": {
+            "items": "id",
+            "max": 300
+          }
         },
-        "optional": []
+        "optional": [
+          "conversation",
+          "always"
+        ]
       },
       "result": "preference_settings"
     },
@@ -6756,6 +6876,57 @@
         "optional": []
       },
       "result": "shelf_catalogue"
+    },
+    "host.development": {
+      "arguments": {
+        "one_of": [
+          {
+            "fields": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "read"
+                ]
+              },
+              "conversation_id": "id"
+            },
+            "optional": []
+          },
+          {
+            "fields": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "enable",
+                  "end"
+                ]
+              },
+              "conversation_id": "id",
+              "expected_revision": "id"
+            },
+            "optional": []
+          },
+          {
+            "fields": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "output"
+                ]
+              },
+              "conversation_id": "id",
+              "expected_revision": "id",
+              "turn_id": "id",
+              "numbers": {
+                "items": "integer",
+                "max": 4
+              }
+            },
+            "optional": []
+          }
+        ]
+      },
+      "result": "host_development_status"
     }
   }
 }

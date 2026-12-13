@@ -38,8 +38,9 @@ selected. ChatGPT conversations and ChatGPT memory are not imported.
 
 ## The welcome window
 
-On a fresh installation, a small welcome window opens once, in five short steps:
+On a fresh installation the welcome window has five steps.
 
+- **Welcome to Kejtu**. Choose **Let’s begin** or **Skip setup**.
 - **Choose a model**: **Open Models** opens **Settings → Models**, where you choose
   a model and enter its key. The window shows whether a key is saved; it never
   asks for one, and Kejtu never asks for keys in a chat. **Later** moves on.
@@ -53,7 +54,7 @@ On a fresh installation, a small welcome window opens once, in five short steps:
   Installed**. The document tools work in your Kejtu folder, or in the folders you
   share in **Settings → Files**. Each tool keeps its own switch in the Shelf.
   **Not now** moves on without turning anything on.
-- **Help**: **Open Help** opens this guide; **Done** closes the window.
+- **Help is always close**. **Open Help** opens this guide. **Done** closes the window.
 
 **Skip setup**, the close button or Escape ends the window on any step. It does not
 come back after Done or Skip, even after restarting; everything it offers stays in
@@ -93,10 +94,12 @@ a draft for you to send; it does not make a model request by itself.
 
 ## 3. Enable what your task needs
 
-- For current information: new installations start with Tavily search and Web
-  access enabled. **Settings → Web** changes that choice. The standard
-  setup also enables a temporary browser under **Connections** and includes the
-  **topic-research** skill for source research and comparisons.
+- For current information, check **Settings → Web** for search and page
+  reading. For interactive browsing, enable **Browser** in the welcome window
+  or under **Shelf → Installed → Connections**. The **topic-research** skill
+  offers a procedure for source research and comparisons.
+- For code, open **Settings → Help → Coding and Bash**. You can start with
+  a pasted example before choosing whether to allow commands.
 - For your documents: configure **Settings → Files**, select only the
   folders you want to share, and choose read or write access.
 - Open **Projects** or **Calendar** directly from the sidebar. To change what
@@ -146,6 +149,18 @@ text and rejects a batch that will not fit, keeping the existing draft. A smalle
 model profile can allow much less than 1.4 MB in total. Use smaller images or
 separate messages. Images are preserved exactly; Kejtu does not silently compress
 them. The selected model must support image input.
+
+Click an attached image or a local screenshot link in a reply to open
+**Images** beside chat. If Kejtu links three pictures in one answer, clicking
+the second opens picture 2 of 3. Use the side arrows or press the left and
+right keys while the picture has focus. Click the image counter in the tab bar
+to show thumbnails. Links need Files access or Host Shell in this chat.
+
+Use **Fit** for the whole picture or **100%** for its original size. On a
+narrow pane, click the zoom percentage for original size. Zoom in and drag
+to inspect details. Move over the picture and click **Enlarge image** in the
+upper right. Escape returns to the same picture beside chat. Closing the tab
+leaves the draft intact.
 
 Type **/** or **/skill** to choose an enabled skill in the compact picker. Select a
 name with the arrow keys and Enter or with a click. Selecting does not send the

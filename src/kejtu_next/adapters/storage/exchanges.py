@@ -187,11 +187,19 @@ class ExchangeStore(NoteRemovalStore):
                 self._charge()
                 if row['run_id'] in runs and row['result_id']:
                     identities.add(row['result_id'])
-            for row in self._query('''SELECT n.revision_id,v.record_id,n.turn_id,o.run_id FROM note_revisions n
+            observed = set()
+            for row in self._query('''SELECT n.revision_id,v.record_id,n.turn_id,o.run_id,
+                    json_extract(m.body,'$.observed_sources[0]') AS earlier,
+                    json_extract(m.body,'$.observed_sources[1]') AS latest FROM note_revisions n
+                    LEFT JOIN note_metadata m ON m.revision_id=n.revision_id
                     JOIN memory_revisions v ON v.id=n.revision_id LEFT JOIN note_job_origins o
                     ON o.bank_id=n.bank_id AND o.actor=n.actor AND o.operation_key=n.operation_key'''):
                 self._charge()
-                if row['turn_id'] in selected or row['run_id'] in runs:
+                # An observation depends on both choices, even after a later
+                # metadata-only edit with a different authoring turn.
+                if row['earlier'] in identities or row['latest'] in identities:
+                    observed.add(row['revision_id'])
+                if row['turn_id'] in selected or row['run_id'] in runs or row['revision_id'] in observed:
                     identities.update((row['revision_id'], row['record_id']))
             while True:
                 before = len(identities)
@@ -220,6 +228,8 @@ class ExchangeStore(NoteRemovalStore):
             if not additions and runs == previous_runs:
                 break
             selected.update(additions)
+        for revision in observed:
+            self._query('INSERT OR IGNORE INTO excluded_memory_revisions VALUES(?)', (revision,))
         for ident in selected:
             self._query('INSERT OR IGNORE INTO exchange_exclusions VALUES(?,?)', (ident, tid))
             self._query('DELETE FROM conversation_titles WHERE conversation_id=(SELECT conversation_id FROM turns WHERE id=?)', (ident,))

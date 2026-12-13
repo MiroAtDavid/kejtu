@@ -37,11 +37,15 @@ STARTING = 'Kejtu is still starting.'
 
 
 class NativeApplication:
+    host_development = None  # Set only by the opted-in source development launcher.
+    worker_smoke_id = None
+
     def __init__(self, store, model, *, launch_profile: Profile, history=True,
                  memory=True, notes_write=False, protocol: str, schema_sha256: str,
                  bounds: dict, id_pattern: str, build_fingerprint: str = '0' * 64,
                  provider_mode: str = 'development_fake', standing_profile: str = '', hybrid_memory=False, task_tools=False,
-                 saved_models=None, web_backends=None, mcp_host=None, skill_importer=None,workspace_factory=None, shelf_catalogue=None):
+                 saved_models=None, web_backends=None, mcp_host=None, skill_importer=None,workspace_factory=None, shelf_catalogue=None,
+                 project_coding=False, on_demand_guides=False):
         if (provider_mode not in ('development_fake', *PROVIDERS)
                 or launch_profile.provider != ('ollama' if provider_mode == 'development_fake' else provider_mode)):
             raise Failure('native_profile', 'Unsupported native provider selection.')
@@ -50,7 +54,6 @@ class NativeApplication:
         self.mcp_host = mcp_host
         self.skill_controls = SkillControls(store,skill_importer)
         self.shelf_controls = ShelfControls(store, self.skill_controls, mcp_host, shelf_catalogue)
-        self.hybrid_memory = hybrid_memory
         self.maintenance_loop = None
         self.maintenance_active = None
         self.model_controls = ModelControls(self, saved_models, model) if saved_models is not None else None
@@ -60,7 +63,12 @@ class NativeApplication:
         self.research_changes = asyncio.Lock()
         self.service = TurnService(store, model, memory=store.memory, notes=store.notes, tasks=store.personal_tasks,
                                    reminders=store.reminders.model, people=store.people, progress=self.streams, web_backends=web_backends,
-                                   reply_guide=REPLY_GUIDE, mcp_host=mcp_host)
+                                   reply_guide=REPLY_GUIDE, mcp_host=mcp_host, project_coding=project_coding,
+                                   on_demand_guides=on_demand_guides)
+        self.memory = memory and self.service.archive_access
+        self.hybrid_memory = hybrid_memory and self.service.archive_access
+        self.notes_write = notes_write and self.service.archive_access
+        self.task_tools = task_tools and self.service.archive_access
         self.background = BackgroundRunner(store.jobs, model, provider=launch_profile.provider,
             reminders=store.reminders, memory=store.memory, notes=store.notes, research=store.research, web_backends=web_backends, mcp_host=mcp_host, before_run=self._before_background,
             research_profile=saved_models.research_profile if saved_models is not None else lambda: self.profile,
@@ -72,7 +80,6 @@ class NativeApplication:
         self.job_controls = JobControls(self)
         self.reminder_controls = ReminderControls(self)
         self.delivery_controls = DeliveryControls(self)
-        self.task_tools = task_tools
         self.profile = launch_profile
         self.provider_mode = provider_mode
         if not isinstance(standing_profile, str) or len(standing_profile.encode('utf-8')) > 16384:
@@ -80,7 +87,7 @@ class NativeApplication:
         # Freeze at launch, then embed exact text in each NEW saved conversation.
         # Reopening never replaces an existing conversation's saved instructions.
         self.standing_profile = standing_profile
-        self.history, self.memory, self.notes_write = history, memory, notes_write
+        self.history = history
         self.protocol, self.schema_sha256, self.bounds = protocol, schema_sha256, bounds
         self.id_pattern = re.compile(id_pattern)
         self.dispatching = 0
@@ -300,6 +307,33 @@ class NativeApplication:
                 self.update.working -= 1
 
     async def _dispatch(self, operation: str, args: dict) -> dict:
+        if operation == 'host.development':
+            host = self.host_development
+            if host is None:
+                raise Failure('host_unavailable', 'This launch does not offer host Development.')
+            cid = self._id(args['conversation_id'])
+            conv = self.store.conversation(cid)
+            if not conv.history_enabled or self.store.imported_conversation(cid):
+                raise Failure('host_unavailable', 'Use a writable foreground chat for host Development.')
+            action = args['action']
+            if action != 'read':
+                if args.get('expected_revision') != host.revision:
+                    raise Failure('host_changed', 'Session changed; read current status. No change was made.')
+                if action == 'output':
+                    session = host.sessions.get(cid)
+                    if session is None:
+                        raise Failure('host_disabled', 'The host session ended.')
+                    commands = session.inspect_output(self._id(args['turn_id']), args['numbers'])
+                    return dict(enabled=True, folder=str(host.root), revision=host.revision, commands=commands)
+                if action == 'enable':
+                    if self.tasks or self.store.active_turn_id():
+                        raise Failure('native_busy', 'Finish the current reply before enabling host access.')
+                    host.enable(cid)
+                elif action == 'end':
+                    await host.revoke(cid)
+                else:
+                    raise Failure('invalid_request', 'Unknown host Development action.')
+            return dict(enabled=cid in host.sessions, folder=str(host.root), revision=host.revision)
         if operation == 'update.status':
             if not self.update.enabled:
                 raise Failure('unsupported_operation', 'Package updates apply to the installed app only.')
@@ -536,7 +570,7 @@ class NativeApplication:
                 self.service.working_context.clear()
                 return result
         if operation == 'preferences.read':
-            return self.store.memory.preference_settings.read()
+            return self.store.memory.preference_settings.read(**args)
         if operation == 'preferences.save':
             if self.tasks or self.store.active_turn_id() is not None:
                 raise Failure('busy', 'Finish or stop the current reply before changing preference recall.')
@@ -571,9 +605,12 @@ class NativeApplication:
                 'store_schema_version': self.store.schema_version, 'provider_mode': self.provider_mode,
                 'profile_id': canonical_digest(asdict(self.profile)), 'profile': asdict(self.profile),
                 'ingress_context_limit': self.ingress_context_limit,
+                **({'worker_smoke_id': self.worker_smoke_id} if self.worker_smoke_id else {}),
                 'maximum_message_bytes': message_byte_limit(self.profile.context_limit),
                 'capabilities': {'history': self.history, 'memory': self.memory,
                                  'notes_write': self.notes_write,
+                                 **({'sidebar_browser': True} if getattr(self.workspace_controls, 'browser', None) else {}),
+                                 **({'host_development': True} if self.host_development is not None else {}),
                                  'streaming': getattr(self.service.model, 'supports_streaming', False) is True},
                 'bounds': self.bounds, 'active_turn_id': self.store.active_turn_id(),
                 'creation_intent_sha256': self.creation_intent()}
@@ -636,7 +673,14 @@ class NativeApplication:
                                           intent_sha256=intent, expected_previous_turn_id=previous, selected_skill=selected_skill)
             if admitted.status == 'running' and admitted.id not in self.tasks:
                 self.streams.start(admitted.id, conversation_id)
-                task = asyncio.create_task(self.service.run(admitted.id), name='native-turn-' + admitted.id)
+                # Only this human-facing submission can carry a host grant. Bind the
+                # exact object now, never rediscover authority mid-turn.
+                session = self.host_development.sessions.get(conversation_id) if self.host_development else None
+                if session is not None:
+                    session.turn_id = admitted.id
+                    session.files.clear_reads()
+                run = self.service.run(admitted.id, host_session=session) if session else self.service.run(admitted.id)
+                task = asyncio.create_task(run, name='native-turn-' + admitted.id)
                 self.tasks[admitted.id] = task
                 task.add_done_callback(lambda done, ident=admitted.id: self._drop_task(ident, done))
             return {'turn_id': admitted.id, 'conversation_id': conversation_id,
@@ -676,7 +720,11 @@ class NativeApplication:
                 if self.web_backends is None or args['provider'] not in self.web_backends.providers:
                     raise Failure('web_provider_unavailable','That search provider is not installed.')
                 self.service.working_context.clear()
-            return self.store.web.settings_operation(args)
+            result = self.store.web.settings_operation(args)
+            browser = getattr(self.workspace_controls, 'browser', None)
+            if browser and args['action'] == 'set' and not args['enabled']:
+                await browser.close()
+            return result
         if operation == 'web.sources':
             return dict(items=self.store.web.sources(self._id(args['turn_id'])))
         if operation == 'web.source':
@@ -724,10 +772,15 @@ class NativeApplication:
             if (type(maximum) is not int or not 4 <= maximum <= self.bounds['maximum_body_bytes']
                     or type(offset) is not int or offset < 0):
                 raise Failure('invalid_request', 'Stream page bounds are invalid.')
-            return self.streams.page(self.store, self.store.turn_metadata(turn_id), epoch, offset, maximum)
+            page = self.streams.page(self.store, self.store.turn_metadata(turn_id), epoch, offset, maximum)
+            if self.host_development and page['mode'] == 'live' and page['status'] == 'running':
+                session = self.host_development.sessions.get(page['conversation_id'])
+                if session and (jobs := session.visible_jobs(turn_id)):
+                    page['shell_jobs'] = jobs
+            return page
         if operation == 'turn.inspect':
             turn_id = self._id(args['turn_id'])
-            items = self.store.inspect_turn(turn_id)
+            items = self.store.inspect_turn(turn_id, public=True)
             start = self._uncursor('inspect:' + turn_id, args['cursor']) if args.get('cursor') else 0
             if type(start) is not int or not 0 <= start <= len(items):
                 raise Failure('invalid_cursor', 'Inspection cursor is invalid.')
@@ -748,13 +801,25 @@ class NativeApplication:
         if operation == 'turn.cancel':
             turn_id = self._id(args['turn_id'])
             row = self.store.turn_metadata(turn_id)
+            task = self.tasks.get(turn_id)
+            session = self.host_development.sessions.get(row['conversation_id']) if self.host_development else None
+            # A late Stop belongs to the grant used by that submission. A new
+            # grant in the same conversation can already own other commands.
+            host_active = session is not None and session.turn_id == turn_id
+            if host_active:
+                # Mark active work cancelled before waiting for process cleanup.
+                # Otherwise a waking poll could race Stop and record a failure.
+                if task is not None:
+                    task.cancel()
+                await self.host_development.revoke(row['conversation_id'])
             if self.mcp_host is not None:
-                await self.mcp_host.close_terminals(row['conversation_id'])
+                await self.mcp_host.close_terminals(row['conversation_id'],
+                    turn_id=turn_id if row['status'] != 'running' else None)
             if row['status'] != 'running':
                 return {'status': 'already_terminal', 'turn_status': row['status']}
-            task = self.tasks.get(turn_id)
             if task is not None:
-                task.cancel()
+                if not host_active:
+                    task.cancel()
                 try:
                     await task
                 except asyncio.CancelledError:
@@ -770,11 +835,16 @@ class NativeApplication:
                 {key: intent[key] for key in ('conversation_id', 'note_id', 'preview_token')})}
 
     async def close_html_preview(self):
+        browser = getattr(self.workspace_controls, 'browser', None)
+        if browser is not None:
+            await browser.close()
         preview = getattr(self.workspace_controls, 'html_preview', None)
         if preview is not None:
             await preview.close()
 
     async def close(self):
+        if self.host_development is not None:
+            await self.host_development.close()
         await self.update.close()
         if self.mcp_host is not None:
             await self.mcp_host.close_terminals(shutdown=True)

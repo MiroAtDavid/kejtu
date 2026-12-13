@@ -275,12 +275,16 @@ def start(*, initialize=False):
     if not profile.is_file() or not standing.is_file():raise RuntimeError('The preserved launch profile/instructions are missing.')
     OPERATIONS.mkdir(parents=True,exist_ok=True,mode=0o700)
     env=os.environ.copy();saved=launch/'desktop-environment.json'
+    # These choices belong to this installation, not the calling shell.
+    env.pop('KEJTU_HOST_DEVELOPMENT_APP_ROOT',None)
+    env.pop('KEJTU_NATIVE_ON_DEMAND_GUIDES',None)
     if saved.exists():
         for key,value in json.loads(saved.read_text()).items():
             # Keep the selected backend and renderer across launches. Reuse the
             # current login session for the display and its credentials.
             if key in ('GDK_BACKEND','WINIT_UNIX_BACKEND','WEBKIT_DISABLE_DMABUF_RENDERER',
-                       'WEBKIT_DISABLE_COMPOSITING_MODE'):
+                       'WEBKIT_DISABLE_COMPOSITING_MODE','KEJTU_HOST_DEVELOPMENT_APP_ROOT',
+                       'KEJTU_NATIVE_ON_DEMAND_GUIDES'):
                 env[key]=value
             elif key in ('DISPLAY','XAUTHORITY','DBUS_SESSION_BUS_ADDRESS','XDG_RUNTIME_DIR'):
                 env.setdefault(key,value)

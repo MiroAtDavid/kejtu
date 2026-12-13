@@ -9,8 +9,9 @@
   export let file: string;
   export let active = true;
   export let busy = false;
+  export let readDocument = readCourseDocument;
   export let onFocus: () => void = () => {};
-  export let onDiscuss: (text: string) => void = () => {};
+  export let onDiscuss: ((text: string) => void) | undefined = undefined;
 
   const framePage = `<!doctype html><html><head><meta charset="utf-8">
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
@@ -68,7 +69,7 @@
     const main = doc.querySelector("main")!;
     main.replaceChildren();
     try {
-      const input = await readCourseDocument(course, name, current);
+      const input = await readDocument(course, name, current);
       const { wordPreview } = await import("./word-preview");
       if (!current()) return;
       const result = await wordPreview(input.bytes).catch(() => {
@@ -93,7 +94,7 @@
     // does not dispatch its selectionchange listener in that frame.
     const selected = selection() || pointerSelection;
     pointerSelection = "";
-    onDiscuss(
+    onDiscuss?.(
       selected
         ? `In the Word document ${path}, I selected this passage:\n\n${selected}`
         : `About the Word document ${path}: `,
@@ -118,14 +119,14 @@
       disabled={loading}
       on:click={() => revision++}><Icon name="refresh" size={16} /></button
     >
-    <button
+    {#if onDiscuss}<button
       type="button"
       disabled={busy || !path}
       on:mousedown|preventDefault={() => (pointerSelection = selection())}
       on:click={discuss}
     >
       Discuss in chat
-    </button>
+    </button>{/if}
   </div>
   {#if loading}<p role="status">Opening Word document…</p>{/if}
   {#if error}<p role="alert">{error}</p>{/if}

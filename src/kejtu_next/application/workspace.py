@@ -22,9 +22,11 @@ FIELDS={
     'calendar.preview':({'kind','data'},{'id'}),
     'calendar.suggest':({'first','last','minutes'},{'count','availability'}),
     'day.record':({'first','last'},{'timezone'}),
-    'materials.preview':({'course_id','path','session','data'},set()),
+    'materials.preview':({'path','session','data'},{'course_id','conversation_id'}),
+    'browser.control':({'session','data'},set()),
     'materials.screenshot':({'action'},{'path','width','height','theme','x','y','dx','dy','key','text','include_image'}),
     'materials.document':({'course_id','path'},{'offset','sha256'}),
+    'materials.link':({'conversation_id','path'},{'offset','page','version_id','prefer_module','view','sha256'}),
     'materials.save_code':({'course_id','path','opened_path','sha256','draft_sha256','upload_id','offset','total','chunk_b64'},set()),
     'materials.list':({'course_id'},{'path','offset','limit'}),
     'materials.read':({'course_id','path'},{'page','offset','maximum','view'}),
@@ -49,6 +51,8 @@ def decode(action,raw):
         required,optional=FIELDS[action]
         if not isinstance(value,dict) or not required<=set(value) or set(value)-required-optional:
             raise ValueError('Use exactly the supported fields for this workspace action.')
+        if action=='materials.preview' and ('course_id' in value)==('conversation_id' in value):
+            raise ValueError('Choose either a module document or a conversation link.')
         from ..core.planner import identity
         for field in ('id','course_id','artifact_id','conversation_id'):
             if field in value:identity(value[field])
@@ -59,7 +63,7 @@ def decode(action,raw):
         for field in ('offset','deadline_offset','limit','maximum','page','expected_revision','expected_layout_revision'):
             if field in value and (type(value[field]) is not int or not 0<=value[field]<2**63):
                 raise ValueError('Workspace positions, revisions and sizes must be bounded nonnegative integers.')
-        for field in ('include_cancelled','cancelled','allow_conflicts','refresh'):
+        for field in ('include_cancelled','cancelled','allow_conflicts','refresh','prefer_module'):
             if field in value and type(value[field]) is not bool:raise ValueError('Workspace switches must be explicit booleans.')
         for field in ('data','settings','availability'):
             if field in value and not isinstance(value[field],dict):raise ValueError('Use a structured '+field+' object.')
@@ -82,12 +86,13 @@ def planning_settings(store):
 
 
 class WorkspaceControls:
-    def __init__(self,app,*,materials,media,html_preview=None):
+    def __init__(self,app,*,materials,media,html_preview=None,browser=None):
         self.app=app
         self.store=app.store.planner
         self.materials=materials
         self.media=media
         self.html_preview=html_preview
+        self.browser=browser
 
     async def dispatch(self,action,raw):
         args=decode(action,raw)
@@ -98,7 +103,13 @@ class WorkspaceControls:
             await self.app.titles.cancel()
             self.app.service.working_context.clear()
         try:
-            result=await self.execute(action,args)
+            # Only the desktop dispatches browser input. Planner tools call execute directly.
+            if action=='browser.control':
+                if self.browser is None:
+                    raise Failure('sidebar_browser','This installation has no sidebar browser.')
+                result=await self.browser.control(**args)
+            else:
+                result=await self.execute(action,args)
         except (ValueError,TypeError,KeyError) as error:
             raise Failure('workspace_arguments',str(error)) from None
         body=encoded(result)
@@ -206,9 +217,14 @@ class WorkspaceControls:
         if action=='materials.preview':
             if self.html_preview is None:
                 raise Failure('material_preview','The local browser is unavailable in this workspace.')
+            if 'conversation_id' in args:
+                return await self.html_preview.control(None,args['path'],args['session'],args['data'],
+                    conversation_id=args['conversation_id'],host=self.app.host_development)
             return await self.html_preview.control(args['course_id'],args['path'],args['session'],args['data'])
         if action=='materials.document':
             return self.materials.document(args['course_id'],args['path'],offset=args.get('offset',0),sha256=args.get('sha256'))
+        if action=='materials.link':
+            return await self.materials.linked_file(self.app.host_development, **args)
         if action=='materials.save_code':
             return self.materials.code_saves.receive(self.materials, **args)
         if action=='materials.list':

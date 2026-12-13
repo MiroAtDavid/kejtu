@@ -1,6 +1,8 @@
 <script lang="ts">
-  import { onMount, tick } from "svelte";
+  import { getContext, onMount, tick } from "svelte";
   import HtmlPreview from "./HtmlPreview.svelte";
+  import ShowKejtu from "./ShowKejtu.svelte";
+  import { PREVIEW_REFRESH } from "./html-preview";
   import Icon from "$lib/design/Icon.svelte";
   import { identity } from "$lib/api/client";
   import { readCourseDocument } from "./document-bytes";
@@ -16,6 +18,7 @@
   export let onChange: (dirty: boolean) => void = () => {};
   export let onDiscuss: (text: string) => void = () => {};
   export let onOriginal: () => void = () => {};
+  export let onShowSource: () => void = () => {};
 
   let host: HTMLElement;
   let viewport: HTMLElement;
@@ -65,6 +68,7 @@
   }
 
   function showSource() {
+    onShowSource();
     mode = "source";
     void tick().then(measure);
   }
@@ -88,6 +92,32 @@
     }
   }
 
+  const refreshers = getContext<Set<() => void> | undefined>(PREVIEW_REFRESH);
+  export async function refreshDesign() {
+    if (!active || !showingPreview || dirty || saving || loading || !original)
+      return;
+    const revision = original;
+    const current = () =>
+      !disposed &&
+      active &&
+      showingPreview &&
+      !saving &&
+      !loading &&
+      original === revision &&
+      text === saved;
+    try {
+      const fileOnDisk = await readCourseDocument(
+        courseId,
+        file,
+        current,
+        true,
+      );
+      if (current() && fileOnDisk.sha256 !== revision.sha256) await open();
+    } catch (cause) {
+      if (current())
+        error = cause instanceof Error ? cause.message : String(cause);
+    }
+  }
   async function open() {
     menu = false;
     if (saving || (dirty && !(await confirmDiscard()))) return;
@@ -196,6 +226,7 @@
     );
   }
   onMount(() => {
+    refreshers?.add(refreshDesign);
     const unregister = registerReader(identity(), {
       check: confirmDiscard,
       dirty: () => text !== saved || saving,
@@ -208,6 +239,7 @@
     void open();
     return () => {
       disposed = true;
+      refreshers?.delete(refreshDesign);
       generation++;
       observer?.disconnect();
       view?.destroy();
@@ -223,7 +255,7 @@
   on:keydown={dismissMenu}
 />
 <section class="source-pane" aria-label="Code file">
-  <div class="document-toolbar">
+  <div class="document-toolbar" class:page-toolbar={showingPreview}>
     {#if html}
       <div role="group" aria-label="HTML view">
         <button
@@ -241,14 +273,7 @@
         >
       </div>
     {/if}
-    {#if showingPreview}
-      <button
-        type="button"
-        disabled={!previewReady || busy || loading}
-        title="Attach the displayed page to the chat draft"
-        on:click={() => preview?.share()}>Show Kejtu</button
-      >
-    {:else}
+    {#if !showingPreview}
       <button
         class="icon"
         type="button"
@@ -294,6 +319,12 @@
         >
       </div>
     </details>
+    {#if showingPreview}
+      <ShowKejtu
+        disabled={!previewReady || busy || loading}
+        share={() => preview?.share()}
+      />
+    {/if}
   </div>
   {#if error}<p class="error" role="alert">{error}</p>{/if}
   <div
@@ -386,6 +417,9 @@
   details {
     position: relative;
     margin-left: auto;
+  }
+  details + :global(.share) {
+    margin-left: 0;
   }
   summary {
     cursor: pointer;

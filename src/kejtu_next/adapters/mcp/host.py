@@ -70,11 +70,11 @@ class McpHost:
 
     async def take_terminal(self, conversation_id, revision):
         lease = self.terminal_sessions.get(conversation_id)
-        if lease is None:
+        if lease is None or lease.get('stopping'):
             return None
         lease['monitor'].cancel()
         await asyncio.gather(lease['monitor'], return_exceptions=True)
-        if self.terminal_sessions.get(conversation_id) is not lease:
+        if self.terminal_sessions.get(conversation_id) is not lease or lease.get('stopping'):
             return None  # Explicit Stop took ownership while the monitor joined.
         try:
             lease['check']()
@@ -83,13 +83,15 @@ class McpHost:
         except Failure:
             valid = False
         if not valid or self.terminals_closed:
+            lease['stopping'] = True
             await lease['connection'].close()
-            del self.terminal_sessions[conversation_id]
+            if self.terminal_sessions.get(conversation_id) is lease:
+                del self.terminal_sessions[conversation_id]
             return None
         del self.terminal_sessions[conversation_id]
         return lease['connection'], lease['deadline']
 
-    async def keep_terminal(self, conversation_id, connection, revision, deadline, check):
+    async def keep_terminal(self, conversation_id, connection, revision, deadline, check, *, turn_id=None):
         if self.terminals_closed or asyncio.get_running_loop().time() >= deadline:
             await connection.close()
             return
@@ -101,7 +103,7 @@ class McpHost:
         if self.terminals_closed or asyncio.get_running_loop().time() >= deadline or len(self.terminal_sessions) >= 16:
             await connection.close()
             return
-        lease = dict(connection=connection, revision=revision, deadline=deadline, check=check)
+        lease = dict(connection=connection, revision=revision, deadline=deadline, check=check, turn_id=turn_id)
         self.terminal_sessions[conversation_id] = lease
 
         async def watch():
@@ -114,18 +116,22 @@ class McpHost:
             except Exception:
                 pass  # Loss of permission/source eligibility closes the worker.
             # Keep ownership if verified cleanup itself fails.
+            lease['stopping'] = True
             await connection.close()
             if self.terminal_sessions.get(conversation_id) is lease:
                 del self.terminal_sessions[conversation_id]
 
         lease['monitor'] = asyncio.create_task(watch(), name='terminal-permission-lease')
 
-    async def close_terminals(self, conversation_id=None, *, shutdown=False):
+    async def close_terminals(self, conversation_id=None, *, shutdown=False, turn_id=None):
         if shutdown:
             self.terminals_closed = True
         for cid, lease in list(self.terminal_sessions.items()):
             if conversation_id is not None and cid != conversation_id:
                 continue
+            if turn_id is not None and lease['turn_id'] != turn_id:
+                continue
+            lease['stopping'] = True
             lease['monitor'].cancel()
             await asyncio.gather(lease['monitor'], return_exceptions=True)
             await lease['connection'].close()

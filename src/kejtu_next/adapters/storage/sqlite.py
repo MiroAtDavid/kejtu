@@ -661,6 +661,15 @@ class SqliteStore:
             self.db.execute('INSERT INTO context_events(turn_id,record) VALUES(?,?)',
                 (turn_id, json.dumps(record, ensure_ascii=True, separators=(',', ':'))))
 
+    def connection_lost(self, turn_id, call_number, attempt, reason, cause):
+        with self.db:
+            changed = self.db.execute("UPDATE model_attempts SET state='unobserved' WHERE turn_id=? AND ordinal=? AND state='reserved'",
+                (turn_id, call_number)).rowcount
+            if changed != 1:
+                raise Failure('turn_state', 'Connection loss has no matching reserved attempt.')
+            record = dict(kind='provider_connection', ordinal=call_number, attempt=attempt, reason=reason, cause=cause)
+            self.db.execute('INSERT INTO context_events(turn_id,record) VALUES(?,?)', (turn_id, json.dumps(record)))
+
     def context_rejected(self, turn_id: str, call_number: int) -> None:
         with self.db:
             changed = self.db.execute("UPDATE model_attempts SET state='context_rejected' WHERE turn_id=? AND ordinal=? AND state='reserved'",
@@ -817,9 +826,9 @@ class SqliteStore:
             return self._history.reference(snapshot, args, ledger, maximum)
         raise Failure('unsupported_tool', 'No such history operation exists.')
 
-    def start_operation(self, snapshot, ordinal, call, *, preflight_rejected=False, following_web_reads=()):
+    def start_operation(self, snapshot, ordinal, call, *, preflight_rejected=False, following_web_reads=(), host_commands=1):
         self._history.start_operation(snapshot, ordinal, call, preflight_rejected=preflight_rejected,
-                                      following_web_reads=following_web_reads)
+                                      following_web_reads=following_web_reads, host_commands=host_commands)
 
     def prepare_operation(self, snapshot, ordinal, result):
         self._history.prepared(snapshot, ordinal, result)
@@ -941,7 +950,7 @@ class SqliteStore:
     def configuration_id(self, conversation_id):
         return self.db.execute('SELECT config_id FROM conversations WHERE id=?', (conversation_id,)).fetchone()[0]
 
-    def inspect_turn(self, turn_id: str) -> tuple[dict, ...]:
+    def inspect_turn(self, turn_id: str, *, public=False) -> tuple[dict, ...]:
         row = self._row(turn_id)
         if imported(self, row["conversation_id"]):
             return ()  # No new-runtime usage, configuration or tool receipts existed.
@@ -980,8 +989,12 @@ class SqliteStore:
             for outcome in notes.get('outcomes', []):
                 note_items.append(dict(kind='note_outcome', **{key: outcome.get(key) for key in
                     ('status', 'operation_key', 'note_id', 'revision_id', 'sha256', 'reason')}))
-        context = [json.loads(row[0]) for row in self.db.execute(
-            'SELECT record FROM context_events WHERE turn_id=? ORDER BY sequence', (turn_id,))]
+        # Scope snapshots and diagnostic frames remain available for local
+        # investigation. Only the two public context record shapes go on the wire.
+        query = 'SELECT record FROM context_events WHERE turn_id=?'
+        if public:
+            query += " AND json_extract(record, '$.kind') IN ('context_accounting', 'context_checkpoint')"
+        context = [json.loads(row[0]) for row in self.db.execute(query + ' ORDER BY sequence', (turn_id,))]
         references = [dict(kind='reply_reference', answer_id=r['answer_id'], reference_id=r['reference_id'],
             attribution=json.loads(r['record'])) for r in self.db.execute(
                 'SELECT * FROM reply_references WHERE turn_id=? UNION ALL SELECT * FROM reminder_reply_references WHERE turn_id=?', (turn_id,turn_id))]

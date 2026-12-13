@@ -225,8 +225,13 @@
       {/if}
       {#each checkpoints as checkpoint}
         <p>
-          Context compression: {checkpoint.status.replaceAll("_", " ")}.
-          Original messages retained.
+          {#if checkpoint.phase === "openai_coding"}
+            OpenAI compacted the coding context. Earlier messages are available
+            in this chat.
+          {:else}
+            Context compression: {checkpoint.status.replaceAll("_", " ")}.
+            Original messages retained.
+          {/if}
         </p>
       {/each}
       <div class="metrics">

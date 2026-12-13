@@ -113,7 +113,7 @@ class Ollama:
             extra = {'context_evidence': self._observed.get(tuple(profile_key(request.profile)))}
         body = await request_bytes(request, 'kejtu_next.adapters.models.ollama', 'Ollama', spawn=self.spawn, progress=progress, extra=extra)
         names = tuple(s['function']['name'] for s in schemas(history=True, reference=request.reference, memory=request.memory,
-                      notes=request.notes, notes_write=request.notes_write,hybrid=request.hybrid_memory,tasks=request.tasks,notebook_only=request.notebook_only,web_only=request.web_only,reminders=request.reminders,people=request.people,people_write=request.people_write,web=request.web,web_provider=request.web_provider,mcp=request.mcp,skills=request.skills,workspace=request.workspace)) if request.history else ('read_reference',)
+                      notes=request.notes, notes_write=request.notes_write,hybrid=request.hybrid_memory,tasks=request.tasks,notebook_only=request.notebook_only,web_only=request.web_only,reminders=request.reminders,people=request.people,people_write=request.people_write,web=request.web,web_provider=request.web_provider,mcp=request.mcp,skills=request.skills,workspace=request.workspace,host_development=request.host_development)) if request.history else ('read_reference',)
         return decode_reply(body, allow_tools=request.allow_tool_calls, names=names, maximum=request.operation_limit)
 
 
@@ -130,7 +130,7 @@ def exchange(packet: dict, *, opener=None, progress=None) -> bytes:
     payload = chat_payload(profile, wire_messages(packet['messages'], 'ollama', model=profile.model))
     if packet.get('tools'):
         payload['tools'] = schemas(history=True, reference=packet.get('reference', False), memory=packet.get('memory', False),
-                                  notes=packet.get('notes', False), notes_write=packet.get('notes_write', False),hybrid=packet.get('hybrid_memory',False),tasks=packet.get('tasks',False),notebook_only=packet.get('notebook_only',False),web_only=packet.get('web_only',False),reminders=packet.get('reminders',False),people=packet.get('people',False),people_write=packet.get('people_write',False),web=packet.get('web',False),web_provider=packet.get('web_provider','searxng'),mcp=packet.get('mcp',False),skills=packet.get('skills',False),workspace=packet.get('workspace',False)) if packet.get('history') else [tool_schema()]
+                                  notes=packet.get('notes', False), notes_write=packet.get('notes_write', False),hybrid=packet.get('hybrid_memory',False),tasks=packet.get('tasks',False),notebook_only=packet.get('notebook_only',False),web_only=packet.get('web_only',False),reminders=packet.get('reminders',False),people=packet.get('people',False),people_write=packet.get('people_write',False),web=packet.get('web',False),web_provider=packet.get('web_provider','searxng'),mcp=packet.get('mcp',False),skills=packet.get('skills',False),workspace=packet.get('workspace',False),host_development=packet.get('host_development',False)) if packet.get('history') else [tool_schema()]
     if progress is not None:
         payload['stream'] = True
     request = HttpRequest(profile.endpoint.rstrip('/') + '/api/chat',

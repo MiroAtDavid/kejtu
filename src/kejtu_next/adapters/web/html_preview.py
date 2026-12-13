@@ -1,4 +1,4 @@
-"""An offline Chromium page for a shared module document. Project paths stay in the host."""
+"""Offline Chromium for a module document or a single linked file. Host paths stay private."""
 import asyncio
 import base64
 import hashlib
@@ -39,13 +39,15 @@ def fail(detail):
     return Failure('material_preview', detail)
 
 
-def checked_command(data, *, for_chat=False):
+def checked_command(data, *, for_chat=False, linked=False):
     if not isinstance(data, dict) or not isinstance(data.get('action'), str):
         raise fail('Choose a preview action.')
     action = data['action']
     fields = FIELDS.get(action)
     if fields is None or (action == 'click' and not for_chat):
         raise fail('Use the controls for this preview.')
+    if linked and action == 'open':
+        fields = (fields - {'sha256'}) | {'version_id'}
     if for_chat and action == 'open':
         fields = fields - {'sha256'}  # Chat opens the exact bytes read now; the editor pins its saved revision.
     if set(data) != fields | {'action'}:
@@ -55,8 +57,10 @@ def checked_command(data, *, for_chat=False):
                 or data['width'] * data['height'] > 8_500_000
                 or data['theme'] not in ('light', 'dark') or data['motion'] not in ('reduce', 'no-preference')):
             raise fail('Use a smaller preview viewport.')
-    if action == 'open' and not for_chat and (not isinstance(data['sha256'], str) or not re.fullmatch('[0-9a-f]{64}', data['sha256'])):
-        raise fail('Reload the saved HTML file before previewing it.')
+    if action == 'open' and not for_chat:
+        revision = data['version_id' if linked else 'sha256']
+        if not isinstance(revision, str) or not re.fullmatch('[0-9a-f]{64}', revision):
+            raise fail('Reload the saved HTML file before previewing it.')
     if action in ('pointer', 'click', 'scroll'):
         if any(type(data[k]) is not int or not 0 <= data[k] < 4096 for k in ('x', 'y')):
             raise fail('The preview pointer is outside the page.')
@@ -77,31 +81,24 @@ def checked_command(data, *, for_chat=False):
     return action
 
 
-class HtmlPreview:
-    def __init__(self, materials, *, check_access=None):
-        self.materials = materials
-        self.check_access = check_access
+class ChromiumSession:
+    """One bounded private pipe, process group and disposable browser profile."""
+    def __init__(self):
         self.lock = asyncio.Lock()
-        self.process = self.cache = self.owner = self.scope = None
-        self.viewport = None
+        self.process = self.cache = self.owner = None
 
-    def for_chat(self, check_access):
-        # Each foreground turn owns its browser. It cannot steer the user's open tab.
-        return HtmlPreview(self.materials, check_access=check_access)
-
-    async def _start(self):
+    async def _launch(self, root, helper, *, offline):
         if sys.platform == 'linux':
             from .reader import linux_browser_sandbox
-            root = self.materials.files.host.root
             runtime = root / '.state/mcp-runtime'
             module = runtime / 'playwright/node_modules/playwright'
             if not (module / 'package.json').is_file() or not (runtime / 'browsers').is_dir():
                 raise fail('The local preview needs Kejtu’s installed Chromium runtime.')
-            args = linux_browser_sandbox(root, offline=True) + ['--', '/usr/bin/node', str(HELPER), str(module)]
+            args = linux_browser_sandbox(root, offline=offline) + ['--', '/usr/bin/node', str(helper), str(module)]
             env = {'PATH': '/usr/bin:/bin', 'HOME': '/tmp', 'LANG': 'C.UTF-8',
                    'PLAYWRIGHT_BROWSERS_PATH': str(runtime / 'browsers')}
             options = {'start_new_session': True}
-        elif sys.platform == 'win32':
+        elif sys.platform == 'win32' and helper == HELPER:
             from ..mcp.windows_runtime import environment
             self.cache = tempfile.TemporaryDirectory(prefix='kejtu-html-preview-', ignore_cleanup_errors=True)
             env = environment(Path(self.cache.name))
@@ -119,7 +116,7 @@ class HtmlPreview:
 
     async def _stop(self):
         proc, self.process = self.process, None
-        self.owner = self.scope = self.viewport = None
+        self.owner = None
         if proc is not None:
             if proc.stdin is not None:
                 proc.stdin.close()
@@ -138,15 +135,44 @@ class HtmlPreview:
             self.cache.cleanup()
             self.cache = None
 
+    async def _write(self, value):
+        self.process.stdin.write(json.dumps(value, separators=(',', ':')).encode() + b'\n')
+        await self.process.stdin.drain()
+
+
+class HtmlPreview(ChromiumSession):
+    def __init__(self, materials, *, check_access=None):
+        super().__init__()
+        self.materials = materials
+        self.check_access = check_access
+        self.scope = None
+        self.viewport = self.link_check = None
+
+    def for_chat(self, check_access):
+        # Each foreground turn owns its browser. It cannot steer the user's open tab.
+        return HtmlPreview(self.materials, check_access=check_access)
+
+    async def _start(self):
+        await self._launch(self.materials.files.host.root, HELPER, offline=True)
+
+    async def _stop(self):
+        self.scope = self.viewport = self.link_check = None
+        await super()._stop()
+
     def _access(self):
         if self.check_access is not None:
             self.check_access()
+        if self.link_check is not None:
+            self.link_check()
+            return
         course, path, _ = self.owner
         revision, root, _ = self.materials.path(course, path)
         if (revision, root) != self.scope:
             raise fail('The shared folder changed. Reopen the preview.')
 
     def _asset(self, name):
+        if self.link_check is not None:
+            return None  # Linked pages have no module and no sibling-file access.
         if not isinstance(name, str) or len(name) > 4096 or '\\' in name or '\x00' in name:
             return None
         rel = PurePosixPath(name)
@@ -163,10 +189,6 @@ class HtmlPreview:
         if info.st_nlink != 1:
             return None
         return mime, raw
-
-    async def _write(self, value):
-        self.process.stdin.write(json.dumps(value, separators=(',', ':')).encode() + b'\n')
-        await self.process.stdin.drain()
 
     async def _exchange(self, command, entry=None):
         await self._write(command)
@@ -187,7 +209,7 @@ class HtmlPreview:
                 raise fail('The preview requested too many resources at once.')
             result = {'resource': msg['resource']}
             try:
-                asset = entry if entry and msg.get('path') == self.owner[1] else self._asset(msg.get('path'))
+                asset = entry if entry and msg.get('path') == command.get('path') else self._asset(msg.get('path'))
             except (OSError, Failure):
                 asset = None
             if asset:
@@ -233,11 +255,15 @@ class HtmlPreview:
             raise fail('The screenshot dimensions changed. Capture the page again.')
         return dict(result, image=image)
 
-    async def control(self, course, path, session, data, *, for_chat=False, include_image=True):
-        action = checked_command(data, for_chat=for_chat)
+    async def control(self, course, path, session, data, *, for_chat=False, include_image=True,
+                      conversation_id=None, host=None):
+        linked = conversation_id is not None
+        if linked and (course is not None or for_chat or self.check_access is not None):
+            raise fail('Only the desktop can open a conversation link.')
+        action = checked_command(data, for_chat=for_chat, linked=linked)
         if not isinstance(session, str) or not re.fullmatch('[a-f0-9]{32}', session):
             raise fail('Reopen the preview.')
-        owner = (course, path, session)
+        owner = (('link', conversation_id) if linked else course, path, session)
         async with self.lock:
             if action == 'close':
                 if owner == self.owner:
@@ -255,25 +281,33 @@ class HtmlPreview:
                         await self._stop()
                         if PurePosixPath(path).suffix.lower() not in ('.html', '.htm'):
                             raise fail('Choose an HTML file to preview.')
-                        revision, root, _ = self.materials.path(course, path)
-                        self.owner, self.scope = owner, (revision, root)
-                        entry = self._asset(path)
-                        if not entry:
-                            raise fail('Choose a readable HTML file in the shared module folder.')
-                        if not for_chat and hashlib.sha256(entry[1]).hexdigest() != data['sha256']:
-                            raise fail('The HTML file changed. Reload its source before previewing it.')
+                        self.owner = owner
+                        if linked:
+                            raw, self.link_check = self.materials.linked_html(
+                                host, conversation_id, path, data['version_id'], MAX_ASSET)
+                            entry = TYPES['.html'], raw
+                        else:
+                            revision, root, _ = self.materials.path(course, path)
+                            self.scope = revision, root
+                            entry = self._asset(path)
+                            if not entry:
+                                raise fail('Choose a readable HTML file in the shared module folder.')
+                            if not for_chat and hashlib.sha256(entry[1]).hexdigest() != data['sha256']:
+                                raise fail('The HTML file changed. Reload its source before previewing it.')
                         await self._start()
                     self._access()
                     if action == 'check':
                         if self.process.returncode is not None:
                             raise fail('The local browser closed. Reopen the preview.')
                         return {}
-                    command = {k: v for k, v in data.items() if k != 'sha256'}
+                    command = {k: v for k, v in data.items() if k not in ('sha256', 'version_id')}
                     if for_chat:
                         command['capture'] = include_image
                     if action == 'open':
-                        command['path'] = path
+                        command['path'] = 'preview.html' if linked else path
                     frame = await self._exchange(command, entry)
+                    if linked:
+                        frame['path'] = Path(path).name
                     if for_chat:
                         self.viewport = frame['width'], frame['height']
                     return frame
