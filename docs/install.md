@@ -1,9 +1,13 @@
 # Install Kejtu on Linux
 
-The experimental Linux prerelease includes packages for 64-bit Intel and AMD
-computers. Download the file for your distribution, then open a terminal in the
-folder where you saved it. In the commands below, replace `PACKAGE` with the
-downloaded file's name. [Download Kejtu for Linux](https://github.com/MiroAtDavid/kejtu/releases).
+[Open Releases](https://github.com/MiroAtDavid/kejtu/releases) and choose the
+latest Linux preview. The packages run on 64-bit Intel and AMD computers.
+Download the file for your distribution and open a terminal in that folder.
+The release page gives the exact command to copy.
+
+If you use an example below, replace the entire filename after `./` with
+the name of your download. For an upgrade, [save your work and back it up](#updates-and-backups)
+before installing.
 
 The Linux packages include a compatible Node.js runtime for Kejtu’s browser
 tools. Other programs continue to use your distribution’s Node.js.
@@ -32,8 +36,10 @@ Download the x86-64 RPM. Install it with DNF so Fedora can resolve its dependenc
 sudo dnf install ./PACKAGE.rpm
 ```
 
-Open **Kejtu** from your applications menu. The welcome screen helps you connect
-the model that writes your replies. You can use keyword search in your permitted
+## First launch
+
+Open **Kejtu** from your applications menu. The welcome screen helps you
+[connect a model](../src/kejtu_next/help/01-start.md). You can use keyword search in your permitted
 conversation history without setting up an embedding model.
 
 ## Memory search requires a separate GPU setup

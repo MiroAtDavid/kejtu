@@ -1,102 +1,68 @@
 <p align="center">
-  <img src="desktop/src-tauri/icons/icon.svg" width="76" alt="">
-</p>
-<h1 align="center">Kejtu</h1>
-<p align="center">A personal AI workspace. Give the work a home.</p>
-<p align="center">
-  <a href="https://github.com/MiroAtDavid/kejtu/releases">Download for Linux</a> ·
-  <a href="https://kejtu.com">kejtu.com</a> ·
-  <a href="docs/README.md">Documentation</a> ·
-  <a href="CHANGELOG.md">Changelog</a>
+  <a href="docs/images/kejtu-card.png"><img src="docs/images/kejtu-card.png" width="100%" alt="Kejtu — A home for work that outlasts a chat. A local AI workspace for conversations, notes and research. kejtu.com"></a>
 </p>
 
 <p align="center">
-  <a href="docs/images/kejtu-marked-passage.webp"><img src="docs/images/kejtu-marked-passage.webp" width="100%" alt="Kejtu in dark mode. In a study module, a conversation asks to verify a passage marked in a PDF; the reply gives the calculation with its sources, and the PDF is open beside it with the paragraph outlined."></a>
+  <a href="https://github.com/MiroAtDavid/kejtu/releases"><strong>Download</strong></a> ·
+  <a href="docs/README.md">Guides</a> ·
+  <a href="https://kejtu.com">kejtu.com</a>
 </p>
 
-Kejtu is a desktop app for work that outlasts a chat. Start with a half-formed
-thought, talk it through, keep a note, and pick it up again tomorrow. It is open
-source, your conversations and notes are stored on your own computer, and you
-choose the model.
+## Pick up where you left off
 
-## What is in it
+> What was the title we picked for the photo book? I remember something about a tram.
 
-- **Conversations.** Say it in ordinary words and talk it through. The
-  conversation is still there tomorrow.
-- **Projects.** A project holds its modules, with their files, tasks and
-  conversations. Ask something inside one and that project's memories come first.
-- **Tasks.** Ask to be reminded, in a conversation or on a task. When the time
-  comes, Kejtu mentions it in a reply. No pop-up, no sound.
-- **Documents.** Open Markdown, Word, code or a PDF beside the conversation. Mark
-  a paragraph of a PDF and your question travels with the exact words, the file
-  and the page.
-- **[Coding and Bash](src/kejtu_next/help/09-coding.md).** Review a diff, ask
-  about selected lines or run tests with a terminal you enable.
-- **Research.** Kejtu searches and reads the web and keeps where each finding
-  came from. A search can repeat on a schedule and leave a report for you to
-  review.
-- **Memory.** Ask what you decided. When Kejtu recalls a note, it can read the
-  exact original back to you.
+Start a new chat with just that detail. Kejtu can look through your earlier
+conversations for “tram” and find the moment you settled on the title.
 
-## Memory you can check
+> Let’s call the book *After the Last Tram*. That’s when the streets finally felt like ours.
 
-Kejtu keeps a versioned notebook beside your conversations. Each note records how
-it came about: saved by you, written during a conversation, or added by Kejtu's
-own reflection. Earlier versions and corrections are kept. You can exclude any
-exchange from recall or delete it.
+Keep conversations, notes and files together in a project. Kejtu searches
+that project’s memories first. You can trace a note to its source, see how
+it changed or leave an exchange out of future recall.
 
-In a full run of LongMemEval-S, a benchmark of 500 questions about long chat
-histories, 466 of Kejtu's answers passed automatic grading (93.2%). Every case
-was counted, with no retries or manual corrections.
-[Results, setup and caveats](docs/evaluation.md)
+[How memory works](src/kejtu_next/help/03-memory.md) · [How we tested recall](docs/evaluation.md)
 
-## Install
+## Work with Kejtu
 
-Kejtu runs on 64-bit Intel or AMD Linux. Download the package for your system
-from [Releases](https://github.com/MiroAtDavid/kejtu/releases) and run the
-matching command in the folder where you saved it. The same command upgrades.
+- **[Read and write](src/kejtu_next/help/05-projects-documents.md).** Mark a passage in a PDF and ask about it. The original words, file and page travel with your question.
+- **[Follow a question](src/kejtu_next/help/06-tasks-background.md#research-tasks-are-work-kejtu-performs).** Schedule a weekly search for new papers. Kejtu runs it while the app is open and saves a report with sources.
+- **[Plan your week](src/kejtu_next/help/06-tasks-background.md).** Keep tasks with their project, reserve time on your calendar and ask for a reminder in chat.
+- **[Browse the web](src/kejtu_next/help/04-web-files-skills.md#browse-beside-chat).** Open a source beside chat and use **Show Kejtu** to add a screenshot to your draft.
+- **[Work on code](src/kejtu_next/help/09-coding.md).** Build a page and try it beside chat, or track down a bug and test the fix.
 
-| System | Install or upgrade |
-| --- | --- |
-| Debian or Ubuntu | `sudo apt install ./kejtu_<version>_amd64.deb` |
-| Arch or Manjaro | `sudo pacman -U ./kejtu-<version>-x86_64.pkg.tar.zst` |
-| Fedora | `sudo dnf install ./kejtu-<version>.x86_64.rpm` |
+## Choose what to share
 
-Each release page has these commands with the exact file names. The Debian
-package requires glibc 2.39 or newer. This is an early preview: keep backups of
-important files.
+**Models.** Run a model locally with Ollama, use your ChatGPT plan or connect
+to OpenAI, Anthropic, DeepSeek or Kimi by API. Online providers receive the
+context sent for each reply. Web searches and connected tools can contact
+their own services even with a local model.
 
-[Installation, upgrades and backups](docs/install.md)
+**Memory.** Kejtu saves chats and notes on your computer. Keyword search
+works without a GPU. Search by meaning uses [a separate local embedding
+model and a compatible GPU](docs/install.md#memory-search-requires-a-separate-gpu-setup).
 
-## Models
+**[Files and tools](src/kejtu_next/help/08-privacy-limits.md).** Choose which
+folders each tool can use. Add a skill to the
+[Shelf](src/kejtu_next/help/04-web-files-skills.md#skills)
+to teach Kejtu a routine, or connect another app through MCP.
 
-Kejtu works with local models through Ollama and with online services: DeepSeek,
-Kimi, the Anthropic and OpenAI APIs, and your ChatGPT plan. No model or paid
-account is included. An online service receives the messages and context needed
-for each reply.
+## Get Kejtu for Linux
 
-Keyword search of your history works without a GPU. To search older
-conversations by meaning,
-[set up the local embedding model](docs/install.md#memory-search-requires-a-separate-gpu-setup)
-on a compatible GPU.
+[Download the preview](https://github.com/MiroAtDavid/kejtu/releases) for
+64-bit Intel or AMD computers. Each release includes [what’s new](CHANGELOG.md)
+and the install and upgrade commands for its packages.
 
-## Permissions
+- [Debian or Ubuntu](docs/install.md#debian-based-systems) · `.deb`
+- [Arch or Manjaro](docs/install.md#arch-based-systems) · `.pkg.tar.zst`
+- [Fedora](docs/install.md#fedora) · `.rpm`
 
-Folders, web access, tools, notes, tasks and People each have their own setting.
-You choose which folders to share through Files. Specially configured Linux
-development builds can also offer **Host commands**, which runs as your desktop
-user and can reach files outside those shares.
+Bring your own model or account. Keep backups of important work during the preview.
 
-## The Shelf
-
-Teach Kejtu a routine, such as turning meeting notes into a checklist. Paste your
-own `SKILL.md` into the Shelf or import a skill from a local folder or GitHub; a
-skill brings instructions, not permissions. MCP connections let Kejtu use tools
-from other apps.
-[Shelf guide](src/kejtu_next/help/04-web-files-skills.md#skills)
+[First conversation](src/kejtu_next/help/01-start.md) · [Updates and backups](docs/install.md#updates-and-backups) · [Troubleshooting](src/kejtu_next/help/07-settings-troubleshooting.md)
 
 ---
 
-Community ports and contributions are welcome.
+Kejtu is open source. Contributions and community ports are welcome.
 
-[Documentation](docs/README.md) · [Credits](CREDITS.md) · [Security](SECURITY.md) · [MIT license](LICENSE)
+[Report a bug](https://github.com/MiroAtDavid/kejtu/issues) · [Report a security issue privately](SECURITY.md) · [Credits](CREDITS.md) · [MIT license](LICENSE)

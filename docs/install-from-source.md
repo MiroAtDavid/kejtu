@@ -1,6 +1,6 @@
 # Building Kejtu from source on Manjaro
 
-For a prebuilt Debian or Arch package, follow the [Linux installation guide](install.md).
+For a Debian, Arch or Fedora package, follow the [Linux installation guide](install.md).
 These source-build instructions cover 64-bit Manjaro. The installer downloads its
 dependencies and builds the desktop app in the folder you choose. Keep that
 folder at the same location after installation.

@@ -70,5 +70,4 @@ any work saved after the upgrade before choosing a rollback. Desktop storage,
 credentials, external settings and shared documents need their own backups as
 described in the installation guide.
 
-Implementation: [upgrade owner](src/kejtu_next/adapters/storage/upgrade.py).
-Offline controls: [upgrade and restore tests](tests/test_upgrade.py).
+[Read the upgrade and restore implementation](src/kejtu_next/adapters/storage/upgrade.py).

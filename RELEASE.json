@@ -36,11 +36,11 @@
       "source_sha256": "49d81c13d0ad9a479b26a8ce16dcbdc7427f7393dc949ea4b8d486a0f31a3e24"
     },
     "README.md": {
-      "bytes": 4627,
+      "bytes": 3714,
       "mode": "100644",
-      "sha256": "147f22b0f04698e4fa44ff19c065ffd3242171a78853e954114369b0cbfc9e13",
+      "sha256": "a24370a3cb6da1bcfd7858bfaf79ff1669e29263843e06acefcbaa0ce8f7101d",
       "source": "packaging/source/README.md",
-      "source_sha256": "147f22b0f04698e4fa44ff19c065ffd3242171a78853e954114369b0cbfc9e13"
+      "source_sha256": "a24370a3cb6da1bcfd7858bfaf79ff1669e29263843e06acefcbaa0ce8f7101d"
     },
     "SECURITY.md": {
       "bytes": 444,
@@ -50,11 +50,11 @@
       "source_sha256": "26e108d4698ebedb3ec95d984a40c41e95eb0feb77a904a66406ad4b02a7e424"
     },
     "UPGRADE.md": {
-      "bytes": 3629,
+      "bytes": 3573,
       "mode": "100644",
-      "sha256": "79515690ba2e8b8f551bdb3c426d0550eca33f3eebb04b98b1421bba40b49ee0",
+      "sha256": "071d83c77834717b7696d3c307619c495dc2a3b7a13f3da2d36ec20556b30489",
       "source": "UPGRADE.md",
-      "source_sha256": "79515690ba2e8b8f551bdb3c426d0550eca33f3eebb04b98b1421bba40b49ee0"
+      "source_sha256": "071d83c77834717b7696d3c307619c495dc2a3b7a13f3da2d36ec20556b30489"
     },
     "catalogue/README.md": {
       "bytes": 7748,
@@ -3130,11 +3130,11 @@
       "source_sha256": "5e5176896c2620e2aea24fdceff4de0f99dae7cbf5866d300f3ee9946f4ee651"
     },
     "docs/README.md": {
-      "bytes": 1290,
+      "bytes": 2289,
       "mode": "100644",
-      "sha256": "e00dfb700b44328e5c23f8d4a1cb5c710c57991d4fed8ca409bd879c165d14de",
+      "sha256": "eb5bc7493af2c383afed19847e09b37b1c142fb8ed516b97604cc0cc125f7680",
       "source": "docs/README.md",
-      "source_sha256": "e00dfb700b44328e5c23f8d4a1cb5c710c57991d4fed8ca409bd879c165d14de"
+      "source_sha256": "eb5bc7493af2c383afed19847e09b37b1c142fb8ed516b97604cc0cc125f7680"
     },
     "docs/evaluation.md": {
       "bytes": 16115,
@@ -3143,33 +3143,12 @@
       "source": "docs/evaluation.md",
       "source_sha256": "b965fd89b27539085b07f7db14cd6fed60ee93e2a6dba59ea34f7b0a425b5aca"
     },
-    "docs/images/kejtu-conversation.png": {
-      "bytes": 187271,
+    "docs/images/kejtu-card.png": {
+      "bytes": 29715,
       "mode": "100644",
-      "sha256": "3df4bbdd78062a52f56d8100763299e93a027ab77f2048dd7d10013658528910",
-      "source": "docs/images/kejtu-conversation.png",
-      "source_sha256": "3df4bbdd78062a52f56d8100763299e93a027ab77f2048dd7d10013658528910"
-    },
-    "docs/images/kejtu-home.png": {
-      "bytes": 241559,
-      "mode": "100644",
-      "sha256": "b40c4a86b92f756335ebc275ca7a78014570569b26d7577628c874bd42d0ed70",
-      "source": "docs/images/kejtu-home.png",
-      "source_sha256": "b40c4a86b92f756335ebc275ca7a78014570569b26d7577628c874bd42d0ed70"
-    },
-    "docs/images/kejtu-marked-passage.webp": {
-      "bytes": 189256,
-      "mode": "100644",
-      "sha256": "ecf6e2d970c5b4a1cd7a5f49a072a4d8367e1a104814a53b0ce8376ea3888af6",
-      "source": "docs/images/kejtu-marked-passage.webp",
-      "source_sha256": "ecf6e2d970c5b4a1cd7a5f49a072a4d8367e1a104814a53b0ce8376ea3888af6"
-    },
-    "docs/images/kejtu-october-recap.png": {
-      "bytes": 308380,
-      "mode": "100644",
-      "sha256": "51e1bd41bd194ab5584ce12a93bb4c184307afe92faa40efe1328ccc3b778af8",
-      "source": "docs/images/kejtu-october-recap.png",
-      "source_sha256": "51e1bd41bd194ab5584ce12a93bb4c184307afe92faa40efe1328ccc3b778af8"
+      "sha256": "847f2790b1c1311c6b2dcef47d2a3b4cff7453b91e310e7419f7b52a8c5cf8c8",
+      "source": "docs/images/kejtu-card.png",
+      "source_sha256": "847f2790b1c1311c6b2dcef47d2a3b4cff7453b91e310e7419f7b52a8c5cf8c8"
     },
     "docs/images/kejtu-project-workspace.png": {
       "bytes": 245339,
@@ -3179,18 +3158,18 @@
       "source_sha256": "500700a7512cbdc0d56eec2772de63595089c3a6d49553028f9099cca6a31e67"
     },
     "docs/install-from-source.md": {
-      "bytes": 11093,
+      "bytes": 11092,
       "mode": "100644",
-      "sha256": "6f6203f5ea2f043d34534d1e51c73d15a419c65c32ab2969f519b86bae98633f",
+      "sha256": "88aaa8aecfdba682135c081d801e5bbedf52a5e89112115cef5bd3bec6612fac",
       "source": "docs/install-from-source.md",
-      "source_sha256": "6f6203f5ea2f043d34534d1e51c73d15a419c65c32ab2969f519b86bae98633f"
+      "source_sha256": "88aaa8aecfdba682135c081d801e5bbedf52a5e89112115cef5bd3bec6612fac"
     },
     "docs/install.md": {
-      "bytes": 3654,
+      "bytes": 3817,
       "mode": "100644",
-      "sha256": "7be8c2e05d9548fd01e33b66534e5e1a0b671b44ce2ed0fb4289681c46bef367",
+      "sha256": "e320434fe8e3a5ea27269cc6ca339ecab11d905e349c9d7a308005b45dccaef4",
       "source": "docs/install.md",
-      "source_sha256": "7be8c2e05d9548fd01e33b66534e5e1a0b671b44ce2ed0fb4289681c46bef367"
+      "source_sha256": "e320434fe8e3a5ea27269cc6ca339ecab11d905e349c9d7a308005b45dccaef4"
     },
     "docs/licenses/chatgpt/PyJWT-2.15.1/AUTHORS.rst": {
       "bytes": 322,
@@ -4992,11 +4971,11 @@
       "source_sha256": "31bbce28c9f9f693fbb95a7a6c0c04b34ae297be7c673121c844c3a797d87f69"
     },
     "src/kejtu_next/help/09-coding.md": {
-      "bytes": 7670,
+      "bytes": 10377,
       "mode": "100644",
-      "sha256": "9bfb4b9d9e6cedbee768c68fa2839b440ff7cc7890367ae2409522e72b90980e",
+      "sha256": "76049cd8b9e4e605306db2769295bd3ba03cea30a17c5f072763b37b1429a53b",
       "source": "src/kejtu_next/help/09-coding.md",
-      "source_sha256": "9bfb4b9d9e6cedbee768c68fa2839b440ff7cc7890367ae2409522e72b90980e"
+      "source_sha256": "76049cd8b9e4e605306db2769295bd3ba03cea30a17c5f072763b37b1429a53b"
     },
     "src/kejtu_next/help/SKILL.md": {
       "bytes": 3520,
@@ -5314,12 +5293,12 @@
       "source_sha256": "a2f3c7e97a8072d0a64fd6fdf9ba46b9ae2b0a0850732916a6e8d0e2df15bc04"
     }
   },
-  "inclusion_manifest_sha256": "d0955ff1e5b7d8f21628f0c433b0730576f41e5f25dd2060d255e82e2d99fcb3",
+  "inclusion_manifest_sha256": "6e8a48617daee034019b0e1d11c223ee6045f5b8b0e19ed8f91b5972313678b5",
   "kind": "linux-source-x86_64",
   "schema": 1,
-  "source_commit": "14c326774b878d21e9a430f0d1a84c21774085d8",
-  "source_date_epoch": 1797669622,
-  "source_tree": "590076d918c5d169e7e4f518955715e3b1a29ec7",
+  "source_commit": "30e12a065a378f9f331b8569f988a7eb291d58d9",
+  "source_date_epoch": 1797681923,
+  "source_tree": "f374af96c7cb561bb7020385774aae289cf53f26",
   "transformations": {
     "desktop/package-lock.json": {
       "unreachable_package_entries_removed": 84
