@@ -35,7 +35,12 @@ same switch under Send. See **Help → Coding and Bash**.
 
 Commands can print secrets. Review what a program may expose before asking
 Kejtu to run it. An online model can receive source, output and images.
-Opening **Shell output** to watch the latest lines makes no model request.
+Opening activity or a command’s output makes no model request. Commands and
+output appear only in the original Host commands session. For troubleshooting,
+Kejtu keeps local execution details such as timing and exit codes for seven
+days after a reply finishes. These records omit command lines and log text.
+Memory search skips them. Idle cleanup leaves open sessions and commands
+with uncertain outcomes alone. Messages and saved notes keep their own history.
 
 ## What is not promised
 

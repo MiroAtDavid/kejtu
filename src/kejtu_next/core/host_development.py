@@ -6,6 +6,10 @@ import re
 from .records import Failure
 
 MAX_COMMANDS = 4
+# Both the Linux guardian and Bash receive one argv string per command.
+# Leave room under the 128 KiB per-string limit on a 4 KiB page system.
+MAX_COMMAND_BYTES = 120 * 1024
+MAX_TEXT_BYTES = 2 * 1024 * 1024  # Shared with the checked text editor.
 SOURCE_TOOLS = ('read_source', 'edit_source', 'patch_source', 'get_media')
 TOOLS = ('exec', 'process', *SOURCE_TOOLS)
 
@@ -42,36 +46,40 @@ GUIDE = ('Host Development was explicitly enabled for this foreground chat. For 
 def schemas():
     def integer(low, high):
         return dict(type='integer', minimum=low, maximum=high)
+    def text(maximum, description='', *, empty=False):
+        # JSON Schema maxLength can reject excess characters, but cannot
+        # express a UTF-8 byte budget. Publish and enforce the latter too.
+        return dict(type='string', minLength=0 if empty else 1, maxLength=maximum,
+                    description=f'Up to {maximum} UTF-8 bytes.' + (' ' + description if description else ''))
     def tool(name, description, fields, required):
         return dict(type='function', function=dict(name=name, description=description, parameters=dict(
             type='object', properties=fields, required=required, additionalProperties=False)))
     wait = integer(0, 60000)
-    command = dict(type='string', minLength=1, maxLength=32768)
-    cwd = dict(type='string', minLength=1, maxLength=4096,
-               description='Existing folder for this call only, absolute or relative to the starting folder.')
-    path = dict(type='string', minLength=1, maxLength=4096, description='Relative to cwd or the starting folder.')
-    replacement = dict(old_text=dict(type='string', minLength=1, maxLength=32768),
-                       new_text=dict(type='string', maxLength=32768))
+    command = text(MAX_COMMAND_BYTES)
+    cwd = text(4096, 'Existing folder for this call only, absolute or relative to the starting folder.')
+    path = text(4096, 'Relative to cwd or the starting folder.')
+    replacement = dict(old_text=text(MAX_TEXT_BYTES), new_text=text(MAX_TEXT_BYTES, empty=True))
     digest = dict(type='string', pattern='^[0-9a-f]{64}$')
     edits = dict(type='array', minItems=1, maxItems=32, items=dict(
         type='object', properties=replacement, required=list(replacement), additionalProperties=False))
     target = dict(type='object', properties=dict(path=path, sha256=digest, edits=edits,
-                  content=dict(type='string', maxLength=32768)), required=['path'], additionalProperties=False)
+                  content=text(MAX_TEXT_BYTES, empty=True)), required=['path'], additionalProperties=False)
+    file_limit = f' Each resulting file must fit in {MAX_TEXT_BYTES} UTF-8 bytes.'
     return [tool('read_source', 'Read complete lines of a UTF-8 source file and its edit digest. Follow next_line for more.',
                  dict(cwd=cwd, path=path, start_line=integer(1, 2097153), line_count=integer(1, 200)), ['path']),
             tool('edit_source', 'Use old_text and new_text for one replacement, or edits for several. '
-                 'Matches must be unique, disjoint and read in the same folder and revision. Saves once.',
+                 'Matches must be unique, disjoint and read in the same folder and revision. Saves once.' + file_limit,
                  dict(cwd=cwd, path=path, sha256=digest, **replacement, edits=edits), ['path','sha256']),
             tool('patch_source', 'Check all targets first, then publish in order. Supply {path,content} to create '
                  'in an existing directory, or {path,sha256,edits} to edit previously read text. Distinct paths only. '
-                 'Publication is not atomic across files. Inspect the receipt before any further write.',
+                 'Publication is not atomic across files. Inspect the receipt before any further write.' + file_limit,
                  dict(cwd=cwd, files=dict(type='array', minItems=1, maxItems=8, items=target)), ['files']),
             tool('get_media', 'View a saved PNG or JPEG, including screenshots. '
                  'Choose reference when you only need its path and identity.',
                  dict(cwd=cwd, path=path, mode=dict(type='string', enum=['view', 'reference'])), ['path']),
             tool('exec', 'Run one command. For 2–4 independent jobs prefer commands with parallel:true. Each costs one operation. '
                  'Results follow input order with separate handles and exit codes. Omit wait_ms for adaptive waiting '
-                 'or use 0 for immediate handles. Up to 32 KiB inline when it fits, shared across jobs. '
+                 'or use 0 for immediate handles. Up to 32 KiB of output inline when it fits, shared across jobs. '
                  'Turn deadline applies. No automatic retry.',
                  dict(command=command, commands=dict(type='array', minItems=2, maxItems=MAX_COMMANDS, items=command),
                       parallel=dict(type='boolean', enum=[True]), cwd=cwd, wait_ms=wait), []),
@@ -91,7 +99,7 @@ def arguments(call):
         return result
 
     def invalid(rule):
-        return Failure('host_arguments', rule + ' No command in this batch ran.')
+        return Failure('host_arguments', rule + ' No operation in this batch ran.')
 
     try:
         args = json.loads(call.arguments, object_pairs_hook=unique)
@@ -136,8 +144,11 @@ def arguments(call):
             size = len(value.encode('utf-8'))
         except UnicodeError:
             raise invalid(f'{name} must be valid UTF-8.') from None
-        if not field.get('minLength', 0) <= size <= field.get('maxLength', 32768):
-            raise invalid(f'{name} is outside the allowed UTF-8 byte length.')
+        if 'maxLength' in field and not field['minLength'] <= size <= field['maxLength']:
+            hint = ''
+            if size > field['maxLength'] and call.name == 'exec' and name != 'cwd':
+                hint = ' For a long script, create it with patch_source and run it separately.'
+            raise invalid(f"{name} has {size} UTF-8 bytes, allowed {field['minLength']}–{field['maxLength']}.{hint}")
         if 'enum' in field and value not in field['enum']:
             raise invalid(f'{name} must be one of ' + ', '.join(field['enum']) + '.')
         if 'pattern' in field and not re.fullmatch(field['pattern'], value):

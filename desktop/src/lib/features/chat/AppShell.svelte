@@ -54,7 +54,7 @@
         gap,
     );
     documentWidth = documentDockWidth(documentSpace, documentFraction);
-    void tick().then(() => requestAnimationFrame(reportDocumentBounds));
+    void tick().then(reportDocumentBounds);
   }
   function observeDocumentBounds(node: HTMLElement) {
     // The grid can change its tracks without changing its own outer size.
@@ -96,7 +96,9 @@
       value / (documentSpace || 1),
     );
     documentFraction = documentWidth / (documentSpace || 1);
-    void tick().then(() => requestAnimationFrame(reportDocumentBounds));
+    // The slot observer reports the new width once layout has settled.
+    if (typeof ResizeObserver === "undefined")
+      void tick().then(reportDocumentBounds);
   }
   function beginDocumentResize(event: PointerEvent) {
     if (event.button !== 0) return;

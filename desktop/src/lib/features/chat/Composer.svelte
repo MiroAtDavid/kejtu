@@ -34,10 +34,11 @@
   } from "./images";
   import ImageGallery from "./ImageGallery.svelte";
   import {
-    clipboardImage,
     droppedImage,
     listenImageDrops,
+    nativeClipboardFallback,
     nativeImageInput,
+    readComposerClipboard,
     type ImageDrop,
   } from "$lib/api/image-input";
 
@@ -110,6 +111,8 @@
     maximumMessageBytes !== null &&
     new TextEncoder().encode(draft).length > maximumMessageBytes;
 
+  let picker: HTMLInputElement;
+  let pickerConversation = "";
   let readingImage = false;
   let imageError = "";
   let destroyed = false;
@@ -159,6 +162,17 @@
   }
   $: visibleDraft = draftImages(draft);
   $: studyDraft = draftStudyRequests(visibleDraft.text);
+  function openImagePicker() {
+    pickerConversation = conversationId;
+    picker.click();
+  }
+  function pickImages() {
+    const files = Array.from(picker.files ?? []);
+    // Reset so the same image can be selected again after removal or rejection.
+    picker.value = "";
+    if (!destroyed && pickerConversation === conversationId && files.length)
+      void attach(files);
+  }
   async function attach(files: File[]) {
     if (documentMode) {
       imageError = "Return to ordinary chat to attach images.";
@@ -230,23 +244,96 @@
       imageProgress = "";
     }
   }
+  let readingClipboard = false;
+  async function pasteFromDesktop(
+    target: HTMLTextAreaElement,
+    preferText: boolean,
+  ) {
+    if (readingClipboard || disabled || guard.composing) return;
+    const before = draft,
+      identity = conversationId,
+      start = target.selectionStart,
+      end = target.selectionEnd,
+      owner = target.ownerDocument;
+    const stillCurrent = () =>
+      !destroyed &&
+      !disabled &&
+      identity === conversationId &&
+      target === field &&
+      owner.activeElement === target &&
+      before === draft &&
+      !guard.composing &&
+      start === target.selectionStart &&
+      end === target.selectionEnd;
+    readingClipboard = true;
+    imageError = "";
+    try {
+      const content = await readComposerClipboard(preferText);
+      if (!content || !stillCurrent()) return;
+      if (content.kind === "image") {
+        await attachImages(1, async () => content.value);
+        return;
+      }
+      const text = content.value.replace(/\r\n?/g, "\n");
+      // WebKit's editing command keeps undo history and fires the normal input
+      // handler. Fall back to the current selection on engines without it.
+      if (!owner.execCommand?.("insertText", false, text)) {
+        target.setRangeText(text, start, end, "end");
+        target.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+    } catch (error) {
+      if (stillCurrent())
+        imageError =
+          typeof error === "string"
+            ? error
+            : "The clipboard could not be read.";
+    } finally {
+      readingClipboard = false;
+    }
+  }
+
   function paste(event: ClipboardEvent) {
     const files = transferredFiles(event.clipboardData);
-    if (files.length) {
-      event.preventDefault();
-      void attach(files);
-      return;
-    }
     const types = Array.from(event.clipboardData?.types ?? []);
-    // WebKitGTK delivers a trusted screenshot paste with an empty DataTransfer.
-    // Never inspect the system clipboard on startup, synthetic events or text paste.
+    const plainText = types.some(
+      (type) => type.split(";", 1)[0] === "text/plain",
+    );
+    const desktopTarget =
+      event.isTrusted && nativeClipboardFallback() ? field : null;
+    // WebKitGTK can expose a BMP-only Wayland clipboard as a zero-byte PNG.
+    // Leave plain text alone and ask GTK for the actual image on trusted paste.
+    const emptyPng =
+      files.length === 1 &&
+      files[0].type === "image/png" &&
+      files[0].size === 0;
+    if (desktopTarget && emptyPng && plainText) return;
+    // WSLg can offer a bitmap as a file, or as a MIME type alongside HTML.
+    // Route that bitmap through GTK without diverting ordinary plain text.
+    const bitmap =
+      (files.length === 1 && files[0].type === "image/bmp") ||
+      (!files.length && types.includes("image/bmp") && !plainText);
+    // WebKitGTK can omit formats for both text and screenshots. Ask GTK for
+    // plain text first in that case; don't intercept ordinary WebView text paste.
+    const unknown = !types.length && !files.length;
     if (
-      event.isTrusted &&
-      nativeImageInput() &&
-      (!types.length || types.some((type) => type.startsWith("image/")))
+      desktopTarget &&
+      (emptyPng ||
+        bitmap ||
+        unknown ||
+        (!files.length &&
+          !types.some((type) => type.startsWith("text/")) &&
+          types.some((type) => type.startsWith("image/"))))
     ) {
       event.preventDefault();
-      void attachImages(1, clipboardImage);
+      void pasteFromDesktop(desktopTarget, unknown);
+    } else if (files.length) {
+      event.preventDefault();
+      void attach(files);
+    } else if (desktopTarget && !plainText && types.includes("text/html")) {
+      // WebKit can expose only HTML when the clipboard also contains a bitmap.
+      // Let the normal paste happen; the async image is ignored if the draft
+      // or selection changed while the WebView handled it.
+      void pasteFromDesktop(desktopTarget, false);
     }
   }
 
@@ -423,6 +510,7 @@
       disabled ||
       readOnly ||
       sending ||
+      readingClipboard ||
       readingImage ||
       messageTooLarge ||
       skillQuery !== null
@@ -591,6 +679,7 @@
       disabled={disabled ||
         readOnly ||
         sending ||
+        readingClipboard ||
         readingImage ||
         messageTooLarge ||
         skillQuery !== null ||
@@ -609,6 +698,26 @@
   </div>
   <div class="composer-notes" class:reserved={!!tools || !!endTools}>
     <div class="composer-context">
+      {#if !documentMode}
+        <input
+          bind:this={picker}
+          type="file"
+          accept="image/png,image/jpeg"
+          multiple
+          hidden
+          on:change={pickImages}
+        />
+        <button
+          type="button"
+          class="attach-images"
+          on:click={openImagePicker}
+          disabled={disabled ||
+            readOnly ||
+            sending ||
+            readingImage ||
+            readingClipboard}>Attach images</button
+        >
+      {/if}
       {#if tools}{@render tools()}{/if}
       {#if !documentMode}<SkillChooser
           bind:this={skills}
@@ -718,6 +827,29 @@
     align-items: center;
     gap: 0 var(--ke-space-1);
     min-width: 0;
+  }
+  .attach-images {
+    border: 0;
+    border-radius: var(--ke-radius-sm);
+    background: transparent;
+    color: var(--ke-text-secondary);
+    padding: 4px 6px;
+    min-height: 28px;
+    font: inherit;
+    font-size: var(--ke-text-xs);
+    cursor: pointer;
+  }
+  .attach-images:hover:not(:disabled) {
+    background: var(--ke-soft-fill);
+    color: var(--ke-text-primary);
+  }
+  .attach-images:focus-visible {
+    outline: 2px solid var(--ke-text-secondary);
+    outline-offset: 2px;
+  }
+  .attach-images:disabled {
+    opacity: 0.5;
+    cursor: default;
   }
   .composer-end-tools {
     display: flex;

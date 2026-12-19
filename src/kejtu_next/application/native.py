@@ -7,7 +7,9 @@ import asyncio
 import base64
 import hashlib
 import json
+import logging
 import re
+import time
 
 from ..core.execution import HistoryPolicy
 from ..core.prompt import system_prompt
@@ -167,20 +169,45 @@ class NativeApplication:
     def start_maintenance(self):
         if self.workspace_controls is not None:self.workspace_controls.media.start()
         self.start_restores()
-        if not self.hybrid_memory or self.maintenance_loop is not None:
+        if self.maintenance_loop is not None:
             return
+        next_cleanup = 0
+        last_revision = None
+
+        async def batch():
+            nonlocal next_cleanup, last_revision
+            host = self.host_development
+            revision = host.revision if host else None
+            if time.monotonic() >= next_cleanup or revision != last_revision:
+                # Run after startup, even with semantic memory disabled. The
+                # foreground cancels this task between small transactions.
+                protected = set()
+                if host:
+                    for session in host.sessions.values():
+                        protected.update(session.turn_ids)
+                try:
+                    await self.store.maintain_commands(protected)
+                except Exception:
+                    logging.getLogger(__name__).warning('Command history cleanup deferred.')
+                    next_cleanup = time.monotonic() + 300
+                else:
+                    next_cleanup = time.monotonic() + 3600
+                last_revision = revision
+            if self.hybrid_memory:
+                await self.store.maintain_memory()
+
         async def run():
             while True:
                 await asyncio.sleep(5)
                 if (self.tasks or self.store.active_turn_id() is not None or self.background.active is not None
                         or self.titles.active is not None or self.update.holding):
                     continue
-                self.maintenance_active = asyncio.create_task(self.store.maintain_memory())
+                self.maintenance_active = asyncio.create_task(batch())
                 try:
                     await asyncio.gather(self.maintenance_active,return_exceptions=True)
                 finally:
                     self.maintenance_active = None
-        self.maintenance_loop = asyncio.create_task(run(),name='incremental-memory-index')
+        self.maintenance_loop = asyncio.create_task(run(),name='idle-maintenance')
 
     async def _before_background(self):
         await self.titles.cancel()
@@ -241,6 +268,11 @@ class NativeApplication:
             raise Failure('invalid_request', 'Page size is outside the native bound.')
         return value
 
+    def _host_session(self, row):
+        host = self.host_development
+        session = host.sessions.get(row['conversation_id']) if host else None
+        return session if session and row['id'] in session.turn_ids else None
+
     def _turn_value(self, row: dict) -> dict:
         bodies = []
         for role, key in (('user', 'user_id'), ('answer', 'answer_id'), ('partial', 'partial_id')):
@@ -256,6 +288,7 @@ class NativeApplication:
             'created_at', 'finished_at')} | {'created_at': row.get('created_at') or None, 'imported': self.store.imported_conversation(row['conversation_id']), 'sequence': str(row['sequence']), 'bodies': bodies,
                 'recall_excluded': bool(flags and all(flags)) or self.store.db.execute('SELECT 1 FROM exchange_exclusions WHERE turn_id=?', (row['id'],)).fetchone() is not None,
                 'partial_recall_excluded': bool(flags and any(flags) and not all(flags)),
+                'has_activity': self.store.has_activity(row['id'], include_shell=self._host_session(row) is not None),
                 'context_usage': self.store.context_usage(row['id']) if row['status'] != 'running' else None}
 
     def _drop_task(self, turn_id, task):
@@ -677,8 +710,7 @@ class NativeApplication:
                 # exact object now, never rediscover authority mid-turn.
                 session = self.host_development.sessions.get(conversation_id) if self.host_development else None
                 if session is not None:
-                    session.turn_id = admitted.id
-                    session.files.clear_reads()
+                    session.bind_turn(admitted.id)
                 run = self.service.run(admitted.id, host_session=session) if session else self.service.run(admitted.id)
                 task = asyncio.create_task(run, name='native-turn-' + admitted.id)
                 self.tasks[admitted.id] = task
@@ -780,14 +812,35 @@ class NativeApplication:
             return page
         if operation == 'turn.inspect':
             turn_id = self._id(args['turn_id'])
-            items = self.store.inspect_turn(turn_id, public=True)
-            start = self._uncursor('inspect:' + turn_id, args['cursor']) if args.get('cursor') else 0
-            if type(start) is not int or not 0 <= start <= len(items):
+            section = args.get('section')
+            scope = (section or 'inspect') + ':' + turn_id
+            start = self._uncursor(scope, args['cursor']) if args.get('cursor') else 0
+            if type(start) is not int or start < 0:
                 raise Failure('invalid_cursor', 'Inspection cursor is invalid.')
             size = self._page_size(args.get('page_size'))
-            page = list(items[start:start + size])
-            return {'items': page, 'next_cursor': self._cursor('inspect:' + turn_id, start + size)
-                    if start + size < len(items) else None}
+            if section == 'activity':
+                row = self.store.turn_metadata(turn_id)
+                host = self.host_development
+                session = (self._host_session(row)
+                           if host and args.get('host_revision') == host.revision else None)
+                page, more = self.store.activity_page(turn_id, start, size, include_shell=session is not None)
+                for item in page:
+                    if self.streams.turn_id == turn_id:
+                        preamble = self.streams.preambles.get(item['ordinal'])
+                        if preamble and preamble[0] == item['call_id']:
+                            item['progress'] = preamble[1]
+                    if session and item['name'] == 'exec':
+                        session.describe_command(turn_id, item)
+            else:
+                items = self.store.inspect_turn(turn_id, public=True)
+                if section == 'context':
+                    items = [item for item in items if item['kind'] in (
+                        'summary', 'model_attempt', 'context_accounting', 'context_checkpoint')]
+                if start > len(items):
+                    raise Failure('invalid_cursor', 'Inspection cursor is invalid.')
+                page = list(items[start:start + size])
+                more = start + size < len(items)
+            return {'items': page, 'next_cursor': self._cursor(scope, start + size) if more else None}
         if operation == 'body.image':
             return self.store.image_read(self._id(args['conversation_id']), self._id(args['turn_id']),
                 self._id(args['body_id']), args['index'], args['source_sha256'])

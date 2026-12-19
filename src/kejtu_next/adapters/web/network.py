@@ -178,7 +178,12 @@ class Handler(BaseHTTPRequestHandler):
 
 @contextmanager
 def public_proxy(timeout=20):
-    server = Proxy(timeout)
+    with running_proxy(Proxy(timeout)) as server:
+        yield server
+
+
+@contextmanager
+def running_proxy(server):
     thread = threading.Thread(target=server.serve_forever, kwargs={'poll_interval': .05}, daemon=True)
     thread.start()
     try:

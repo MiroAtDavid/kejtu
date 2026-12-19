@@ -5,14 +5,14 @@ from dataclasses import replace
 from datetime import datetime, timezone
 
 from ..core.budget import Ledger
-from ..core.coding_context import coding_compaction_threshold
-from ..core.context import RequestAccounting, request_schema
+from ..core.coding_context import coding_compaction_threshold, history_reply
+from ..core.context import NativeCheckpoint, RequestAccounting, byte_count, request_schema
 from ..core.providers import provider
 from ..core.records import Failure, Message, Reply, Turn, message_byte_limit
 from ..core.reference import ReferencePage, arguments
 from ..core.interests import cue as interest_cue
 from ..core.reminder_conversation import cue as reminder_cue, GUIDE as REMINDER_GUIDE
-from ..core.vision import projection, supported, MAX_IMAGES
+from ..core.vision import projection, supported, MAX_IMAGES, UNSUPPORTED_IMAGE_MODEL
 from ..ports.model import Model
 from ..ports.store import Store
 from ..ports.memory import MemoryPort
@@ -35,11 +35,11 @@ from ..core.web import GUIDE as WEB_GUIDE
 from ..core.search_providers import provider_note
 from ..core.app_help import PROJECT_GUIDES
 from ..core.host_development import GUIDE as HOST_GUIDE
-from ..core.reply_format import FILE_LINK_GUIDE, SERVER_LINK_GUIDE
+from ..core.reply_format import BROWSER_LINK_GUIDE, FILE_LINK_GUIDE, printed_tool_call
 from .context import ContextCheckpoint, WorkingContext, model_context_capability
 from .clock import ClockContext
 from .turn_failure import record_failure
-from .diagnostics import measure_attempt
+from .diagnostics import measure_attempt, record as record_diagnostic
 
 
 CONNECTION_RETRY_DELAYS = (1.0, 2.0)
@@ -56,7 +56,7 @@ def project_guidance(reply_guide, web_settings, servers, host, workspace, *, pro
     if reply_guide:
         hints.append(FILE_LINK_GUIDE)
         if sidebar_browser:
-            hints.append(SERVER_LINK_GUIDE)
+            hints.append(BROWSER_LINK_GUIDE)
         if not project_coding:
             hints.append('Use Markdown or LaTeX. See reply-format.md for diagrams and interactive charts.')
     if host:
@@ -137,7 +137,7 @@ class TurnService:
         return self.store.create_conversation(profile, system_prompt, **options, provider_first=True)
 
     async def _call(self, turn_id, ledger, request, *, phase='answer', prepare=None, conversation_id=None):
-        if conversation_id is not None and provider(request.profile.provider).subscription:
+        if conversation_id is not None and provider(request.profile.provider).uses_cache_scope:
             request = replace(request, cache_scope=conversation_id)
         clock = asyncio.get_running_loop().time
         for attempt, delay in enumerate((*CONNECTION_RETRY_DELAYS, None), 1):
@@ -153,6 +153,21 @@ class TurnService:
                 if error.connection_cause is None:
                     raise
                 self.store.connection_lost(turn_id, ledger.calls, attempt, error.code, error.connection_cause)
+                # The first send across a replaced prefix may have been fully
+                # processed. Keep its receipts and let the owner decide to resume.
+                if (request.coding_compaction and ledger.accounting and ledger.accounting.anchor is None
+                        and any(isinstance(m, NativeCheckpoint) for m in request.messages)):
+                    raise Failure('checkpoint_interrupted',
+                        'Connection lost on the first request after compaction. No retry was sent. '
+                        'Check the last operation receipts before resuming.') from error
+                # The connection may also drop before the first item arrives.
+                # The estimate can justify withholding a duplicate request, but
+                # it cannot establish that the provider actually compacted.
+                threshold = coding_compaction_threshold(request.profile) if request.coding_compaction else None
+                if (threshold and ledger.input_estimate >= threshold
+                        and error.connection_cause in ('stream_eof', 'timeout', 'reset', 'aborted', 'remote_closed')):
+                    raise Failure(error.code, f'{error.detail} The input estimate reached the compaction '
+                                  'threshold. Usage is unknown, so Kejtu did not resend the request.') from error
                 if (not error.retryable_connection or delay is None
                         or not ledger.reserve_connection_retry(request, clock() + delay)):
                     if attempt > 1:
@@ -185,16 +200,18 @@ class TurnService:
             raise
         if asyncio.get_running_loop().time() >= ledger.deadline:
             raise Failure('timeout', 'The provider did not finish within the turn deadline.')
-        ledger.account(reply)
+        checkpoint = ledger.account(reply)
+        if checkpoint:
+            total = byte_count(reply.text) + byte_count(reply.reasoning)
+            record_diagnostic(self.store, turn_id, dict(kind='checkpoint_received', ordinal=ledger.calls,
+                encrypted_bytes=checkpoint, ordinary_bytes=total - checkpoint,
+                pending_calls=len(reply.tool_calls)))
+            if reply.finish_reason == 'stop' and total > ledger.response_bytes:
+                reply = history_reply(reply, request.profile)
         if self.progress:
-            self.progress.accept(turn_id, reply, visible=phase == 'answer')
+            self.progress.accept(turn_id, reply, visible=phase == 'answer', next_operation=ledger.reads + 1)
         self.store.observed(turn_id, ledger.calls, reply)
-        if ledger.accounting:
-            ledger.accounting.observe(request.messages, reply)
-            if (reply.input_tokens is not None and reply.input_tokens + ledger.profile.generation_limit
-                    + ledger.profile.safety_margin + 64 > ledger.profile.context_limit):
-                raise Failure('observed_context_limit',
-                    'Measured input leaves insufficient room for the saved reply reserve in the saved window.')
+        ledger.observe_context(request.messages, reply)
         return reply
 
     async def _read_and_finish(self, conversation, turn_id, ledger, request, reply, time_context):
@@ -257,7 +274,7 @@ class TurnService:
             if len(images) > MAX_IMAGES:
                 raise ValueError('Use up to 32 images per message.')
             if images and not supported(profile.provider, profile.model):
-                raise ValueError('Image input is not available for this selected model. Use a supported OpenAI model or DeepSeek Flash.')
+                raise ValueError(UNSUPPORTED_IMAGE_MODEL)
         except ValueError as error:
             raise Failure('image_input_unavailable', str(error)) from None
 
@@ -300,13 +317,17 @@ class TurnService:
             skill_selection = self.store.skills.selected(turn_id)
             skill_revision = self.store.skills.epoch()
             controls = getattr(self, 'workspace', None)
+            sidebar_browser = getattr(controls, 'browser', None) is not None
             workspace_access = conversation.history_enabled and workspace_enabled(controls)
             project_guides, guide_hint = {}, ''
             if self.on_demand_guides and conversation.history_enabled:
                 project_guides, guide_hint = project_guidance(
                     self.reply_guide, web_settings, mcp_manifest['servers'], host_session, workspace_access,
                     project_coding=self.project_coding,
-                    sidebar_browser=getattr(controls, 'browser', None) is not None)
+                    sidebar_browser=sidebar_browser)
+            reply_guide = self.reply_guide
+            if reply_guide and sidebar_browser and not project_guides:
+                reply_guide += '\n' + BROWSER_LINK_GUIDE
             # Included packages use the same installed library as other skills.
             # Only app help remains shipped read-only documentation.
             skills = SkillSession(self.store, turn_id, app_help=True, project_guides=project_guides) if conversation.history_enabled else None
@@ -333,7 +354,7 @@ class TurnService:
                 counter=getattr(self.model, 'count_request_tokens', None),
                 provider_first=getattr(self.model, 'rejects_context_overflow', False) is True)
             onboarding = '' if self.project_coding else self.store.onboarding.guidance(conversation_id)
-            self.working_context.bind(conversation_id, conversation.system_prompt + self.reply_guide + onboarding, ledger,
+            self.working_context.bind(conversation_id, conversation.system_prompt + reply_guide + onboarding, ledger,
                 task_epoch=(self.tasks.epoch() if ledger.with_tasks and self.tasks else None,
                             self.store.research.epoch() if ledger.with_tasks else None,
                             self.reminders.epoch() if ledger.with_reminders and self.reminders else None,
@@ -406,11 +427,11 @@ class TurnService:
                     # Ephemeral instructions are charged by the ordinary ledger,
                     # never frozen into conversation configuration or memory.
                     prefix += (Message('system', onboarding),)
-                if self.reply_guide and not project_guides:
+                if reply_guide and not project_guides:
                     # Current display support applies to existing conversations too.
                     # Keep the exact saved prompt and charge the complete guide through
                     # the same ledger; never add a second window or trim required input.
-                    prefix += (Message('system', self.reply_guide),)
+                    prefix += (Message('system', reply_guide),)
                 if ledger.turn_limits != self.store.execution.legacy(conversation):
                     prefix += (Message('system', f'Current execution settings for this message: up to {ledger.max_operations} tool calls '
                         f'and {ledger.turn_limits.seconds:g} seconds total, including the final answer. '
@@ -593,6 +614,11 @@ class TurnService:
                 if not reply.text.strip():
                     return self.store.finish(turn_id, 'failed', reason='empty_answer',
                         detail=detail('Provider returned no visible answer; no retry was sent.'), reply=reply)
+                # Only structured calls reach the dispatcher. A provider can
+                # still print native instructions and report a normal stop.
+                if printed_tool_call(reply.text):
+                    raise Failure('tool_markup', 'The model printed tool instructions in its answer. '
+                        'Kejtu did not run those instructions or retry the reply.')
                 return self.store.finish(turn_id, 'completed', reply=reply)
         except asyncio.CancelledError:
             self.store.finish(turn_id, 'cancelled', reason='cancelled',
@@ -612,7 +638,7 @@ class TurnService:
             if self.progress and error.code not in ('provider_unavailable', 'provider_http',
                     'provider_connection', 'provider_network_timeout', 'provider_worker_exit', 'provider_worker_io',
                     'provider_service_error', 'provider_service_timeout',
-                    'invalid_response', 'provider_interrupted', 'response_size'):
+                    'invalid_response', 'provider_interrupted', 'checkpoint_interrupted', 'response_size'):
                 self.progress.reject(turn_id)
             return self.store.finish(turn_id, 'failed', reason=error.code, detail=detail(error.detail),
                 reply=self.progress.partial(turn_id) if self.progress else None)

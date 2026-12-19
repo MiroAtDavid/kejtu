@@ -87,10 +87,22 @@ A command that writes files directly in Bash bypasses those edit checks.
 
 ## Watch a command or check a result
 
-During a streaming reply, a host command running for at least two seconds can
-make the activity label clickable. Click it or **Shell output** to watch the
-latest lines beside chat. Closing that tab leaves the command running. Open
-the activity again to see a later group of commands.
+Click the current status above a reply, even before a command prints
+anything. Click **Ran commands** or **Running commands** to see a group.
+Open individual commands to compare their output. Some programs print only
+when they finish. While you watch a running command, Kejtu can show recent
+CPU or I/O activity and when it last printed output. A quiet sample alone
+cannot tell you whether the command is stuck.
+
+Click a command, group or the status again to fold it back up. Folding
+leaves the commands running.
+
+Click the thin context line below the reply to see the elapsed time and
+reopen the list.
+Short command labels omit private arguments. The latest reply can also
+show excerpts of Kejtu’s progress updates until the next reply starts.
+When the Host commands session ends, its commands and output disappear
+from the list. The reply time and other tools remain available.
 
 Kejtu can start up to four independent commands together. Each has its own
 result. If a wait ends while a command is still running, ask Kejtu to check
@@ -98,15 +110,23 @@ the existing command. Look for its exit code and the relevant test result.
 A quiet or shortened log alone cannot tell you whether the command passed.
 Ask for a saved log before a long run if you need every line.
 
-The pane shows the latest 8 KiB per command. A completed command can return
+A command can be up to 120 KiB of UTF-8 text. For a longer script, ask Kejtu to
+save it as a file and run it by name. The source editor supports files up to
+2 MiB. The model's available space may be smaller.
+
+Each open command shows its latest 8 KiB of output. A completed command can return
 up to 32 KiB directly to the model if it fits. A group shares that allowance.
 Kejtu can read more in pages. For long logs the session keeps the first 4 MiB
 and up to 64 KiB from the end. The middle may be missing.
 
 ## Resume after an interruption
 
-Open the message menu and choose **Tool activity**. Check what finished before
-repeating anything. Stopping a reply does not undo changes already made.
+Open the message menu and choose **Tool activity**. If the command session
+ended, check the files and any saved logs before repeating anything.
+Stopping a reply does not undo changes already made.
+
+If Kejtu reports that the model printed tool instructions, those instructions
+did not run. Earlier commands or edits may already have finished.
 
 A patch can update some files and leave others untouched. Ask Kejtu to check
 each affected file and the Git diff. If a result names a second file under

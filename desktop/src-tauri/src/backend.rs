@@ -921,7 +921,7 @@ impl Backend {
     }
 }
 
-fn request_id() -> String {
+pub(crate) fn request_id() -> String {
     let count = REQUEST_COUNTER.fetch_add(1, Ordering::Relaxed);
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)

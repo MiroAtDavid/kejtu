@@ -75,19 +75,25 @@ export function phaseLabel(
   phase?: Stream["phase"],
   activity?: Stream["activity"],
 ): string {
-  if (phase === "compacting") return "Compacting context…";
+  if (phase === "compacting") return "Compacting context";
   const action = actionLabel(activity);
   if (action) return action;
-  if (phase === "preparing") return "Preparing the conversation…";
-  if (phase === "waiting" || phase === "thinking") return "Thinking…";
-  if (phase === "searching") return "Searching the web…";
-  if (phase === "connecting") return "Using a connected tool…";
-  if (phase === "reading") return "Reading a page…";
+  if (phase === "preparing") return "Preparing the conversation";
+  if (activity && activity.elapsed_seconds >= 10) {
+    const idle = activity.stream_idle_seconds;
+    if (phase === "waiting" && idle === null) return "Waiting for Kimi";
+    if (phase === "thinking" && idle != null && idle >= 10)
+      return `Thinking · last update ${idle}s ago`;
+  }
+  if (phase === "waiting" || phase === "thinking") return "Thinking";
+  if (phase === "searching") return "Searching the web";
+  if (phase === "connecting") return "Using a connected tool";
+  if (phase === "reading") return "Reading a page";
   return phase === "tools"
-    ? "Preparing a tool call…"
+    ? "Preparing a tool call"
     : phase === "writing"
-      ? "Writing…"
+      ? "Writing"
       : phase === "finishing"
-        ? "Finishing…"
-        : "Preparing a response…";
+        ? "Finishing"
+        : "Preparing a response";
 }

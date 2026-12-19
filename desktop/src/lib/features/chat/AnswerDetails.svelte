@@ -1,10 +1,8 @@
 <script lang="ts">
-  import ConnectionResults from "$lib/features/settings/ConnectionResults.svelte";
-  import WebSources from "$lib/features/web/WebSources.svelte";
   import { onDestroy } from "svelte";
   import type { Inspection, Results, Turn } from "$lib/api/wire.generated";
   export let turn: Turn;
-  export let initialSection: "activity" | "context" | null = null;
+  export let contextOpen = false;
   export let readInspection:
     | ((id: string, cursor: string | null) => Promise<Results["turn.inspect"]>)
     | undefined = undefined;
@@ -16,13 +14,11 @@
   let alive = true;
   let revision = 0;
   let observed = "";
-  let contextOpen = initialSection === "context";
-  let activityOpen = initialSection === "activity";
   const number = (value: number) => value.toLocaleString();
 
   $: identity = `${turn.id}:${turn.status}`;
   $: if (identity !== observed) {
-    const refresh = loaded || loading || contextOpen || activityOpen;
+    const refresh = loaded || loading || contextOpen;
     observed = identity;
     revision++;
     items = [];
@@ -36,9 +32,30 @@
   }
   $: summary = items.find((item) => item.kind === "summary");
   $: attempts = items.filter((item) => item.kind === "model_attempt");
+  $: cacheReads = attempts.filter((item) => item.cached_input_tokens != null);
+  $: cached = cacheReads.reduce(
+    (total, item) => total + (item.cached_input_tokens ?? 0),
+    0,
+  );
+  // An unreported read could be a hit. For partial telemetry only show
+  // a lower bound, rounded down, once the denominator is known.
+  $: cacheShare =
+    summary?.profile.provider === "kimi" &&
+    loaded &&
+    !loading &&
+    !cursor &&
+    !error &&
+    turn.status !== "running" &&
+    turn.input_tokens &&
+    turn.calls === attempts.length &&
+    cacheReads.length &&
+    attempts.every((item) => item.input_tokens != null) &&
+    attempts.reduce((n, item) => n + (item.input_tokens ?? 0), 0) ===
+      turn.input_tokens
+      ? Math.floor((cached * 1000) / turn.input_tokens) / 10
+      : null;
   $: accounting = items.filter((item) => item.kind === "context_accounting");
   $: checkpoints = items.filter((item) => item.kind === "context_checkpoint");
-  $: operations = items.filter((item) => item.kind === "tool_delivery");
   $: latest = attempts.reduce<(typeof attempts)[number] | undefined>(
     (last, item) => (!last || item.ordinal > last.ordinal ? item : last),
     undefined,
@@ -101,46 +118,6 @@
 </script>
 
 <div class="answer-information">
-  <details class="tool-activity" bind:open={activityOpen} on:toggle={opened}>
-    <summary>Tool activity{summary ? ` · ${summary.operations}` : ""}</summary>
-    <div class="information">
-      {#if !loaded && !loading && !error}<p>
-          Open to inspect recorded operations.
-        </p>{/if}
-      {#if loading}<p role="status">Loading…</p>{/if}
-      {#if error}<p role="status">{error}</p>{/if}
-      {#if loaded && summary?.operations === 0}<p>
-          No tool operations recorded.
-        </p>{/if}
-      {#each operations as operation (operation.call_id)}
-        <div class="command">
-          <p>{operation.state.replaceAll("_", " ")}</p>
-          <pre><code>{operation.name}</code></pre>
-        </div>
-      {/each}
-      {#if activityOpen && operations.some((operation) => operation.name === "web_search" || operation.name === "web_read")}
-        {#key identity}<WebSources turnId={turn.id} />{/key}
-      {/if}
-      {#if activityOpen && operations.some((operation) => operation.name === "mcp_call")}
-        {#key identity}<ConnectionResults turnId={turn.id} />{/key}
-      {/if}
-      {#if cursor}<p>More records are available.</p>{/if}
-      {#if readInspection}
-        <button
-          type="button"
-          disabled={loading}
-          on:click={() => load(!!cursor)}
-        >
-          {error
-            ? "Retry tool information"
-            : cursor
-              ? "More tool information"
-              : "Refresh tool information"}
-        </button>
-      {/if}
-    </div>
-  </details>
-
   <details class="context-usage" bind:open={contextOpen} on:toggle={opened}>
     <summary>
       <span>Context</span>
@@ -190,11 +167,29 @@
               ? "Output unknown"
               : `${number(attempt.output_tokens)} generated`}
           </p>
-          {#if attempt.cached_input_tokens != null && attempt.input_tokens != null}
+          {#if attempt.cache_write_tokens != null}
+            <p>
+              {#if attempt.cached_input_tokens != null && attempt.input_tokens != null}
+                {number(attempt.cached_input_tokens)} read from cache · {number(
+                  attempt.cache_write_tokens,
+                )} written to cache · {number(
+                  attempt.input_tokens -
+                    attempt.cached_input_tokens -
+                    attempt.cache_write_tokens,
+                )} uncached input tokens
+              {:else}
+                {number(attempt.cache_write_tokens)} written to cache · Cache reads
+                unknown
+              {/if}
+            </p>
+          {:else if attempt.cached_input_tokens != null && attempt.input_tokens != null}
             <p>
               {number(attempt.cached_input_tokens)} cached · {number(
                 attempt.input_tokens - attempt.cached_input_tokens,
-              )} uncached input tokens
+              )}
+              {summary?.profile.provider === "kimi"
+                ? "other input tokens · Cache writes unknown"
+                : "uncached input tokens"}
             </p>
           {:else}
             <p>Cache usage unknown</p>
@@ -249,6 +244,16 @@
           >
         {/if}
         <span>{turn.calls} model {turn.calls === 1 ? "call" : "calls"}</span>
+        {#if cacheShare !== null}
+          <p>
+            {#if cacheReads.length < turn.calls}
+              At least {number(cacheShare)}% of input read from cache · {cacheReads.length}
+              of {turn.calls} calls reported cache reads
+            {:else}
+              {number(cacheShare)}% of input read from cache
+            {/if}
+          </p>
+        {/if}
         <p>Totals across this response’s calls; not context occupancy.</p>
       </div>
       {#if cursor}<p>Showing loaded records only.</p>{/if}
@@ -296,48 +301,6 @@
     content: "⌄";
   }
   summary:hover {
-    color: var(--ke-text-primary);
-  }
-  /* The original CommandActivity disclosure: native triangle, muted label and
-     a separate ruled command block. Only recorded replacement data is shown. */
-  .tool-activity {
-    color: var(--ke-text-secondary);
-    font-size: var(--ke-text-xs);
-  }
-  .tool-activity summary {
-    display: list-item;
-    list-style: disclosure-closed inside;
-  }
-  .tool-activity[open] summary {
-    list-style-type: disclosure-open;
-  }
-  .tool-activity summary::before,
-  .tool-activity[open] summary::before {
-    content: none;
-  }
-  .tool-activity summary::-webkit-details-marker {
-    display: revert;
-  }
-  .tool-activity .information {
-    display: block;
-    margin-top: 0;
-    padding-left: 0;
-    border-left: 0;
-  }
-  .tool-activity p {
-    margin: 0.4rem 0;
-  }
-  .command {
-    border-left: 1px solid var(--ke-border);
-    padding-left: 0.8rem;
-    margin-top: 0.8rem;
-  }
-  .command pre {
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-    max-height: 14rem;
-    overflow: auto;
-    font-size: var(--ke-text-xs);
     color: var(--ke-text-primary);
   }
   summary:focus-visible,

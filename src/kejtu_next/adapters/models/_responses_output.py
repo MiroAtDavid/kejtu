@@ -1,7 +1,7 @@
 """Bounded Responses output assembly; completion still belongs to the envelope."""
 import json
 
-from ...core.records import Failure
+from ...core.checkpoints import SizeFailure, encrypted_bytes
 from ._streaming import invalid
 
 
@@ -19,8 +19,10 @@ def identity(item):
 
 
 class ResponseOutput:
-    def __init__(self, maximum):
+    def __init__(self, maximum, state_limit=0):
         self.maximum = maximum
+        self.state_limit = state_limit
+        self.state_size = 0
         self.added = {}
         self.done = {}
         self.identities = {}
@@ -47,10 +49,17 @@ class ResponseOutput:
         if not complete and (index in self.added or index in self.done):
             raise invalid()
         # Charge both the identities and finalized bodies, not repeated deltas.
-        charge = len(json.dumps(item if complete else key, ensure_ascii=False).encode())
+        charge = item if complete else key
+        if complete and key[0] == 'compaction' and self.state_limit:
+            previous_size = encrypted_bytes([previous_done], self.state_limit)
+            self.state_size += encrypted_bytes([item], self.state_limit) - previous_size
+            if self.state_size > self.state_limit:
+                raise SizeFailure('checkpoint', self.state_size, self.state_limit)
+            charge = dict(item, encrypted_content='')
+        charge = len(json.dumps(charge, ensure_ascii=False).encode())
         self.size += charge - self.sizes.get(index, 0)
         if self.size > self.maximum:
-            raise Failure('response_size', 'OpenAI output items exceeded the inherited byte bound.')
+            raise SizeFailure('items', self.size, self.maximum)
         self.sizes[index] = charge
         self.identities[key[1]] = index
         if complete:

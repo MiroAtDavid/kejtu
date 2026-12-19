@@ -4,6 +4,9 @@ export const CHAT_FILE = Symbol("Open file in Kejtu");
 export type OpenChatFile = (path: string, group?: string[]) => Promise<void>;
 export const OPEN_DESIGN = Symbol("Open local design in Browser");
 export type OpenDesign = (url: string) => boolean;
+// Only the transcript offers visits from replies and saved sources.
+export const CHAT_BROWSER = Symbol("Browse beside chat");
+export type ChatBrowser = { readonly open: OpenDesign | undefined };
 
 /** Match the local origins supported by the sidebar. The backend checks them again. */
 export function localDesignUrl(url: string) {
@@ -53,11 +56,11 @@ export function localFilePath(value: unknown): string | null {
   return path;
 }
 
-/** Standalone text files with a read-only view in the conversation dock. */
+/** Select a renderer for a link the native reader already identified as text. */
 export function linkedPreviewFormat(path: string) {
   if (/\.html?$/i.test(path)) return "html";
   if (/\.(md|markdown)$/i.test(path)) return "markdown";
-  return null;
+  return "text";
 }
 
 type Details = { path: string; size: number; version: string };

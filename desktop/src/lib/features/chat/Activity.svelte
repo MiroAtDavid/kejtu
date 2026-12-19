@@ -6,7 +6,7 @@
   import { toolStatus } from "./tool-status";
   import ActivityElapsed from "./ActivityElapsed.svelte";
   // Keep progress separate from the fixed cancellation target as labels change.
-  export let label = "Preparing a response…";
+  export let label = "Preparing a response";
   export let stopping = false;
   export let onStop: (() => void) | undefined = undefined;
   export let showMark = true;
@@ -19,30 +19,34 @@
   export let recentTools: RecentTool[] = [];
   export let shellJobs: ShellJob[] = [];
   export let operation: string | undefined = undefined;
-  export let onShell: (() => void) | undefined = undefined;
-  $: inspect = !stopping && !paused && shellJobs.length ? onShell : undefined;
+  export let onToggle: (() => void) | undefined = undefined;
+  export let expanded = false;
   $: compacting = phase === "compacting";
   $: inShell =
+    !stopping &&
+    !paused &&
     !compacting &&
     !contextCompacted &&
+    shellJobs.length > 0 &&
     (operation === "exec" || operation === "process");
   function running(jobs: ShellJob[]) {
-    if (jobs.length > 1) return `Running ${jobs.length} commands…`;
-    if (jobs[0]?.workload === "test") return "Running tests…";
-    if (jobs[0]?.workload === "build") return "Running a build…";
-    return "Running a command…";
+    if (jobs.length > 1) return `Running ${jobs.length} commands`;
+    if (jobs[0]?.workload === "test") return "Running tests";
+    if (jobs[0]?.workload === "build") return "Running a build";
+    return "Running a command";
   }
   let held: string | undefined;
   const tools = toolStatus((text) => (held = text));
   $: tools.observe(turnId, recentTools);
   // A held tool name must not hide a live compaction or its confirmation.
   $: text = stopping
-    ? "Stopping…"
+    ? "Stopping"
     : paused || compacting
       ? label
       : contextCompacted
         ? "Context compacted"
         : (held ?? label);
+  $: display = inShell ? running(shellJobs) : text;
   onDestroy(tools.clear);
 </script>
 
@@ -62,18 +66,17 @@
           ></span>
         </span>{/if}
     {/if}
-    {#if !inspect || !inShell}
-      <span class="activity-label" title={stopping ? undefined : text}
-        >{text}</span
-      >
-    {/if}
-    {#if inspect}
+    {#if onToggle}
       <button
         type="button"
-        class="activity-label inspect"
-        title="Show command output beside chat"
-        on:click={inspect}
-        >{inShell ? running(shellJobs) : "Shell output"}</button
+        class="activity-label toggle"
+        title={expanded ? "Hide reply activity" : "Show reply activity"}
+        aria-expanded={expanded}
+        on:click={onToggle}>{display}</button
+      >
+    {:else}
+      <span class="activity-label" title={stopping ? undefined : display}
+        >{display}</span
       >
     {/if}
   </div>
@@ -145,22 +148,18 @@
     outline: 2px solid var(--ke-border-strong);
     outline-offset: 2px;
   }
-  .inspect {
+  .toggle {
     min-width: 0;
     background: none;
     border: 0;
     padding: 3px 0;
-    color: var(--ke-text-secondary);
+    color: inherit;
     font: inherit;
     cursor: pointer;
-    text-decoration: underline;
-    text-decoration-color: var(--ke-border-strong);
-    text-underline-offset: 3px;
   }
-  .inspect:hover,
-  .inspect:focus-visible {
+  .toggle:hover,
+  .toggle:focus-visible {
     color: var(--ke-text-primary);
-    text-decoration-color: currentColor;
   }
   .activity-label {
     overflow: hidden;

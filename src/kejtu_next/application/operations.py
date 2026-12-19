@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from ..core.records import Failure, Message, message_record
 from ..core.providers import provider
 from ..core.vision import supported as supports_images
-from ..core.context import RequestAccounting, digest, message_ids
+from ..core.context import RequestAccounting, byte_count, digest, message_ids
 from ..core.coding_context import compacted_assistant, retained_inputs
 from ..core.reference import arguments
 from ..core.tools import HistoryArgumentFailure, history_arguments
@@ -509,7 +509,7 @@ class OperationLoop:
                                 started = clock()
                                 try:
                                     result = await self.host_session.operation(call.name, args, allowance, budget, ledger.deadline,
-                                        prepared=host_targets[index],
+                                        prepared=host_targets[index], ordinal=ordinal,
                                         image_input=supports_images(ledger.profile.provider, ledger.profile.model), timing=host_timing)
                                 except PatchCancelled as stop:
                                     # No model continuation on Stop. Preserve the checked prefix
@@ -543,7 +543,9 @@ class OperationLoop:
                                 if call.name == 'search_memory':
                                     if args.get('scope') not in ('tags','tag_cleanup'):
                                         await self.memory.prepare(args['query'])
-                                result = self.memory.operation(call.name, args, allowance, budget=budget)
+                                    result = await self.memory.search(args, allowance, budget=budget)
+                                else:
+                                    result = self.memory.operation(call.name, args, allowance, budget=budget)
                             else:
                                 try:
                                     result = self.source_operation(call.name, args, ledger,
@@ -688,7 +690,7 @@ class OperationLoop:
                 # usage by ordinal; measure the opaque state without parsing it.
                 record_diagnostic(self.store, self.origin_id, dict(kind='checkpoint_preflight',
                     model_attempt=requesting_attempt, continuation=ledger.calls,
-                    native_state_bytes=len(native_assistant.reasoning.encode()),
+                    native_state_bytes=byte_count(native_assistant.reasoning),
                     retained_bytes=sum(len(json.dumps(message_record(m), ensure_ascii=False,
                         separators=(',', ':')).encode()) for m in pins),
                     pending_calls=len(pending), remaining_input=room,

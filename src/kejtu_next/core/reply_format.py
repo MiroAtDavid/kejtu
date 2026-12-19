@@ -1,9 +1,44 @@
 """Current desktop display capability, charged by the ordinary turn ledger."""
+import re
+
+
+DSML_MARKER = re.compile(r'</?[|｜]+DSML[|｜]+')
+_TOOL_MARKUP = re.compile(DSML_MARKER.pattern +
+    r'|<[|｜]tool[▁_]calls?[▁_]begin[|｜]>|<tool_call>(?=[ \t]*(?:\{[ \t]*"|<function=|$))')
+
+
+def printed_tool_call(text):
+    """Recognize leaked control markup in an answer, never parse it as a call.
+
+    A chat may legitimately show the syntax in code or quote a log. The
+    separate private review contract forbids DSML even in examples.
+    """
+    if '<' not in text:
+        return False
+    fence = ''
+    for line in text.splitlines():
+        line = line.strip()
+        if fence:
+            if line.startswith(fence) and not line.strip(fence[0]):
+                fence = ''
+            continue
+        if line.startswith(('~~~', '```')):
+            fence = line[0] * (len(line) - len(line.lstrip(line[0])))
+            continue
+        # A tag mentioned inline in an explanation is ordinary text. Only
+        # consider a standalone instruction, including after a preamble.
+        if _TOOL_MARKUP.match(line):
+            return True
+    return False
+
 
 FILE_LINK_GUIDE = ('Link local files as [name](</actual/absolute path>). Give one link per page. '
                    'Standalone HTML runs offline beside chat without Bash or a server.')
-SERVER_LINK_GUIDE = ('Only when a server is needed, link its verified localhost URL for Browser instead. '
-                     'Users open links themselves. Show Kejtu adds a screenshot to their draft.')
+BROWSER_LINK_GUIDE = ('Only when an app needs a server, link its verified localhost URL. '
+                      'For web pages use [page title](https://example.org/path) with the actual URL outside code. '
+                      'The user clicks the globe beside a link to open it in Browser. Public pages require Web access. '
+                      'You cannot see or control that tab. Add link puts the URL in their draft. '
+                      'Show Kejtu adds a screenshot to their draft.')
 
 GUIDE = FILE_LINK_GUIDE + r'''
 For server apps link only the verified running address. The user clicks to open.

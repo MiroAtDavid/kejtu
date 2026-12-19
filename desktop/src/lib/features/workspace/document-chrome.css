@@ -56,6 +56,11 @@
   height: 32px;
   padding: 0;
 }
+/* A named action carries a glyph for narrow panes. Wide panes show the word
+ * alone. The word stays the button's own text, so its name never changes. */
+.workspace .document-toolbar button.labelled svg {
+  display: none;
+}
 /* One segmented view choice for every document: Markdown Write/Source/Preview
  * and the PDF reader's rendered page/exact text. */
 .workspace .document-toolbar .mode-rail {

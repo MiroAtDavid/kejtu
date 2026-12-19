@@ -87,7 +87,7 @@ def unpack_vector(raw):
     values.frombytes(raw)
     if sys.byteorder != 'little':
         values.byteswap()
-    if not all(math.isfinite(v) for v in values):
+    if not all(map(math.isfinite, values)):
         raise ValueError('Invalid stored vector')
     return values
 

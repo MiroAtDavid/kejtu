@@ -148,6 +148,7 @@ class Reply:
     output_tokens: int | None = None
     tool_calls: tuple[ToolCall, ...] = ()
     cached_input_tokens: int | None = None
+    cache_write_tokens: int | None = None
 
 
 @dataclass(frozen=True)

@@ -11,7 +11,6 @@
   import Semesters from "./Semesters.svelte";
   import Course from "./Course.svelte";
   import Material from "./Material.svelte";
-  import type { ShellLink } from "./document-tabs";
   import type { PreviewLink } from "./html-preview";
   export let workspace: Workspace;
   export let view: View = "journal";
@@ -21,7 +20,6 @@
   export let projectScopeVisit = 0;
   export let conversationModule = "";
   export let conversationId = "";
-  export let shellRevision = "";
   export let standaloneOpen = false;
   export let onClosePreviews: () => void = () => {};
   export let documentModule = "";
@@ -57,14 +55,6 @@
       ? courseViews[conversationModule]
       : previews;
     return owner?.openChatPane(pane) ?? false;
-  }
-  export function openShell(link: ShellLink) {
-    return (
-      (conversationModule
-        ? courseViews[conversationModule]
-        : previews
-      )?.openShell(link) ?? false
-    );
   }
   export function openPreview(link: PreviewLink) {
     const owner = conversationModule
@@ -150,9 +140,9 @@
         bind:this={previews}
         courseId=""
         {conversationId}
-        {shellRevision}
         {dockBounds}
         {busy}
+        docked={standaloneOpen}
         active={active && standaloneOpen}
         onDocumentsChange={(count) => {
           if (!count && standaloneOpen) onClosePreviews();
@@ -174,7 +164,6 @@
           active={active && view === "journal" && documentModule === id}
           conversation={view === "journal" && conversationModule === id}
           {conversationId}
-          {shellRevision}
           files={pageFiles === id}
           docked={view === "journal" && documentModule === id}
           {dockBounds}

@@ -7,6 +7,7 @@
   import CopyButton from "./CopyButton.svelte";
   import { imageParts } from "./images";
   import ImageGallery from "./ImageGallery.svelte";
+  import ActivityFold from "./ActivityFold.svelte";
   export let role: "user" | "answer" | "partial";
   /** Journal presentation: the answer sits under its question with no role label. */
   export let hideRole = false;
@@ -19,10 +20,13 @@
   export let loading = false;
   export let streaming = false;
   export let working = false;
+  export let narration: "body" | "activity" | undefined = undefined;
   export let turnId = "";
   export let documentRequestId = "";
   $: documentProgress =
-    documentRequestId && (working || streaming || !complete)
+    documentRequestId &&
+    narration !== "activity" &&
+    (working || streaming || !complete)
       ? workProgress(content, documentRequestId)
       : null;
   export let onMore: () => void = () => {};
@@ -37,7 +41,9 @@
 
 <article class="body" class:user={role === "user"}>
   {#if !hideRole}<p class="role">{label}</p>{/if}
-  {#if role !== "user" && (!hideCopy || working)}<div class="answer-tools">
+  {#if role !== "user" && (!hideCopy || (working && $$slots.default))}<div
+      class="answer-tools"
+    >
       <slot />
       <div class="answer-copy">
         {#if !hideCopy && !working && !streaming && content}
@@ -74,6 +80,12 @@
             complete={false}
           />
         {/if}
+      {:else if narration}
+        <!-- Transfer the live update's space to the timeline at the same
+             rate it opens, without moving the answer renderer on completion. -->
+        <ActivityFold open={narration === "body"}>
+          <RichText source={content} {turnId} complete={false} />
+        </ActivityFold>
       {:else if complete && !working && !streaming && state === "ready" && role === "answer" && replySummary(content)}<DocumentEditCard
           text={content}
           answer

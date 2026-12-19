@@ -10,6 +10,7 @@ this guide is not confirmation that a service is connected.
 | Continue earlier work    | Search permitted conversation history and read exact originals; use a versioned notebook     | Notes; Privacy & access                       |
 | Remember people          | Inspectable people and relationship records with sources                                     | Privacy & access → People                     |
 | Find current information | Search and read web pages; interactive browsing through a configured browser MCP             | Web; Connections                                  |
+| Look at a web page | Open it in Browser beside chat. Quote a part of it or use Show Kejtu to add a screenshot to your draft. | Web; the globe below the message box |
 | Work with local files    | Read, list, search, create, edit and move files in shared folders                            | Files and its installed runtime                   |
 | Work on code | Review a diff, edit source and run available tests. | Help → Coding and Bash for terminal choices and access |
 | Organize a project | Expand modules and see open tasks on Overview. Find linked chats under Conversations. | Projects → choose a project |

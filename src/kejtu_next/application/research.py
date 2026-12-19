@@ -109,6 +109,9 @@ class ResearchMemory:
     async def prepare(self, query):
         await self._open().prepare(query)
 
+    async def search(self, args, maximum, *, budget=None):
+        return await self._open().search(args, maximum, budget=budget)
+
     def operation(self, name, args, maximum, *, budget=None):
         return self._open().operation(name, args, maximum, budget=budget)
 

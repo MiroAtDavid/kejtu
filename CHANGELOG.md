@@ -1,5 +1,16 @@
 # Kejtu changelog
 
+## 0.1.9
+
+- **Browser** beside chat shows the page itself: scroll, select and copy, find with Ctrl+F and zoom. One toolbar row holds Back, Forward, Reload and an address field that names the site. Words typed there are searched with DuckDuckGo. A switch button reopens the page in Chromium.
+- **Quote** adds selected text from a page to your draft. With nothing selected, click a part of the page instead: a paragraph or table arrives as a quote, a figure as a picture. The globe beside a link in a reply opens it beside chat, and **Add link** puts the open page's address in your draft.
+- In **Settings → Models** a pick is the whole change: provider, model and thinking level are saved and used for new conversations at once. A provider that is not set up yet shows its sign-in or key field right below.
+- While Kejtu works, click the status to see each step as it happens. Click the thin context line under a finished reply to see how long it took and what it did.
+- A link to a log, plain text or source file in a reply opens beside chat with line numbers and **Find**, without a project.
+- **Attach images** below the message box picks PNG or JPEG files. A bitmap picture on the clipboard can be pasted into a message.
+- Kimi K3 models accept images, and **Context details** shows how much of a Kimi request was read from cache.
+- When a model prints tool instructions as text, Kejtu says so and does not run them. **Settings → Help** was checked against the app and corrected.
+
 ## 0.1.8
 
 - Links in a reply open inside Kejtu. An HTML or Markdown file opens beside chat, without a project. Pictures open together in **Images**, with zoom and thumbnails. Other files open in a local preview.

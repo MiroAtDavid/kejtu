@@ -36,7 +36,7 @@ class MemorySession:
         question = query
         query = self.port.automatic_query(self.snapshot,query,self.ledger)
         await self.prepare(query)
-        result = self.operation('search_memory',dict(query=query,mode='current',cursor='',
+        result = await self.search(dict(query=query,mode='current',cursor='',
             _automatic=True,_preference_question=question),maximum)
         return result if (result.get('results') or result.get('retrieval',{}).get('indexing_pending')
                           or result.get('reason') in {'recall_search_limit', 'recall_query_limit'}) else None
@@ -55,36 +55,52 @@ class MemorySession:
         self.port.check(after, self.ledger)
         self.snapshot = after
 
+    def _blocked_search(self):
+        if self.preparation_limited:
+            self.preparation_limited = False
+            self.check()
+            return self._query_refusal()
+        if self.search_limited:
+            self.check()  # A search refusal never bypasses revoked authority.
+            return self._search_refusal()
+
+    async def search(self, args, maximum, *, budget=None):
+        if blocked := self._blocked_search():
+            return blocked
+        try:
+            with self.ledger.recall_search_work():
+                return await self.port.search_async(self.snapshot, args, self.ledger, maximum, budget=budget)
+        except Failure as error:
+            return self._failure('search_memory', error)
+
     def operation(self, name, args, maximum, *, budget=None):
         try:
             if name == 'search_memory':
-                if self.preparation_limited:
-                    self.preparation_limited = False
-                    self.check()
-                    return self._query_refusal()
-                if self.search_limited:
-                    self.check()  # A search refusal never bypasses revoked authority.
-                    return self._search_refusal()
+                if blocked := self._blocked_search():
+                    return blocked
                 with self.ledger.recall_search_work():
                     return self.port.search(self.snapshot, args, self.ledger, maximum, budget=budget)
             return self.port.read(self.snapshot, args, self.ledger, maximum)
         except Failure as error:
-            if error.code == 'recall_query_limit':
-                self.check()
-                return self._query_refusal()
-            if error.code == 'recall_search_limit':
-                self.search_limited = True
-                self.check()
-                return self._search_refusal()
-            # Invalid source/index/handle is a truthful tool result. Hard turn
-            # limits, timeout and changed authority still stop the whole turn.
-            if error.code in {'history_work_limit', 'timeout', 'memory_source_changed'}:
-                raise
-            if error.code == 'invalid_memory_reference' and name == 'search_memory':
-                return {'status': 'not_delivered', 'reason': error.code,
-                    'recovery': 'No search results were delivered. For the first page use cursor="" (an empty string). '
-                                'For later pages copy next_cursor exactly from the previous result; never invent a cursor.'}
-            return {'status': 'not_delivered', 'reason': error.code}
+            return self._failure(name, error)
+
+    def _failure(self, name, error):
+        if error.code == 'recall_query_limit':
+            self.check()
+            return self._query_refusal()
+        if error.code == 'recall_search_limit':
+            self.search_limited = True
+            self.check()
+            return self._search_refusal()
+        # Invalid source/index/handle is a truthful tool result. Hard turn
+        # limits, timeout and changed authority still stop the whole turn.
+        if error.code in {'history_work_limit', 'timeout', 'memory_source_changed'}:
+            raise
+        if error.code == 'invalid_memory_reference' and name == 'search_memory':
+            return {'status': 'not_delivered', 'reason': error.code,
+                'recovery': 'No search results were delivered. For the first page use cursor="" (an empty string). '
+                            'For later pages copy next_cursor exactly from the previous result; never invent a cursor.'}
+        return {'status': 'not_delivered', 'reason': error.code}
 
     @staticmethod
     def _query_refusal():

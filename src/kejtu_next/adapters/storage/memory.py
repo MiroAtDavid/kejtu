@@ -315,6 +315,12 @@ class MemoryStore:
         return dict(result, status='complete' if offset == 0 and end == meta['bytes'] else 'page',
                     end=end, next_offset=end if end < meta['bytes'] else None, content=content)
 
+    async def search_async(self, snapshot, args, ledger, maximum, *, budget=None):
+        if (snapshot.hybrid and args.get('scope') not in ('tags', 'tag_cleanup')
+                and args['query'].strip() and args.get('order', 'relevance') == 'relevance'):
+            return await self.store.recall.search_async(snapshot, args, ledger, maximum, budget=budget)
+        return self.search(snapshot, args, ledger, maximum, budget=budget)
+
     def search(self, snapshot, args, ledger, maximum, *, budget=None):
         if args.get('_automatic') and snapshot.hybrid:
             return self.store.recall.automatic(snapshot,args,ledger,maximum)

@@ -15,7 +15,9 @@
   $: active = state?.accounts.find((account) => account.id === state?.active);
   $: pending =
     state && ["waiting", "exchanging", "ready"].includes(state.stage);
-  $: onStatus(active?.status === "connected");
+  // Reported once it has been read: before that it is not known, and "not
+  // connected" would be a claim.
+  $: if (state) onStatus(active?.status === "connected");
 
   async function act(args: Arguments["models.chatgpt"], launch = false) {
     if (busy || disabled) return;

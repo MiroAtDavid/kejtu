@@ -1,6 +1,6 @@
 use reqwest::{redirect::Policy, Client};
 use serde_json::Value;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::wire::{ValidatedResponse, RESPONSE_BYTES};
 
@@ -9,6 +9,28 @@ pub async fn exchange(port: u16, token: &str, request: &Value) -> Result<Value, 
         .get("request_id")
         .and_then(Value::as_str)
         .ok_or_else(|| "invalid native request identity".to_string())?;
+    // The operation has passed wire validation. Keep logs free of arguments,
+    // tokens, response bodies, endpoint details and raw reqwest errors.
+    let operation = request["operation"].as_str().ok_or("operation missing")?;
+    let started = Instant::now();
+    let failure = |stage: &str, error: reqwest::Error| {
+        let cause = if error.is_timeout() {
+            "timeout"
+        } else if error.is_connect() {
+            "connect"
+        } else {
+            "transport"
+        };
+        eprintln!(
+            "Native request failed operation={operation} stage={stage} cause={cause} elapsed_ms={}",
+            started.elapsed().as_millis()
+        );
+        if stage == "body" {
+            "native response unavailable".to_string()
+        } else {
+            "native transport unavailable".to_string()
+        }
+    };
     let client = Client::builder()
         .redirect(Policy::none())
         .no_proxy()
@@ -41,7 +63,7 @@ pub async fn exchange(port: u16, token: &str, request: &Value) -> Result<Value, 
             _ => 5,
         }))
         .build()
-        .map_err(|_| "native transport unavailable".to_string())?;
+        .map_err(|error| failure("build", error))?;
     let mut response = client
         .post(format!("http://127.0.0.1:{port}/native/v1"))
         .header("Authorization", format!("Bearer {token}"))
@@ -49,7 +71,7 @@ pub async fn exchange(port: u16, token: &str, request: &Value) -> Result<Value, 
         .json(request)
         .send()
         .await
-        .map_err(|_| "native transport unavailable".to_string())?;
+        .map_err(|error| failure("headers", error))?;
     if response
         .content_length()
         .is_some_and(|size| size > RESPONSE_BYTES as u64)
@@ -60,7 +82,7 @@ pub async fn exchange(port: u16, token: &str, request: &Value) -> Result<Value, 
     while let Some(chunk) = response
         .chunk()
         .await
-        .map_err(|_| "native response unavailable".to_string())?
+        .map_err(|error| failure("body", error))?
     {
         if body.len() + chunk.len() > RESPONSE_BYTES {
             return Err("native response exceeded its byte bound".into());
@@ -72,9 +94,5 @@ pub async fn exchange(port: u16, token: &str, request: &Value) -> Result<Value, 
     if value.get("request_id").and_then(Value::as_str) != Some(request_id) {
         return Err("native response identity was incompatible".into());
     }
-    ValidatedResponse::parse(
-        request["operation"].as_str().ok_or("operation missing")?,
-        value,
-    )
-    .map(ValidatedResponse::into_value)
+    ValidatedResponse::parse(operation, value).map(ValidatedResponse::into_value)
 }

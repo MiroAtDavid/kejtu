@@ -680,6 +680,7 @@
   .kejtu-mark.playing:is(
       [data-gesture="wink"],
       [data-gesture="nod"],
+      [data-gesture="no"],
       [data-gesture="roll"]
     )
     .figure {
@@ -717,6 +718,14 @@
   }
   .kejtu-mark.playing[data-gesture="nod"] .move {
     animation: kejtu-nod-eyes 1000ms ease-in-out both;
+  }
+
+  /* No: twice, side to side. The eyes lead, the head follows a little. */
+  .kejtu-mark.playing[data-gesture="no"] .figure {
+    animation: kejtu-no 1200ms ease-in-out both;
+  }
+  .kejtu-mark.playing[data-gesture="no"] .move {
+    animation: kejtu-no-eyes 1200ms ease-in-out both;
   }
 
   /* Hop, squish and love close the eyes happily (◠ ◠). */
@@ -1270,6 +1279,36 @@
     38%,
     74% {
       transform: translateY(-1px);
+    }
+  }
+  @keyframes kejtu-no {
+    0%,
+    84%,
+    100% {
+      transform: translateX(0) rotate(0deg);
+    }
+    16%,
+    50% {
+      transform: translateX(-2px) rotate(-2deg);
+    }
+    33%,
+    67% {
+      transform: translateX(2px) rotate(2deg);
+    }
+  }
+  @keyframes kejtu-no-eyes {
+    0%,
+    84%,
+    100% {
+      transform: translateX(0);
+    }
+    16%,
+    50% {
+      transform: translateX(-7px);
+    }
+    33%,
+    67% {
+      transform: translateX(7px);
     }
   }
   /* Two small hops with squash and stretch: rise easing out, fall easing in. */

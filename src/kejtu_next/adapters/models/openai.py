@@ -13,12 +13,14 @@ from urllib.error import HTTPError
 from urllib.request import ProxyHandler, Request as HttpRequest, build_opener
 
 from ...core.coding_context import coding_compaction_threshold
+from ...core.checkpoints import SizeFailure, check_envelope, encrypted_bytes, state_limit
 from ...core.providers import provider
 from ...core.records import Failure, ModelProgress, OutputLimitExceeded, Profile, Reply, Request
 from ...core.vision import wire_content, MAX_REQUEST_IMAGES
 from ._failures import RequestFailure, connection_failure, subscription_failure
 from ._secrets import CredentialText, credential_echo, validate_key
 from ._streaming import sse, invalid
+from ._checkpoint_io import checkpoint_events, guarded_json, read_body
 from ._responses_output import ResponseOutput
 from ._tools import decode_calls, tool_specs
 from ._transport import NoRedirect, measure_wire, request_bytes, worker as transport_worker
@@ -91,7 +93,9 @@ def _output(items, *, allow_tools, names, maximum, incomplete=False, subscriptio
 
 def decode_reply(body, *, allow_tools=False, names=('read_reference',), maximum=1, subscription=False, request_id=None):
     try:
-        result = json.loads(body)
+        # A streamed envelope has already been decoded and assembled. Validate
+        # the same object before releasing tools, without a second 100 MiB parse.
+        result = body if isinstance(body, dict) else json.loads(body)
         if not isinstance(result, dict) or result.get('object') != 'response':
             raise ValueError('missing response envelope')
         status = result.get('status')
@@ -147,7 +151,7 @@ def decode_reply(body, *, allow_tools=False, names=('read_reference',), maximum=
         if error.code == 'provider_filtered' and request_id and not isinstance(error, RequestFailure):
             raise RequestFailure(error.code, 'OpenAI', request_id=request_id) from None
         raise
-    except (ValueError, TypeError, KeyError, AttributeError, UnicodeError):
+    except (ValueError, TypeError, KeyError, AttributeError, UnicodeError, RecursionError):
         raise Failure('invalid_response', 'OpenAI did not return a valid completed response envelope.') from None
 
 
@@ -206,17 +210,20 @@ def wire_input(messages, profile):
     return result
 
 
-def response_stream(response, packet, progress):
+def response_stream(response, packet, progress, *, limit):
     """Only provisional text and phases leave SSE; a valid terminal envelope releases tools."""
     text, size, identity, sequence = [], 0, None, -1
     request_id = response.headers.get('x-request-id')
     label = 'ChatGPT' if packet['profile']['provider'] == 'chatgpt' else 'OpenAI'
     eof = RequestFailure('provider_interrupted', label, request_id=request_id, connection_cause='stream_eof')
-    output = ResponseOutput(packet['response_bytes'])
+    cap = packet['response_bytes']
+    output = ResponseOutput(cap, limit)
     compacting = None
+    boundary_seen = False
     try:
-        for raw in sse(response, packet['response_bytes'], eof_error=eof):
-            event = json.loads(raw)
+        events = (checkpoint_events(response, cap, limit, eof) if limit else
+                  (json.loads(raw) for raw in sse(response, cap, eof_error=eof)))
+        for event in events:
             if not isinstance(event, dict) or not isinstance(event.get('type'), str):
                 raise invalid()
             if 'sequence_number' in event:
@@ -236,7 +243,7 @@ def response_stream(response, packet, progress):
                     raise invalid()
                 size += len(delta.encode())
                 if size > packet['response_bytes']:
-                    raise Failure('response_size', 'OpenAI progress exceeded the inherited byte bound.')
+                    raise SizeFailure('stream', size, cap)
                 text.append(delta)
                 if delta:
                     compacting = None
@@ -246,6 +253,8 @@ def response_stream(response, packet, progress):
                     raise invalid()
                 output.item(event, complete=False)
                 item = event.get('item')
+                if item and item.get('type') == 'compaction':
+                    boundary_seen = True
                 if item and item.get('type') in ('function_call', 'reasoning'):
                     compacting = None
                     progress(ModelProgress('phase', 'tools' if item['type'] == 'function_call' else 'thinking'))
@@ -259,6 +268,8 @@ def response_stream(response, packet, progress):
                 if identity is None:
                     raise invalid()
                 output.item(event, complete=True)
+                if event['item']['type'] == 'compaction':
+                    boundary_seen = True
                 if compacting == event['output_index']:
                     # Generation can continue before a terminal envelope arrives.
                     compacting = None
@@ -269,25 +280,31 @@ def response_stream(response, packet, progress):
                     raise invalid()
                 if kind == 'response.completed':
                     value = output.completed(value)
+                del output  # Release superseded done snapshots before encoding.
                 body = json.dumps(value, ensure_ascii=False).encode()
-                if len(body) > packet['response_bytes']:
-                    raise Failure('response_size', 'OpenAI response exceeded the inherited byte bound.')
+                check_envelope(value, len(body), cap, limit, 'envelope')
                 # Terminal content must agree with the text actually streamed.
-                reply = decode_reply(body, allow_tools=bool(packet.get('allow_tool_calls')),
+                reply = decode_reply(value, allow_tools=bool(packet.get('allow_tool_calls')),
                     names=tuple(s['function']['name'] for s in tool_specs(packet)),
                     maximum=packet.get('operation_limit', 1), subscription=packet['profile']['provider'] == 'chatgpt',
                     request_id=request_id)
                 if reply.text != ''.join(text):
                     raise invalid()
                 progress(ModelProgress('phase', 'finishing'))
-                return body
+                return body, reply
             elif kind in ('error', 'response.refusal.delta', 'response.refusal.done'):
                 if kind == 'error' and packet['profile']['provider'] == 'chatgpt':
                     raise subscription_failure(event.get('code'), event='error')
                 raise RequestFailure('provider_filtered' if 'refusal' in kind else 'provider_interrupted',
                                      'OpenAI', provider_code=event.get('code'), request_id=request_id)
         raise eof
-    except (ValueError, TypeError, KeyError, AttributeError, UnicodeError):
+    except (RequestFailure, IncompleteRead, OSError) as exc:
+        # A dropped stream after a checkpoint may already have incurred the
+        # whole compaction cost. Never repeat it or dispatch unfinished calls.
+        if limit and boundary_seen and (not isinstance(exc, RequestFailure) or exc.connection_cause):
+            raise Failure('checkpoint_interrupted', 'Connection lost during compaction. No retry was sent.') from None
+        raise
+    except (ValueError, TypeError, KeyError, AttributeError, UnicodeError, RecursionError):
         raise invalid() from None
 
 
@@ -359,9 +376,11 @@ def exchange(packet, *, opener=None, progress=None):
         if subscription:
             payload['tools'] = [dict(type='namespace', name='kejtu', description='Kejtu tools authorized for this request.', tools=payload['tools'])]
         payload['tool_choice'] = 'auto' if packet.get('allow_tool_calls') else 'none'
+    limit = state_limit(profile, packet.get('coding_compaction'))
+    state = encrypted_bytes(payload['input'], limit)
     encoded = json.dumps(payload, ensure_ascii=False).encode()
-    if len(encoded) > 48 * 1024 * 1024:
-        raise Failure('request_size', 'The OpenAI request exceeded the transport size bound.')
+    if len(encoded) - state > 48 * 1024 * 1024:
+        raise SizeFailure('request', len(encoded) - state, 48 * 1024 * 1024)
     measure_wire(packet, payload, 'input')
     request = HttpRequest(profile.endpoint.rstrip('/') + '/responses', data=encoded,
         headers={'Content-Type': 'application/json', 'Accept-Encoding': 'identity',
@@ -385,13 +404,22 @@ def exchange(packet, *, opener=None, progress=None):
                         progress(ModelProgress('text', safe))
                 else:
                     progress(event)
-            body = (response.read(packet['response_bytes'] + 1) if progress is None
-                    else response_stream(response, packet, publish))
-            if len(body) > packet['response_bytes']:
-                raise Failure('response_size', 'OpenAI response exceeded the inherited byte bound.')
-            reply = decode_reply(body, allow_tools=bool(packet.get('allow_tool_calls')),
-                names=tuple(s['function']['name'] for s in native), maximum=packet.get('operation_limit', 1),
-                subscription=subscription, request_id=request_id)
+            if progress is None:
+                cap = packet['response_bytes']
+                body = read_body(response, cap, limit)
+                if len(body) > cap:
+                    try:
+                        value = guarded_json(body, cap, limit)
+                    except (ValueError, RecursionError):
+                        raise invalid() from None
+                    check_envelope(value, len(body), cap, limit, 'envelope')
+                reply = decode_reply(value if len(body) > cap else body,
+                    allow_tools=bool(packet.get('allow_tool_calls')),
+                    names=tuple(s['function']['name'] for s in native), maximum=packet.get('operation_limit', 1),
+                    subscription=subscription, request_id=request_id)
+                body = bytes(body)
+            else:
+                body, reply = response_stream(response, packet, publish, limit=limit)
             _check_secret(reply, key)
             if subscription:
                 if reply.output_tokens is None:

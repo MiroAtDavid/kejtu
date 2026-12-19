@@ -19,6 +19,8 @@ class ForegroundStream:
         self.compacted_until = None
         self.action = {}
         self.recent_tools = deque(maxlen=6)
+        self.preambles = {}
+        self.preamble_bytes = 0
         self.action_started = clock()
         self.cap = 0
         self.body = bytearray()
@@ -35,11 +37,15 @@ class ForegroundStream:
         self.closed = False
         self.call = 0
         self.recent_tools.clear()
+        self.preambles.clear()
+        self.preamble_bytes = 0
         self.compacted_until = None
         self._reset('preparing')
 
     def _reset(self, phase, *, retain=False):
         self.epoch = uuid.uuid4().hex
+        self.track_stream = False
+        self.last_thinking = None
         if not retain:
             self.content_epoch = self.epoch
             self.body.clear()
@@ -65,6 +71,8 @@ class ForegroundStream:
         # the next thinking/private-summary gap. Only new visible text replaces
         # it. This stays one bounded buffer, never an accumulated reasoning log.
         self._reset('waiting' if visible else 'preparing', retain=self.narration)
+        profile = getattr(request, 'profile', None)
+        self.track_stream = visible and profile is not None and profile.provider == 'kimi'
         epoch = self.epoch
 
         def publish(event):
@@ -95,6 +103,8 @@ class ForegroundStream:
                 self.content_epoch = uuid.uuid4().hex
             elif event.kind == 'phase' and event.text in ModelProgress.PHASES:
                 self._phase(event.text)
+                if self.track_stream and event.text == 'thinking':
+                    self.last_thinking = self.clock()
                 if event.text == 'tools':
                     self.partial_valid = False
                 self.revision += 1
@@ -102,7 +112,7 @@ class ForegroundStream:
                 raise Failure('invalid_response', 'Unknown provider progress event.')
         return publish
 
-    def accept(self, turn_id, reply, *, visible=True):
+    def accept(self, turn_id, reply, *, visible=True, next_operation=None):
         if self.turn_id != turn_id or self.closed or not visible:
             return
         raw = reply.text.encode('utf-8')
@@ -122,6 +132,13 @@ class ForegroundStream:
             self.revision += 1
         self._phase('tools' if reply.tool_calls else 'finishing')
         self.narration = bool(reply.tool_calls and raw)
+        # Index only accepted public text by the first operation of its batch.
+        # Never save reasoning, provider deltas or these excerpts in the archive.
+        room = min(2048, 65536 - self.preamble_bytes)
+        if self.narration and next_operation is not None and room >= 4:
+            excerpt = reply.text if len(raw) <= room else raw[:room-3].decode('utf-8', 'ignore') + '…'
+            self.preambles[next_operation] = (reply.tool_calls[0].id, excerpt)
+            self.preamble_bytes += len(excerpt.encode('utf-8'))
         self.partial_valid = bool(raw and not reply.tool_calls)
         self.revision += 1
 
@@ -194,10 +211,15 @@ class ForegroundStream:
             end = offset + len(content.encode('utf-8'))
             active = row['status'] == 'running' and not self.closed
             now = self.clock()
+            activity = dict(self.action, elapsed_seconds=int(now - self.action_started))
+            if self.track_stream and self.phase in ('waiting', 'thinking'):
+                activity['stream_idle_seconds'] = (None if self.last_thinking is None
+                                                   else int(now - self.last_thinking))
             return {'turn_id': row['id'], 'conversation_id': row['conversation_id'],
                     'epoch': current, 'revision': self.revision, 'reset': reset,
                     'mode': 'live', 'phase': self.phase, 'status': row['status'],
-                    **({'activity': dict(self.action, elapsed_seconds=int(now - self.action_started))} if active else {}),
+                    **({'narration': True} if active and self.narration else {}),
+                    **({'activity': activity} if active else {}),
                     **({'context_compacted': True}
                        if active and self.compacted_until is not None and now < self.compacted_until else {}),
                     **({'recent_tools': [dict(tool, count=count) for tool, count in self.recent_tools]}

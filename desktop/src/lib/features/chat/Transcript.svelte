@@ -13,13 +13,22 @@
   import type { SkillSelection } from "$lib/api/wire.generated";
   export let maximumMessageBytes: number | null = null;
   export let selectedSkill: SkillSelection | null = null;
-  import { onDestroy, onMount, tick } from "svelte";
+  import { getContext, onDestroy, onMount, setContext, tick } from "svelte";
+  import {
+    CHAT_BROWSER,
+    OPEN_DESIGN,
+    type ChatBrowser,
+    type OpenDesign,
+  } from "./file-links";
   import type { Snippet } from "svelte";
   import { quietScrollbar } from "$lib/design/quiet-scrollbar";
   import { revealContent } from "$lib/design/page-fade";
   import { editSummary } from "$lib/features/workspace/document-assist";
   import TranscriptBatch from "./TranscriptBatch.svelte";
   import { historyBatches } from "./history-batches";
+  import ActivityTimeline from "./ActivityTimeline.svelte";
+  import ActivityFold from "./ActivityFold.svelte";
+  import { worked, type ReadInspection } from "./reply-activity";
   import ContextLine from "./ContextLine.svelte";
   import ReplyInformation from "./ReplyInformation.svelte";
   import MessageActions from "./MessageActions.svelte";
@@ -49,7 +58,7 @@
   import type { DocumentDiscussion } from "$lib/features/workspace/document-discussion";
   import Activity from "./Activity.svelte";
   import { readMetrics, shouldFollow } from "./scroll";
-  import type { BodyRef, Results, Turn } from "$lib/api/wire.generated";
+  import type { BodyRef, Turn } from "$lib/api/wire.generated";
 
   export let onImage: ImageReader = async () => {
     throw new Error("Image access is unavailable here.");
@@ -68,15 +77,108 @@
   export let exchangeActionsDisabled = false;
   /** A collapse affordance is per entry; state is local to this surface. */
   let collapsed: Record<string, boolean> = {};
-  let information: { id: string; section: "activity" | "context" } | null =
-    null;
+  let information: string | null = null;
+  // An inspection opened during a run keeps its position and open commands
+  // through completion. The next inspection starts below the finished reply.
+  type ActivityPosition = "live" | "footer";
+  let expanded: Record<string, ActivityPosition | undefined> = {};
+  let readingActivityAtEnd = false;
+  let activityMotion: { id: string; opening: boolean } | undefined;
+  function inspectHere() {
+    activityMotion = undefined;
+    gestureActive = false;
+    clearTimeout(gestureTimer);
+    holdReadingPosition();
+    readingActivityAtEnd = !!scroller && shouldFollow(readMetrics(scroller));
+  }
+  async function toggleActivity(id: string, position: ActivityPosition) {
+    inspectHere();
+    const refocus =
+      expanded[id] === "live" &&
+      document.activeElement?.id === "live-work-" + id;
+    expanded[id] = expanded[id] ? undefined : position;
+    if (!expanded[id] || position === "footer")
+      activityMotion = { id, opening: !!expanded[id] };
+    if (refocus) {
+      await tick();
+      document.getElementById("work-" + id)?.focus({ preventScroll: true });
+    }
+  }
+  function revealActivity() {
+    if (!activityMotion?.opening || !scroller || !visible) return;
+    const label = document.getElementById("work-" + activityMotion.id);
+    const entry = label?.closest("[data-turn]");
+    if (!label || !entry || !feed?.contains(label)) return;
+    // Follow the growing fold just far enough to see the first rows above
+    // the sticky composer. A long list must leave its toggle in reach.
+    const top = scroller.getBoundingClientRect().top;
+    const bottom = Math.min(
+      top + scroller.clientHeight,
+      replyBar.getBoundingClientRect().top,
+    );
+    const end = Math.min(
+      entry.getBoundingClientRect().bottom,
+      label.getBoundingClientRect().bottom + (bottom - top) / 2,
+    );
+    if (end > bottom + 0.5) {
+      scroller.scrollTop += Math.round(end - bottom);
+      captureAnchor();
+    }
+  }
+  async function activityClosed(id: string) {
+    // The browser can only settle the scroll range once the list is gone.
+    // A scroll gesture or another inspection during the fold takes priority.
+    await tick();
+    if (
+      activityMotion?.id !== id ||
+      activityMotion.opening ||
+      !visible ||
+      !scroller
+    )
+      return;
+    activityMotion = undefined;
+    following = shouldFollow(readMetrics(scroller));
+    readingActivityAtEnd = false;
+    remember();
+  }
+  async function showDetails(id: string, section: "activity" | "context") {
+    if (section === "context") {
+      information = id;
+      return;
+    }
+    inspectHere();
+    collapsed[id] = false;
+    expanded[id] ??= "footer";
+    await tick();
+    if (!visible || !expanded[id]) return;
+    const label = document.getElementById(
+      (expanded[id] === "live" ? "live-work-" : "work-") + id,
+    );
+    label?.focus({ preventScroll: true });
+    label?.scrollIntoView?.({ block: "nearest" });
+    captureAnchor();
+    if (expanded[id] === "footer") {
+      activityMotion = { id, opening: true };
+      revealActivity();
+    }
+  }
+  export let browserAvailable = false;
+  const openDesign = getContext<OpenDesign | undefined>(OPEN_DESIGN);
+  setContext<ChatBrowser>(CHAT_BROWSER, {
+    get open() {
+      return browserAvailable ? openDesign : undefined;
+    },
+  });
   let informationConversation = selected;
   $: if (selected !== informationConversation) {
     informationConversation = selected;
+    activityMotion = undefined;
+    readingActivityAtEnd = false;
+    expanded = {};
     information = null;
   }
   $: informationTurn = information
-    ? turns.find((turn) => turn.id === information?.id)
+    ? turns.find((turn) => turn.id === information)
     : undefined;
 
   /**
@@ -154,11 +256,9 @@
   export let turns: Turn[] = [];
   export let stream: Stream | null = null;
   export let progressPaused = false;
-  export let onShell: (() => void) | undefined = undefined;
   export let onInspect: ((id: string) => void) | undefined = undefined;
-  export let readInspection:
-    | ((id: string, cursor: string | null) => Promise<Results["turn.inspect"]>)
-    | undefined = undefined;
+  export let readInspection: ReadInspection | undefined = undefined;
+  export let shellRevision = "";
   export let bodies: Record<string, Body> = {};
   export let bodyLoading: Record<string, boolean> = {};
   export let loading = false;
@@ -234,6 +334,7 @@
   $: plan(turns);
   $: if (visible !== wasVisible) {
     if (!visible) {
+      activityMotion = undefined;
       suspended = remember();
       stopFollowMotion();
     }
@@ -429,7 +530,12 @@
       stopFollowMotion();
       // Native scrolling can advance before its next DOM scroll event. A new
       // streamed line must not restore the previous anchor against that motion.
-      if (!gestureActive) holdAnchor();
+      if (!gestureActive) {
+        holdAnchor();
+        revealActivity();
+      }
+      if (readingActivityAtEnd && !shouldFollow(readMetrics(scroller)))
+        readingActivityAtEnd = false;
     } else if (immediate || reduceMotion()) {
       stopFollowMotion();
       scroller.scrollTop = scroller.scrollHeight;
@@ -439,6 +545,7 @@
   }
 
   export function toLatest() {
+    activityMotion = undefined;
     forcedEntry = "";
     stopFollowMotion();
     anchoredId = "";
@@ -449,6 +556,7 @@
 
   /** Index navigation shares the same follow owner as wheel and Latest. */
   export async function jumpToEntry(id: string) {
+    activityMotion = undefined;
     forcedEntry = id;
     stopFollowMotion();
     following = false;
@@ -496,7 +604,19 @@
     gestureTimer = setTimeout(() => {
       gestureActive = false;
       if (!scroller || !visible) return;
-      following = shouldFollow(readMetrics(scroller));
+      const atEnd = shouldFollow(readMetrics(scroller));
+      const last = visibleTurns.at(-1);
+      // Reaching the bottom of an open command is still inspection. Don't
+      // pull that command up when the answer arrives underneath it.
+      const activity =
+        atEnd && last?.status === "running" && expanded[last.id] === "live"
+          ? anchorNode(last.id)?.querySelector(".timeline")
+          : null;
+      readingActivityAtEnd =
+        !!activity &&
+        activity.getBoundingClientRect().bottom >
+          scroller.getBoundingClientRect().top;
+      following = atEnd && !readingActivityAtEnd;
       remember();
     }, 120);
   }
@@ -531,6 +651,8 @@
     )
       return;
     following = false;
+    readingActivityAtEnd = false;
+    activityMotion = undefined;
     upwardIntent =
       event instanceof WheelEvent
         ? event.deltaY < 0
@@ -655,7 +777,6 @@
 {#if information && informationTurn}
   <ReplyInformation
     turn={informationTurn}
-    section={information.section}
     {readInspection}
     onClose={() => (information = null)}
   />
@@ -718,12 +839,23 @@
             batch.entries.some(
               (view) =>
                 view.turn.id === forcedEntry ||
-                view.turn.id === information?.id ||
+                view.turn.id === information ||
+                (expanded[view.turn.id] && !collapsed[view.turn.id]) ||
                 view.turn.status === "running",
             )}
         >
           {#each batch.entries as view (view.turn.id)}
             {@const live = stream?.turn_id === view.turn.id ? stream : null}
+            {@const open = !!expanded[view.turn.id]}
+            {@const inspectingLive = expanded[view.turn.id] === "live"}
+            {@const running =
+              view.turn.status === "running" &&
+              working &&
+              !collapsed[view.turn.id]}
+            {@const settled =
+              !view.turn.imported &&
+              view.turn.status !== "running" &&
+              (!live || (live.status !== "running" && live.caught_up))}
             {@const ref = view.answerRef}
             {@const body = ref ? bodies[ref.body_id] : undefined}
             <!-- Keep the date heading when the day changes, without a rule. -->
@@ -812,10 +944,8 @@
                   answerComplete={live
                     ? live.caught_up
                     : (body?.complete ?? !ref)}
-                  onDetails={!view.turn.imported &&
-                  view.turn.status !== "running" &&
-                  (!live || (live.status !== "running" && live.caught_up))
-                    ? (section) => (information = { id: view.turn.id, section })
+                  onDetails={settled
+                    ? (section) => showDetails(view.turn.id, section)
                     : undefined}
                   disabled={exchangeActionsDisabled}
                   recallExcluded={view.turn.recall_excluded ?? false}
@@ -851,24 +981,34 @@
                     phase={live?.phase}
                   />{/if}
                 <div class="response-content">
-                  <!-- Turn identity owns this renderer, never terminal status/body identity. -->
-                  <MessageBody
-                    turnId={view.turn.id}
-                    documentRequestId={view.document?.request_id ?? ""}
-                    role={ref?.role === "partial" ? "partial" : "answer"}
-                    state={ref?.state ?? "partial"}
-                    content={live?.content ?? body?.content ?? ""}
-                    complete={live ? live.caught_up : (body?.complete ?? !ref)}
-                    streaming={!!live && live.status === "running"}
-                    working={view.turn.status === "running"}
-                    end={live?.end ?? body?.end ?? 0}
-                    total={live?.total_bytes ?? body?.total_bytes ?? 0}
-                    loading={ref ? (bodyLoading[ref.body_id] ?? false) : false}
-                    hideRole
-                    hideCopy
-                    onMore={() => ref && onMore(view.turn.id, ref)}
+                  {#snippet activityList(position: ActivityPosition)}
+                    {#if !collapsed[view.turn.id] && visible}
+                      <ActivityFold
+                        open={expanded[view.turn.id] === position}
+                        onClosed={() => activityClosed(view.turn.id)}
+                      >
+                        {#if position === "footer"}
+                          <p class="worked">{worked(view.turn)}</p>
+                        {/if}
+                        {#if readInspection && (position === "live" || view.turn.has_activity !== false)}
+                          <ActivityTimeline
+                            turn={view.turn}
+                            narration={live?.narration ? live.content : ""}
+                            {shellRevision}
+                            {readInspection}
+                            paused={progressPaused &&
+                              view.turn.status === "running"}
+                            onInspect={inspectHere}
+                          />
+                        {/if}
+                      </ActivityFold>
+                    {/if}
+                  {/snippet}
+                  <div
+                    class="live-heading"
+                    class:active={running || inspectingLive}
                   >
-                    {#if view.turn.status === "running" && working && !collapsed[view.turn.id]}
+                    {#if running}
                       <Activity
                         showMark={!$rotatingKejtu}
                         paused={progressPaused}
@@ -876,7 +1016,10 @@
                         recentTools={live?.recent_tools ?? []}
                         operation={live?.activity?.operation}
                         shellJobs={live?.shell_jobs ?? []}
-                        {onShell}
+                        expanded={open}
+                        onToggle={readInspection
+                          ? () => toggleActivity(view.turn.id, "live")
+                          : undefined}
                         phase={live?.phase}
                         contextCompacted={live?.context_compacted}
                         elapsedSeconds={live?.activity?.elapsed_seconds}
@@ -886,13 +1029,42 @@
                         {stopping}
                         {onStop}
                       />
+                    {:else if inspectingLive}
+                      <!-- Keep an open live list anchored above the answer until folded. -->
+                      <button
+                        class="worked"
+                        id={"live-work-" + view.turn.id}
+                        type="button"
+                        aria-expanded="true"
+                        aria-label="Hide live activity"
+                        on:click={() => toggleActivity(view.turn.id, "live")}
+                        >{worked(view.turn)}</button
+                      >
                     {/if}
-                  </MessageBody>
-                  <!-- Status can finish before the last stream page arrives. Keep
-                 inspection out of the working reply until both have settled. -->
-                  {#if !view.turn.imported && view.turn.status !== "running" && (!live || (live.status !== "running" && live.caught_up))}
-                    <ContextLine turn={view.turn} />
-                  {/if}
+                  </div>
+                  {@render activityList("live")}
+                  <!-- Turn identity owns this renderer, never terminal status/body identity. -->
+                  <MessageBody
+                    turnId={view.turn.id}
+                    documentRequestId={view.document?.request_id ?? ""}
+                    role={ref?.role === "partial" ? "partial" : "answer"}
+                    state={ref?.state ?? "partial"}
+                    content={live?.content ?? body?.content ?? ""}
+                    narration={live?.narration
+                      ? open
+                        ? "activity"
+                        : "body"
+                      : undefined}
+                    complete={live ? live.caught_up : (body?.complete ?? !ref)}
+                    streaming={!!live && live.status === "running"}
+                    working={view.turn.status === "running"}
+                    end={live?.end ?? body?.end ?? 0}
+                    total={live?.total_bytes ?? body?.total_bytes ?? 0}
+                    loading={ref ? (bodyLoading[ref.body_id] ?? false) : false}
+                    hideRole
+                    hideCopy
+                    onMore={() => ref && onMore(view.turn.id, ref)}
+                  />
                   {#if notice(view.turn.status)}
                     <p class="notice" role="status">
                       {notice(view.turn.status)}
@@ -900,6 +1072,15 @@
                     {#if view.turn.status === "failed" && view.turn.detail}
                       <p class="detail">{view.turn.detail}</p>
                     {/if}
+                  {/if}
+                  <!-- Wait for the last stream page before showing the footer. -->
+                  {#if settled}
+                    <ContextLine
+                      turn={view.turn}
+                      expanded={open}
+                      onToggle={() => toggleActivity(view.turn.id, "footer")}
+                    />
+                    {@render activityList("footer")}
                   {/if}
                 </div>
               </div>
@@ -929,7 +1110,6 @@
           recentTools={local?.recent_tools ?? []}
           operation={local?.activity?.operation}
           shellJobs={local?.shell_jobs ?? []}
-          {onShell}
           phase={local?.phase}
           contextCompacted={local?.context_compacted}
           elapsedSeconds={local?.activity?.elapsed_seconds}
@@ -938,8 +1118,8 @@
             : local
               ? phaseLabel(local.phase, local.activity)
               : turns.some((turn) => turn.status === "running")
-                ? "Preparing a response…"
-                : "Preparing a response in another conversation…"}
+                ? "Preparing a response"
+                : "Preparing a response in another conversation"}
           {stopping}
           {onStop}
         />
@@ -953,7 +1133,7 @@
   </div>
 
   <div class="reply-bar" bind:this={replyBar}>
-    {#if !following && turns.length}
+    {#if !following && !readingActivityAtEnd && turns.length}
       <div class="latest-rail"><Latest visible onLatest={toLatest} /></div>
     {/if}
     {#if status}<div class="status">{@render status()}</div>{/if}
@@ -1165,10 +1345,52 @@
     gap: var(--ke-space-3);
   }
   .response-content {
+    --reply-gap: 0.6rem;
     min-width: 0;
     display: flex;
     flex-direction: column;
-    gap: 0.6rem;
+    gap: var(--reply-gap);
+  }
+  .live-heading {
+    display: flex;
+    align-items: center;
+    height: 2rem;
+  }
+  /* Retire the controls immediately, then ease away their space and gap. */
+  .live-heading:not(.active) {
+    height: 0;
+    margin-bottom: calc(-1 * var(--reply-gap));
+  }
+  .worked {
+    margin: 0;
+    background: none;
+    border: 0;
+    color: var(--ke-text-tertiary);
+    font: inherit;
+    font-size: var(--ke-text-xs);
+    line-height: 1.65;
+    padding: 0;
+  }
+  button.worked {
+    cursor: pointer;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .live-heading:not(.active) {
+      transition:
+        height var(--ke-motion-base) var(--ke-motion-ease),
+        margin-bottom var(--ke-motion-base) var(--ke-motion-ease);
+    }
+    .worked {
+      animation: ke-fade-in var(--ke-motion-base) var(--ke-motion-ease);
+    }
+  }
+  button.worked:hover,
+  button.worked:focus-visible {
+    color: var(--ke-text-primary);
+  }
+  .worked:focus-visible {
+    outline: 2px solid var(--ke-border-strong);
+    outline-offset: 3px;
   }
   .response.without-thumbnail {
     grid-template-columns: minmax(0, 1fr);

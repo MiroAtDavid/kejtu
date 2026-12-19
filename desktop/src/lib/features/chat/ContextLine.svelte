@@ -1,6 +1,9 @@
 <script lang="ts">
   import type { Turn } from "$lib/api/wire.generated";
   export let turn: Turn;
+  export let expanded: boolean;
+  export let onToggle: () => void;
+  $: action = expanded ? "Hide reply activity" : "Show reply activity";
   $: usage = turn.status !== "running" ? turn.context_usage : null;
   $: used = usage ? usage.input_tokens + usage.output_tokens : null;
   $: label =
@@ -21,14 +24,39 @@
   {:else}
     <span class="unknown" role="img" aria-label={label} title={label}></span>
   {/if}
+  <button
+    type="button"
+    id={"work-" + turn.id}
+    class="context-toggle"
+    aria-label={action}
+    aria-expanded={expanded}
+    title={label}
+    on:click={onToggle}
+  ></button>
 </div>
 
 <style>
   .context-line {
     display: flex;
     align-items: center;
+    position: relative;
+    width: 48px;
     min-height: 12px;
     margin-top: 4px;
+  }
+  /* Keep the two-pixel meter, with a much taller pointer and focus target. */
+  .context-toggle {
+    appearance: none;
+    position: absolute;
+    inset: -6px;
+    background: none;
+    border: 0;
+    border-radius: 4px;
+    padding: 0;
+    cursor: pointer;
+  }
+  .context-toggle:focus-visible {
+    outline: 2px solid var(--ke-border-strong);
   }
   meter,
   .unknown {

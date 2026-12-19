@@ -8,6 +8,7 @@ import ssl
 from urllib.error import URLError
 
 from ...core.records import Failure, OutputLimitExceeded
+from ...core.checkpoints import SizeFailure
 
 
 _DETAILS = {
@@ -32,6 +33,7 @@ _DETAILS = {
     'provider_connection': 'The connection to {provider} failed before Kejtu received a complete response. Check connectivity before continuing.',
     'provider_network_timeout': 'Kejtu timed out waiting for {provider} to respond.',
     'provider_interrupted': '{provider} stopped before delivering a complete response.',
+    'checkpoint_interrupted': 'The connection to {provider} ended during compaction. No retry was sent. Check the last operation receipts before resuming.',
     'provider_worker_exit': 'The local model worker stopped without reporting a recognized cause. The request’s outcome is unknown.',
     'provider_unavailable': 'Kejtu could not complete the request to {provider}. No more specific cause was reported.',
     'provider_http': '{provider} rejected the request. No retry was sent.',
@@ -44,7 +46,7 @@ _DETAILS = {
     'unsupported_tool': 'The model requested a tool that was unavailable for this call.',
     'invalid_tool_call': 'The model returned an invalid tool call. Kejtu could not execute it.',
     'provider_state_integrity': 'Conversation state is inconsistent. This model request was not sent.',
-    'image_input_unavailable': 'Image input is invalid or unavailable for this model. Use a supported PNG/JPEG with a supported Claude or OpenAI model, or DeepSeek Flash.',
+    'image_input_unavailable': 'Image input is invalid or unavailable for this model. Use a PNG or JPEG with Kimi K3, DeepSeek Flash or a supported Claude or OpenAI model.',
     'image_input_size': 'This request contains too many images. Continue with fewer document pages.',
     'request_size': 'The provider request is too large. Continue with fewer document pages or smaller images.',
 }
@@ -166,6 +168,8 @@ def subscription_failure(code, status=None, *, event=None):
 
 
 def failure_record(error):
+    if isinstance(error, SizeFailure):
+        return dict(code=error.code, stage=error.stage, size=error.size, limit=error.limit)
     if isinstance(error, OutputLimitExceeded):
         return {'code': error.code, 'output_tokens': error.output_tokens}
     if isinstance(error, RequestFailure):
@@ -186,6 +190,14 @@ def read_failure(body, provider, limit):
         return RequestFailure(reported, provider)
     if isinstance(reported, dict):
         code = reported.get('code')
+        if code in ('request_size', 'response_size') and set(reported) == {'code', 'stage', 'size', 'limit'}:
+            try:
+                failure = SizeFailure(reported['stage'], reported['size'], reported['limit'])
+                if failure.code == code:
+                    return failure
+            except (ValueError, TypeError):
+                pass
+            return RequestFailure('invalid_response', provider)
         if code == 'provider_limit' and set(reported) == {'code', 'output_tokens'}:
             count = reported['output_tokens']
             if type(count) is int and limit < count <= 2**63 - 1:

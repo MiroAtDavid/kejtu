@@ -511,13 +511,13 @@
   bottom: 0;
   border-left: 1px solid var(--ke-border);
 }
-.document-resizer:hover::after,
-.document-resizer:focus-visible::after {
-  border-color: var(--ke-accent);
-}
+/* The cursor already says the line can be dragged. Only keyboard focus needs
+   a mark, and a firmer line is enough of one. */
 .document-resizer:focus-visible {
-  outline: 2px solid var(--ke-focus-ring);
-  outline-offset: 1px;
+  outline: none;
+}
+.document-resizer:focus-visible::after {
+  border-color: var(--ke-border-strong);
 }
 .document-resize-shield {
   position: fixed;

@@ -1,6 +1,8 @@
 """Shared bounded Chat Completions dialect; supplier policy comes from the registry."""
 import asyncio
+import hashlib
 import json
+import re
 import sys
 from urllib.error import HTTPError, URLError
 from urllib.request import ProxyHandler, Request as HttpRequest, build_opener
@@ -70,7 +72,18 @@ def decode_reply(body: bytes, *, allow_tools: bool = False, names=('read_referen
             cached = input_details.get('cached_tokens')
         if type(cached) is not int or counts[0] is None or not 0 <= cached <= counts[0]:
             cached = None
-        return Reply(text or '', finish, reasoning or '', counts[0], counts[1], calls, cached_input_tokens=cached)
+        # Kimi reports disjoint reads, writes and ordinary input. A missing
+        # breakdown is unknown, even when the total is known. Discard impossible
+        # optional counters without losing a valid completion or retrying it.
+        written = None
+        if provider_id == 'kimi' and isinstance(input_details, dict):
+            written = input_details.get('cache_write_tokens')
+            if type(written) is not int or counts[0] is None or not 0 <= written <= counts[0]:
+                written = None
+            elif cached is not None and cached + written > counts[0]:
+                cached = written = None
+        return Reply(text or '', finish, reasoning or '', counts[0], counts[1], calls,
+                     cached_input_tokens=cached, cache_write_tokens=written)
     except Failure:
         raise
     except (ValueError, TypeError, KeyError, UnicodeError) as error:
@@ -96,8 +109,14 @@ class ChatCompletions:
     async def _complete(self, request: Request, progress=None) -> Reply:
         if request.profile.provider != self.spec.id:
             raise Failure('provider_configuration', 'The adapter requires its own saved provider profile.')
+        extra = None
+        if self.spec.id == 'kimi' and request.cache_scope:
+            # A resumed chat needs the same routing hint. Only the Kimi-specific
+            # digest crosses the worker boundary, never the local conversation ID.
+            scope = request.cache_scope.encode('utf-8')
+            extra = {'prompt_cache_key': hashlib.sha256(b'kejtu:kimi:prompt-cache:v1\0' + scope).hexdigest()}
         body = await request_bytes(request, 'kejtu_next.adapters.models.chat_completions', self.spec.label,
-                                   spawn=self.spawn, api_key=self._api_key, progress=progress)
+                                   spawn=self.spawn, api_key=self._api_key, progress=progress, extra=extra)
         names = tuple(s['function']['name'] for s in schemas(history=True, reference=request.reference, memory=request.memory,
                       notes=request.notes, notes_write=request.notes_write,hybrid=request.hybrid_memory,tasks=request.tasks,notebook_only=request.notebook_only,web_only=request.web_only,reminders=request.reminders,people=request.people,people_write=request.people_write,web=request.web,web_provider=request.web_provider,mcp=request.mcp,skills=request.skills,workspace=request.workspace,host_development=request.host_development)) if request.history else ('read_reference',)
         reply = decode_reply(body, allow_tools=request.allow_tool_calls, names=names, maximum=request.operation_limit, provider_id=self.spec.id)
@@ -132,9 +151,13 @@ def exchange(packet: dict, *, opener=None, progress=None) -> bytes:
     if spec.transport != 'chat_completions':
         raise Failure('provider_configuration', 'The provider requires another transport.')
     api_key = validate_key(packet.get('api_key'))
+    limit_field = 'max_completion_tokens' if profile.provider == 'kimi' else 'max_tokens'
     payload = {'model': profile.model, 'messages': wire_messages(packet['messages'], profile.provider, model=profile.model), 'stream': False,
-               'max_tokens': profile.generation_limit}
+               limit_field: profile.generation_limit}
     payload.update(thinking_parameters(profile))
+    cache_key = packet.get('prompt_cache_key')
+    if profile.provider == 'kimi' and isinstance(cache_key, str) and re.fullmatch('[0-9a-f]{64}', cache_key):
+        payload['prompt_cache_key'] = cache_key
     if progress is not None:
         payload.update(stream=True, stream_options={'include_usage': True})
     if packet.get('tools'):
@@ -198,7 +221,8 @@ def exchange(packet: dict, *, opener=None, progress=None) -> bytes:
                             'context length exceeded' in message.lower() or
                             'input token exceed' in message.lower() or
                             'input token length too long' in message.lower() or
-                            'prompt tokens + max_tokens exceeds' in message.lower()))
+                            'prompt tokens + max_tokens exceeds' in message.lower() or
+                            'prompt tokens + max_completion_tokens exceeds' in message.lower()))
             except (ValueError, OSError, AttributeError):
                 pass
         error.close()

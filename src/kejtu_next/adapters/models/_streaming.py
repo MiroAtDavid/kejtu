@@ -1,5 +1,6 @@
 """Bounded provider stream assembly; only provisional text leaves before validation."""
 import json
+from time import monotonic
 
 from ...core.records import Failure, ModelProgress
 
@@ -64,12 +65,13 @@ def sse(response, cap, *, eof_error=None):
 
 
 class Assembly:
-    def __init__(self, cap, progress):
+    def __init__(self, cap, progress, *, thinking_updates=False):
         self.cap, self.progress = cap, progress
         self.text, self.reasoning = [], []
         self.size = 0
         self.tools = False
-        self.thinking = False
+        self.thinking_updates = thinking_updates
+        self.last_thinking = None
 
     def charge(self, text):
         if not isinstance(text, str):
@@ -82,14 +84,20 @@ class Assembly:
         if reasoning is not None:
             self.charge(reasoning)
             self.reasoning.append(reasoning)
-            if reasoning and not self.thinking and not self.text:
-                self.thinking = True
-                self.progress(ModelProgress('phase', 'thinking'))
+            # Only a real delta can refresh the activity signal. Never
+            # forward reasoning bytes, SSE comments or a timer-only pulse.
+            if (reasoning and not self.text and not self.tools
+                    and (self.last_thinking is None or self.thinking_updates)):
+                now = monotonic()
+                if self.last_thinking is None or now - self.last_thinking >= 3:
+                    self.last_thinking = now
+                    self.progress(ModelProgress('phase', 'thinking'))
         if text is not None:
             self.charge(text)
-            self.text.append(text)
-            if text and not self.tools:
-                self.progress(ModelProgress('text', text))
+            if text:
+                self.text.append(text)
+                if not self.tools:
+                    self.progress(ModelProgress('text', text))
 
     def tool(self):
         if not self.tools:
@@ -106,7 +114,8 @@ class Assembly:
 
 
 def chat_completion_stream(response, packet, progress):
-    assembly = Assembly(packet['response_bytes'], progress)
+    assembly = Assembly(packet['response_bytes'], progress,
+                        thinking_updates=packet['profile']['provider'] == 'kimi')
     calls = {}
     finish = None
     usage = None

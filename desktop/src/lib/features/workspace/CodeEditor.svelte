@@ -2,6 +2,8 @@
   import { getContext, onMount, tick } from "svelte";
   import HtmlPreview from "./HtmlPreview.svelte";
   import ShowKejtu from "./ShowKejtu.svelte";
+  import PageMode from "./PageMode.svelte";
+  import { nativePages } from "./native-page";
   import { PREVIEW_REFRESH } from "./html-preview";
   import Icon from "$lib/design/Icon.svelte";
   import { identity } from "$lib/api/client";
@@ -10,6 +12,7 @@
   import { registerReader, refreshReaderDrafts } from "./reader-drafts";
   import { loadCodeEditor, saveCodeFile, type CodeView } from "./code-file";
   import "./document-chrome.css";
+  import "./code-surface.css";
 
   export let courseId: string;
   export let file: string;
@@ -24,6 +27,8 @@
   let viewport: HTMLElement;
   let preview: HtmlPreview | undefined;
   let previewReady = false;
+  let pointing = false;
+  let live = nativePages();
   let mode: "preview" | "source" = "preview";
   $: html = /\.html?$/i.test(file);
   $: showingPreview = html && mode === "preview";
@@ -320,7 +325,16 @@
       </div>
     </details>
     {#if showingPreview}
+      <PageMode
+        {live}
+        {loading}
+        ready={previewReady}
+        change={() => (live = !live)}
+        find={() => preview?.find()}
+      />
       <ShowKejtu
+        quote={live ? () => preview?.share(true) : undefined}
+        {pointing}
         disabled={!previewReady || busy || loading}
         share={() => preview?.share()}
       />
@@ -335,13 +349,17 @@
     <div class="code-surface" bind:this={host} hidden={showingPreview}></div>
     {#if showingPreview && active && original && !loading}
       {#key original}
-        <HtmlPreview
-          bind:this={preview}
-          {courseId}
-          {file}
-          sha256={original.sha256}
-          onReady={(ready) => (previewReady = ready)}
-        />
+        {#key live}
+          <HtmlPreview
+            {live}
+            bind:this={preview}
+            {courseId}
+            {file}
+            sha256={original.sha256}
+            onReady={(ready) => (previewReady = ready)}
+            onPointing={(on) => (pointing = on)}
+          />
+        {/key}
       {/key}
     {/if}
   </div>
@@ -351,68 +369,10 @@
   .source-pane {
     min-width: 0;
     color: var(--ke-text-primary);
-    --ke-code-keyword: light-dark(#674579, #c7a8da);
-    --ke-code-string: light-dark(#32624a, #9fc6ad);
-    --ke-code-literal: light-dark(#835822, #d8b487);
   }
-  .document-viewport,
-  .code-surface {
+  .document-viewport {
     min-width: 0;
     overflow: hidden;
-  }
-  .code-surface {
-    height: 100%;
-  }
-  .code-surface > :global(div),
-  .code-surface :global(.cm-editor) {
-    height: 100%;
-  }
-  .code-surface :global(.cm-editor) {
-    background: transparent;
-    color: var(--ke-text-primary);
-  }
-  .code-surface :global(.cm-editor.cm-focused) {
-    outline: none;
-  }
-  .code-surface :global(.cm-scroller) {
-    overflow: auto;
-    font: 13px/1.65 var(--ke-font-mono, ui-monospace, monospace);
-  }
-  .code-surface :global(.cm-content) {
-    padding: 8px 0;
-    caret-color: var(--ke-text-primary);
-  }
-  .code-surface :global(.cm-gutters) {
-    background: var(--ke-surface);
-    color: var(--ke-text-tertiary);
-    border: 0;
-    padding-right: 6px;
-  }
-  .code-surface :global(.cm-lineNumbers .cm-gutterElement) {
-    min-width: 2.5em;
-    font-variant-numeric: tabular-nums;
-  }
-  .code-surface :global(.cm-cursor) {
-    border-left-color: var(--ke-text-primary);
-  }
-  .code-surface :global(.cm-editor .cm-selectionBackground),
-  .code-surface :global(.cm-editor.cm-focused .cm-selectionBackground) {
-    background: color-mix(
-      in srgb,
-      var(--ke-text-primary) 18%,
-      var(--ke-surface)
-    );
-  }
-  .code-surface :global(.cm-panels) {
-    color: var(--ke-text-primary);
-    background: var(--ke-surface);
-    font: 12px var(--ke-font-ui);
-  }
-  .code-surface :global(.cm-textfield),
-  .code-surface :global(.cm-button) {
-    color: inherit;
-    background: var(--ke-surface-inset);
-    border: 1px solid var(--ke-border);
   }
   details {
     position: relative;

@@ -10,10 +10,10 @@ import stat
 import time
 import uuid
 
+from ...core.host_development import MAX_TEXT_BYTES
 from ...core.records import Failure
 
 MAX_FILE_BYTES = 32 * 1024 * 1024
-MAX_TEXT_BYTES = 2 * 1024 * 1024
 CODE_SUFFIXES = frozenset((
     '.py', '.pyi', '.js', '.jsx', '.mjs', '.cjs', '.ts', '.tsx', '.svelte',
     '.json', '.yaml', '.yml', '.toml', '.sh', '.bash', '.zsh', '.css', '.html',
@@ -241,6 +241,12 @@ class CodingFiles(ProjectFiles):
             removed += end - start
             inserted += len(after)
         parts.append(raw[cursor:])
+        # A group of individually valid replacements can exceed the file
+        # limit. Reject the entire edit before joining or publishing bytes.
+        size = len(raw) - removed + inserted
+        if size > MAX_TEXT_BYTES:
+            raise Failure('material_size',
+                f'The edited file would have {size} UTF-8 bytes, maximum {MAX_TEXT_BYTES}. No file in this edit was saved.')
         # Every change lies wholly inside one observed interval. Shift the later
         # intervals by the cumulative byte delta, leaving every unread gap intact.
         covered = []

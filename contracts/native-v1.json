@@ -1,5 +1,5 @@
 {
-  "protocol": "kejtu.native.v90",
+  "protocol": "kejtu.native.v92",
   "id_pattern": "^[0-9a-f]{32}$",
   "bounds": {
     "control_request_bytes": 1048576,
@@ -1047,13 +1047,15 @@
         "recall_excluded": "bool",
         "imported": "bool",
         "partial_recall_excluded": "bool",
-        "context_usage": "?context_usage"
+        "context_usage": "?context_usage",
+        "has_activity": "bool"
       },
       "optional": [
         "recall_excluded",
         "imported",
         "partial_recall_excluded",
-        "context_usage"
+        "context_usage",
+        "has_activity"
       ]
     },
     "conversation": {
@@ -1163,10 +1165,12 @@
             "input_tokens": "?integer",
             "output_tokens": "?integer",
             "finish_reason": "?label",
-            "cached_input_tokens": "?integer"
+            "cached_input_tokens": "?integer",
+            "cache_write_tokens": "integer"
           },
           "optional": [
-            "cached_input_tokens"
+            "cached_input_tokens",
+            "cache_write_tokens"
           ]
         },
         {
@@ -1180,9 +1184,41 @@
             "ordinal": "integer",
             "call_id": "label",
             "name": "label",
-            "state": "label"
+            "state": "label",
+            "outcome": "label",
+            "command_status": "label",
+            "number": "integer",
+            "elapsed_ms": "integer",
+            "exit_code": "integer",
+            "signal": "integer",
+            "workload": {
+              "type": "string",
+              "enum": [
+                "git",
+                "test",
+                "build",
+                "other"
+              ]
+            },
+            "job": "shell_job",
+            "progress": {
+              "type": "string",
+              "max_bytes": 2048
+            },
+            "command_hint": "label"
           },
-          "optional": []
+          "optional": [
+            "outcome",
+            "command_status",
+            "number",
+            "elapsed_ms",
+            "exit_code",
+            "signal",
+            "workload",
+            "job",
+            "progress",
+            "command_hint"
+          ]
         },
         {
           "fields": {
@@ -1557,6 +1593,7 @@
         "activity": {
           "fields": {
             "elapsed_seconds": "integer",
+            "stream_idle_seconds": "?integer",
             "operation": {
               "type": "string",
               "max_bytes": 64
@@ -1575,6 +1612,7 @@
             }
           },
           "optional": [
+            "stream_idle_seconds",
             "operation",
             "action",
             "connection",
@@ -1589,13 +1627,15 @@
         "shell_jobs": {
           "items": "shell_job",
           "max": 4
-        }
+        },
+        "narration": "bool"
       },
       "optional": [
         "activity",
         "context_compacted",
         "recent_tools",
-        "shell_jobs"
+        "shell_jobs",
+        "narration"
       ]
     },
     "exchange_receipt": {
@@ -1724,9 +1764,14 @@
         "thinking_options": {
           "items": "thinking_option",
           "max": 6
-        }
+        },
+        "context_window": "integer",
+        "legacy": "bool"
       },
-      "optional": []
+      "optional": [
+        "context_window",
+        "legacy"
+      ]
     },
     "provider_descriptor": {
       "fields": {
@@ -3863,10 +3908,22 @@
         "output": {
           "type": "string",
           "max_bytes": 24576
-        }
+        },
+        "activity": {
+          "type": "string",
+          "enum": [
+            "cpu",
+            "io",
+            "both",
+            "quiet"
+          ]
+        },
+        "last_output_ms": "integer"
       },
       "optional": [
-        "output"
+        "output",
+        "activity",
+        "last_output_ms"
       ]
     }
   },
@@ -4705,7 +4762,7 @@
           "protocol": {
             "type": "string",
             "enum": [
-              "kejtu.native.v90"
+              "kejtu.native.v92"
             ]
           },
           "schema_sha256": "digest",
@@ -5006,11 +5063,21 @@
         "fields": {
           "turn_id": "id",
           "cursor": "?cursor",
-          "page_size": "?page"
+          "page_size": "?page",
+          "section": {
+            "type": "string",
+            "enum": [
+              "activity",
+              "context"
+            ]
+          },
+          "host_revision": "id"
         },
         "optional": [
           "cursor",
-          "page_size"
+          "page_size",
+          "section",
+          "host_revision"
         ]
       },
       "result": {

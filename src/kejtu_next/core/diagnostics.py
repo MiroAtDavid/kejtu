@@ -3,6 +3,10 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 import re
 import time
+from .providers import PROVIDERS
+
+
+_MAX_STATE = max(p.compaction.state_bytes for p in PROVIDERS.values() if p.compaction)
 
 
 @dataclass(frozen=True)
@@ -17,7 +21,8 @@ class WireSample:
 
     def __post_init__(self):
         if (type(self.has_compaction) is not bool
-                or any(type(n) is not int or not 0 <= n <= 48 * 1024 * 1024 for n in (self.items, self.size))
+                or type(self.items) is not int or not 0 <= self.items <= 48 * 1024 * 1024
+                or type(self.size) is not int or not 0 <= self.size <= 48 * 1024 * 1024 + (_MAX_STATE if self.has_compaction else 0)
                 or any(not isinstance(s, str) or not re.fullmatch('[a-f0-9]{64}', s)
                        for s in (self.inputs, self.prefix, self.tools, self.settings))):
             raise ValueError('Invalid request measurement.')

@@ -9,7 +9,10 @@
   import ChatFileViewer from "$lib/features/chat/ChatFileViewer.svelte";
   import HtmlPreview from "./HtmlPreview.svelte";
   import ShowKejtu from "./ShowKejtu.svelte";
+  import PageMode from "./PageMode.svelte";
+  import { nativePages } from "./native-page";
   import LinkedMarkdown from "./LinkedMarkdown.svelte";
+  import LinkedText from "./LinkedText.svelte";
   import type { PreviewLink } from "./html-preview";
   import "./document-chrome.css";
 
@@ -18,6 +21,9 @@
   export let onReload: (link: PreviewLink) => void;
   $: format = linkedPreviewFormat(link.path);
   let browser: HtmlPreview;
+  let text: LinkedText;
+  let live = nativePages();
+  let pointing = false;
   let ready = false,
     reading = false,
     disposed = false;
@@ -58,7 +64,9 @@
   class="source-pane"
   aria-label={format === "markdown"
     ? "Linked Markdown file"
-    : "Linked HTML file"}
+    : format === "html"
+      ? "Linked HTML file"
+      : "Linked text file"}
 >
   <div class="document-toolbar" class:page-toolbar={format === "html"}>
     <button
@@ -67,11 +75,32 @@
       disabled={reading}
       on:click={() => read(false)}>Reload</button
     >
-    <button type="button" disabled={reading} on:click={() => read(true)}
-      >Source</button
-    >
+    {#if format === "text"}
+      <button
+        type="button"
+        disabled={!ready}
+        title="Find in text (Ctrl/⌘+F)"
+        on:click={() => text.find()}>Find</button
+      >
+      <button type="button" disabled={reading} on:click={() => read(true)}
+        >Pop out</button
+      >
+    {:else}
+      <button type="button" disabled={reading} on:click={() => read(true)}
+        >Source</button
+      >
+    {/if}
     {#if format === "html"}
+      <PageMode
+        {live}
+        loading={reading}
+        {ready}
+        change={() => (live = !live)}
+        find={() => browser.find()}
+      />
       <ShowKejtu
+        quote={live ? () => browser.share(true) : undefined}
+        {pointing}
         disabled={!ready || reading || busy}
         share={() => browser.share()}
       />
@@ -81,22 +110,28 @@
   <div class="viewport">
     {#if format === "markdown"}
       <LinkedMarkdown {link} />
+    {:else if format === "text"}
+      <LinkedText {link} bind:this={text} bind:ready />
     {:else if format === "html"}
-      <HtmlPreview
-        bind:this={browser}
-        {link}
-        onFailure={(cause) => {
-          // A saved edit invalidates the pinned preview on its next access
-          // check. Reopen only a confirmed new version of that same file.
-          if (
-            !source &&
-            cause instanceof NativeFailure &&
-            cause.code === "material_changed"
-          )
-            void read(false, true);
-        }}
-        onReady={(value) => (ready = value)}
-      />
+      {#key live}
+        <HtmlPreview
+          {live}
+          bind:this={browser}
+          {link}
+          onPointing={(on) => (pointing = on)}
+          onFailure={(cause) => {
+            // A saved edit invalidates the pinned preview on its next access
+            // check. Reopen only a confirmed new version of that same file.
+            if (
+              !source &&
+              cause instanceof NativeFailure &&
+              cause.code === "material_changed"
+            )
+              void read(false, true);
+          }}
+          onReady={(value) => (ready = value)}
+        />
+      {/key}
     {/if}
   </div>
 </section>

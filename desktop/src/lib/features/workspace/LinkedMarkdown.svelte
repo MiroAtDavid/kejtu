@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, setContext } from "svelte";
-  import { CHAT_FILE, previewFile } from "$lib/features/chat/file-links";
+  import { CHAT_FILE } from "$lib/features/chat/file-links";
+  import { readLinkedText } from "./linked-text";
   import RichText from "$lib/features/chat/RichText.svelte";
   import type { PreviewLink } from "./html-preview";
 
@@ -13,43 +14,13 @@
   onMount(() => {
     let active = true;
     async function read() {
-      let text = "";
-      let offset = 0;
-      const { conversation, path, version } = link;
-      // A tab stores only identity. Check the live grant and the clicked
-      // revision on each page, including when returning from another tab.
-      while (active) {
-        const page = await previewFile(conversation, path, {
-          version_id: version,
-          offset,
-        });
-        if (!active) return;
-        if (
-          page.kind !== "text" ||
-          page.path !== path ||
-          page.version !== version ||
-          page.offset !== offset
-        )
-          throw Error("This file changed. Reopen its link.");
-        if (page.size > 200_000)
-          throw Error(
-            "This file is too large to format. Choose Source to read it.",
-          );
-        const end = offset + new TextEncoder().encode(page.content).length;
-        if (
-          end !== (page.next_offset ?? page.size) ||
-          (page.next_offset !== null && (end <= offset || end >= page.size))
-        )
-          throw Error(
-            "Could not read the full file. Choose Source to inspect it.",
-          );
-        text += page.content;
-        if (page.next_offset === null) {
-          content = text;
-          return;
-        }
-        offset = page.next_offset;
-      }
+      const section = await readLinkedText(
+        link,
+        { offset: 0, line: 1 },
+        () => active,
+        "markdown",
+      );
+      if (active && section) content = section.text;
     }
     void read().catch((cause) => {
       if (active)

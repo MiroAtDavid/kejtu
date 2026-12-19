@@ -3,7 +3,6 @@
   import type { Results, Turn } from "$lib/api/wire.generated";
   import AnswerDetails from "./AnswerDetails.svelte";
   export let turn: Turn;
-  export let section: "activity" | "context";
   export let readInspection:
     | ((id: string, cursor: string | null) => Promise<Results["turn.inspect"]>)
     | undefined = undefined;
@@ -39,7 +38,7 @@
       on:click={onClose}>×</button
     >
   </header>
-  <AnswerDetails {turn} {readInspection} initialSection={section} />
+  <AnswerDetails {turn} {readInspection} contextOpen />
 </dialog>
 
 <style>

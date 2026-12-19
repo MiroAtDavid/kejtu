@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 
 from ...core.records import Failure
 from .html_preview import ChromiumSession, MAX_ASSET, checked_command
-from .network import public_proxy, public_url
+from .network import Handler, Proxy, public_proxy, public_url, running_proxy
 
 HELPER = Path(__file__).with_suffix('.cjs')
 
@@ -38,7 +38,7 @@ def destination(address):
 
 
 def local_resource(origin, address):
-    # This Chromium process has no network. Forward only a read of the exact
+    # Forward only a read of the exact
     # loopback origin typed by the user, without cookies, credentials or redirects.
     if not origin or destination(address) != origin:
         return {}
@@ -63,12 +63,46 @@ def local_resource(origin, address):
         connection.close()
 
 
+class LocalHandler(Handler):
+    """The native page gets no public proxy and no arbitrary loopback access."""
+    def do_CONNECT(self):
+        self.denied()
+
+    def do_GET(self):
+        if not self.authorized():
+            return
+        self.close_connection = True
+        if (self.headers.get('Upgrade') or self.headers.get('Transfer-Encoding')
+                or self.headers.get('Content-Length', '0') != '0'):
+            return self.denied()
+        try:
+            result = local_resource(self.server.origin, self.path)
+        except (OSError, ValueError, HTTPException, Failure):
+            result = None
+        if not result or re.search(r'[\x00-\x1f\x7f]', result['mime']):
+            return self.denied()
+        body = base64.b64decode(result['data'])
+        if not self.server.consume(len(body)):
+            return self.denied(429)
+        self.send_response(result['status'])
+        self.send_header('Content-Type', result['mime'])
+        self.send_header('Content-Length', str(len(body)))
+        self.send_header('Cache-Control', 'no-store')
+        self.send_header('Connection', 'close')
+        self.end_headers()
+        if self.command == 'GET':
+            self.wfile.write(body)
+
+    # Do not inherit the public handler's alias.
+    do_HEAD = do_GET
+
+
 def command(data):
     if not isinstance(data, dict) or not isinstance(action := data.get('action'), str):
         raise fail('Choose a browser action.')
     if action in ('back', 'forward', 'reload') and set(data) == {'action'}:
         return action
-    if action == 'navigate' and set(data) == {'action', 'url'}:
+    if action in ('navigate', 'mount') and set(data) == {'action', 'url'}:
         return action
     if action == 'open':
         if 'url' not in data:
@@ -95,8 +129,25 @@ class SidebarBrowser(ChromiumSession):
         if self.origin is None:
             if not self.web_enabled():
                 raise fail('Enable Web in Settings to browse public pages.')
-            if self.proxy and not self.proxy.consume():
-                raise fail('This browsing session reached its limit. Enter the address to start a new one.')
+        if self.proxy and not self.proxy.consume():
+            raise fail('This browsing session reached its limit. Enter the address to start a new one.')
+
+    async def _mount(self, session, url):
+        origin = destination(url)
+        await self._stop()
+        self.owner, self.origin = session, origin
+        self._access()
+        # The proxy lives only for this WebKit view. Credentials are supplied
+        # to its network process, never in the page URL, script or caption.
+        if origin is None:
+            resource = public_proxy(timeout=1800)
+        else:
+            server = Proxy(timeout=1800)
+            server.origin = origin
+            server.RequestHandlerClass = LocalHandler
+            resource = running_proxy(server)
+        self.proxy = self.resources.enter_context(resource)
+        return dict(origin=origin, port=self.proxy.server_port, password=self.proxy.password)
 
     async def _exchange(self, data):
         await self._write(data)
@@ -133,10 +184,14 @@ class SidebarBrowser(ChromiumSession):
                 if self.owner == session:
                     await self._stop()
                 return {}
-            if action != 'open' and (session != self.owner or not self.process or self.process.returncode is not None):
+            native_check = action == 'check' and self.proxy and not self.process
+            if action not in ('open', 'mount') and (session != self.owner or not native_check and (
+                    not self.process or self.process.returncode is not None)):
                 raise fail('The browser closed. Enter an address to start again.')
             try:
                 async with asyncio.timeout(18):
+                    if action == 'mount':
+                        return await self._mount(session, data['url'])
                     if action in ('open', 'resize'):
                         self.viewport = {k: data[k] for k in ('width', 'height', 'theme', 'motion')}
                     if action in ('open', 'navigate'):

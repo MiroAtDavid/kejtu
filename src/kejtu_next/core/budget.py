@@ -6,12 +6,14 @@ import math
 import time
 from typing import Callable
 from .providers import provider
+from .checkpoints import check_reply
+from .coding_context import probe_envelope
 
 from .records import Failure, Message, OutputLimitExceeded, Profile, Reply, Request, message_record
 from .reference import tool_schema
 from .tools import schemas
 from .execution import ExecutionLimits, HistoryPolicy, TurnLimits, select_history_policy
-from .context import RequestAccounting, input_window
+from .context import NativeCheckpoint, RequestAccounting, input_window
 from .diagnostics import PreviousAttempt
 
 
@@ -387,8 +389,21 @@ class Ledger:
         if not accounting or not accounting.provider_first or accounting.counter is not None:
             return False
         accounting.measure(messages)
-        return (accounting.last_mode == 'unmeasured_byte_bound'
-                and sum(message_cost(m) for m in messages) <= 4 * self.profile.context_limit)
+        if accounting.last_mode != 'unmeasured_byte_bound':
+            return False
+        # A provider-first probe still charges every retained page, call and
+        # receipt. Only the single new boundary gets separate transport room.
+        # Never discount opaque bytes in a token estimate or an ordinary send.
+        room = 4 * self.profile.context_limit
+        native = self.coding_compaction and self._context_probe_pending
+        for message in messages:
+            if native and isinstance(message, NativeCheckpoint):
+                message = probe_envelope(message, self.profile)
+                native = False
+            room -= message_cost(message)
+            if room < 0:
+                return False
+        return True
 
     def context_request(self, messages, now, *, summary=False, probe=False):
         """Explicit compression boundary; consumes the existing finite ledger.
@@ -557,11 +572,11 @@ class Ledger:
                        self.with_notes, self.notes_write, self.hybrid_memory, self.with_tasks,
                        require_context_rejection=self.require_context_rejection, notebook_only=self.notebook_only, web_only=self.web_only, reminders=self.with_reminders, people=self.with_people, people_write=self.people_write, web=self.with_web, web_provider=self.web_provider, mcp=self.with_mcp, skills=self.with_skills, workspace=self.with_workspace, host_development=self.with_host_development, coding_compaction=self.coding_compaction)
 
-    def account(self, reply: Reply) -> None:
+    def account(self, reply: Reply) -> int:
         if not isinstance(reply, Reply) or self._settled != self.calls - 1:
             raise Failure('invalid_response', 'Provider reply does not match the reserved call.')
-        if len((reply.text + reply.reasoning).encode()) > self.response_bytes:
-            raise Failure('response_size', 'Provider output exceeded the inherited byte bound.')
+        checkpoint = check_reply(reply.text, reply.reasoning, self.profile, self.response_bytes,
+                                 self.coding_compaction and not self._summary_pending)
         if reply.output_tokens is not None:
             if type(reply.output_tokens) is not int or not 0 <= reply.output_tokens <= 2**63 - 1:
                 raise Failure('invalid_response', 'The model reported an invalid output token count.')
@@ -569,6 +584,24 @@ class Ledger:
                 raise OutputLimitExceeded(reply.output_tokens, self.profile.generation_limit)
             self.generation_debit -= self.profile.generation_limit - reply.output_tokens
         self._settled += 1
+        return checkpoint
+
+    def observe_context(self, messages, reply):
+        """Settle a recorded attempt before accepting an answer or more effects."""
+        if not self.accounting:
+            return
+        previous = self.accounting.anchor
+        self.accounting.observe(messages, reply)
+        if reply.input_tokens is not None and reply.input_tokens > input_window(self.profile):
+            raise Failure('observed_context_limit',
+                'Measured input leaves insufficient room for the saved reply reserve in the saved window.')
+        if (previous and previous.completion and self.accounting.anchor is None
+                and self.remaining_input(messages) < 0):
+            # The new request must stand on its own if the provider lost usage.
+            # Do not keep discounting old output or retry a submitted operation.
+            raise Failure('context_measurement_unavailable',
+                'The continuation lacks an input count and cannot be conservatively fitted. '
+                'Inspect retained operation receipts; nothing was replayed.')
 
     def reserve_read(self, now: float) -> None:
         if now >= self.deadline:

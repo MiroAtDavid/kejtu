@@ -4,6 +4,7 @@ from pathlib import Path
 import traceback
 
 from ..core.records import Failure
+from ..core.checkpoints import SizeFailure
 
 LOG = logging.getLogger(__name__)
 
@@ -17,6 +18,8 @@ def record_failure(store, turn_id, error, stage):
                   error_type=type(error).__name__[:80], frames=frames)
     if isinstance(error, Failure):
         record['reason'] = error.code
+    if isinstance(error, SizeFailure):
+        record.update(size_stage=error.stage, observed_bytes=error.size, limit_bytes=error.limit)
     try:
         store.context_event(turn_id, record)
     except Exception:

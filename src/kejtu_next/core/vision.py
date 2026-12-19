@@ -12,6 +12,7 @@ import struct
 import zlib
 
 from .mcp import digest as mcp_digest
+from .providers import KIMI_K3
 
 MAX_IMAGE_BYTES = 1_400_000  # Fits the existing 2 MB normalized MCP receipt.
 MAX_IMAGES = 32
@@ -21,6 +22,8 @@ MAX_SIDE = 4096
 IMAGE_TOKENS = 1024 + 64  # DeepSeek's documented image ceiling plus framing.
 ENCODING = 'MCP visual result v1'
 HOST_IMAGE = 'Host image v1'
+UNSUPPORTED_IMAGE_MODEL = ('Image input is unavailable for this model. '
+                           'Choose Kimi K3, DeepSeek Flash or a supported Claude or OpenAI model.')
 DATA_URL = re.compile(r'(?m)^data:(image/(?:png|jpeg));base64,([A-Za-z0-9+/=]+)[ \t]*\r?$')
 IMAGE_LINE = re.compile(r'(?m)^data:image/[^\r\n]*\r?$')
 SUPPORTED_MODELS = frozenset(('deepseek-flash', 'deepseek-v4-flash', 'deepseek-v4-flash-vision-exp'))
@@ -31,11 +34,18 @@ ANTHROPIC_MODELS = frozenset(('claude-opus-5-5', 'claude-sonnet-5-5', 'claude-ha
 
 def supported(provider, model):
     return (provider == 'deepseek' and model in SUPPORTED_MODELS
+            or provider == 'kimi' and model in KIMI_K3
             or provider in ('openai', 'chatgpt') and model in OPENAI_MODELS
             or provider == 'anthropic' and model in ANTHROPIC_MODELS)
 
 
 def image_token_bound(image, provider=None):
+    if provider == 'kimi':
+        # Variable-resolution input. Budget one token per unscaled 16px
+        # patch with a floor for small images and framing. This is a local
+        # estimate until measured usage anchors the request prefix.
+        patches = ((image['width'] + 15) // 16) * ((image['height'] + 15) // 16)
+        return max(1024, patches) + 64
     if provider == 'anthropic':
         # Unresized 28px patches plus framing: a bound, not provider billing.
         return ((image['width'] + 27) // 28) * ((image['height'] + 27) // 28) + 64
@@ -221,7 +231,7 @@ def wire_content(message, provider, model):
     text,images=projection(message['role'],message['content'],message.get('tool_name'))
     if not images: return text
     if not supported(provider,model):
-        raise ValueError('Image input is not available for this selected model. Use a supported Claude or OpenAI model, or DeepSeek Flash.')
+        raise ValueError(UNSUPPORTED_IMAGE_MODEL)
     if provider in ('openai', 'chatgpt'):
         return [dict(type='input_text',text=text)]+[
             dict(type='input_image',image_url='data:'+i['mime_type']+';base64,'+i['data'],detail='high')
@@ -230,8 +240,9 @@ def wire_content(message, provider, model):
         return ([dict(type='text', text=text)] if text else [])+[
             dict(type='image', source=dict(type='base64', media_type=i['mime_type'], data=i['data']))
             for i in images]
+    detail = {'detail': 'original'} if provider == 'deepseek' else {}
     return [dict(type='text',text=text)]+[
-        dict(type='image_url',image_url=dict(url='data:'+i['mime_type']+';base64,'+i['data'],detail='original'))
+        dict(type='image_url',image_url=dict(url='data:'+i['mime_type']+';base64,'+i['data'], **detail))
         for i in images]
 
 

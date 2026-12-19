@@ -4,7 +4,7 @@
   // their schedule opens in place on the project page (Semesters).
   import type { Workspace, Source, Course, RecordRow } from "./workspace";
   import Material from "./Material.svelte";
-  import type { ChatPane, ShellLink } from "./document-tabs";
+  import type { ChatPane } from "./document-tabs";
   import type { PreviewLink } from "./html-preview";
   import ProjectSaveLocation from "./ProjectSaveLocation.svelte";
   export let workspace: Workspace;
@@ -13,7 +13,6 @@
   export let active = true;
   export let conversation = false;
   export let conversationId = "";
-  export let shellRevision = "";
   /** Show the file tree in the sidebar outside a conversation (project page). */
   export let files = false;
   export let docked = false;
@@ -27,9 +26,6 @@
   let material: Material;
   export function openChatPane(pane: ChatPane) {
     return material?.openChatPane(pane) ?? false;
-  }
-  export function openShell(link: ShellLink) {
-    return material?.openShell(link) ?? false;
   }
   export function openPreview(link: PreviewLink) {
     return material?.openPreview(link) ?? false;
@@ -64,7 +60,6 @@
         bind:this={material}
         courseId={course.id}
         {conversationId}
-        {shellRevision}
         courseTitle={course.data.title}
         {fileSidebar}
         folder={course.data.folder}
@@ -72,6 +67,7 @@
         {requestedSource}
         {dockBounds}
         {onDocumentsChange}
+        {docked}
         active={active && docked}
         showFiles={conversation || files}
         onShowReader={onOpenDock}

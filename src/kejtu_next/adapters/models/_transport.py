@@ -11,6 +11,8 @@ from urllib.request import HTTPRedirectHandler
 
 from ...core.records import Failure, ModelProgress, Request, message_record
 from ...core.diagnostics import WireSample, active_attempt
+from ...core.checkpoints import SizeFailure, check_envelope, state_limit
+from ._checkpoint_io import CHUNK, guarded_json
 from ._failures import failure_record, read_failure
 
 
@@ -34,8 +36,11 @@ def measure_wire(packet, payload, field):
         return hashlib.sha256(encoded(value)).hexdigest()
     inputs = payload[field]
     raw = encoded(inputs)
-    sample = WireSample(len(inputs), len(raw), hashlib.sha256(raw).hexdigest(),
-                        digest(inputs[:packet['_prior_items']]), digest(payload.get('tools')),
+    size, fingerprint = len(raw), hashlib.sha256(raw).hexdigest()
+    del raw
+    prior = packet['_prior_items']
+    sample = WireSample(len(inputs), size, fingerprint,
+                        fingerprint if prior >= len(inputs) else digest(inputs[:prior]), digest(payload.get('tools')),
                         digest({k: v for k, v in payload.items() if k not in (field, 'tools')}),
                         any(isinstance(i, dict) and i.get('type') == 'compaction' for i in inputs))
     emit({'_wire': asdict(sample)})
@@ -94,6 +99,8 @@ async def request_bytes(request: Request, module: str, provider: str, *, spawn, 
     if api_key is not None:
         packet['api_key'] = api_key
     measured = module in ('kejtu_next.adapters.models.openai', 'kejtu_next.adapters.models.chat_completions')
+    limit = state_limit(request.profile, request.coding_compaction) if module == 'kejtu_next.adapters.models.openai' else 0
+    cap = request.response_bytes
     probe = active_attempt.get() if progress is not None and measured else None
     if probe is not None:
         packet['_prior_items'] = probe.previous.sample.items if probe.previous else 0
@@ -102,7 +109,7 @@ async def request_bytes(request: Request, module: str, provider: str, *, spawn, 
         packet['operation_limit'] = request.operation_limit
     # Adapter-private runtime observations only; never a way to override the
     # request's own fields above.
-    for name in ('self_test', 'evidence', 'context_evidence', 'session_id'):
+    for name in ('self_test', 'evidence', 'context_evidence', 'session_id', 'prompt_cache_key'):
         if extra and extra.get(name) is not None:
             packet[name] = extra[name]
     encoded = json.dumps(packet, ensure_ascii=False).encode('utf-8')
@@ -118,8 +125,12 @@ async def request_bytes(request: Request, module: str, provider: str, *, spawn, 
                 stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.DEVNULL,
                 env=environment)
-            process.stdin.write(encoded)
-            await process.stdin.drain()
+            # Keep backpressure on a large checkpoint, including when a child
+            # is cancelled before reading its entire input.
+            for start in range(0, len(encoded), CHUNK):
+                process.stdin.write(encoded[start:start + CHUNK])
+                await process.stdin.drain()
+            del encoded
             process.stdin.close()
             body = bytearray()
             frames = bytearray()
@@ -128,24 +139,36 @@ async def request_bytes(request: Request, module: str, provider: str, *, spawn, 
             final = None
             failed_frame = False
             while True:
-                chunk = await process.stdout.read(65536 if progress is not None else min(65536, request.response_bytes + 1 - len(body)))
+                chunk = await process.stdout.read(CHUNK if progress is not None else min(CHUNK, cap + limit + 1 - len(body)))
                 if not chunk:
                     break
                 if progress is not None:
                     # Text bounds and transport framing overhead are distinct.
                     # Never accumulate snapshots of the entire growing answer.
                     wire_bytes += len(chunk)
-                    if wire_bytes > request.response_bytes * 64 + 65536:
-                        raise Failure('response_size', 'Provider stream exceeded its transport bound.')
+                    wire_cap = cap * 64 + 65536
+                    if wire_bytes > wire_cap + limit:
+                        raise SizeFailure('worker', wire_bytes, wire_cap + limit)
                     frames.extend(chunk)
-                    if len(frames) > request.response_bytes * 6 + 65536:
-                        raise Failure('response_size', 'Provider stream frame exceeded its byte bound.')
+                    frame_cap = cap * 6 + 65536
+                    if len(frames) > frame_cap + limit:
+                        raise SizeFailure('worker', len(frames), frame_cap + limit)
+                    if b'\n' not in chunk:
+                        continue  # Avoid quadratic rescans of a long result.
                     while b'\n' in frames:
-                        line, _, frames = frames.partition(b'\n')
+                        if frames.find(b'\n') == len(frames) - 1:
+                            line, frames = frames, bytearray()
+                            line.pop()
+                        else:
+                            line, _, frames = frames.partition(b'\n')
                         try:
-                            event = json.loads(line)
+                            event = guarded_json(line, frame_cap, limit)
                             if not isinstance(event, dict):
                                 raise ValueError
+                            if wire_bytes - len(frames) > wire_cap and event.get('kind') != 'result':
+                                raise SizeFailure('worker', wire_bytes - len(frames), wire_cap)
+                            if len(line) > frame_cap and event.get('kind') != 'result':
+                                raise SizeFailure('worker', len(line), frame_cap)
                             if final is not None or failed_frame:
                                 raise ValueError
                             if set(event) == {'_wire'} and probe is not None and probe.sample is None:
@@ -158,8 +181,9 @@ async def request_bytes(request: Request, module: str, provider: str, *, spawn, 
                             kind = event.get('kind')
                             if kind == 'result' and set(event) == {'kind', 'value'}:
                                 final = json.dumps(event['value'], ensure_ascii=False).encode()
-                                if len(final) > request.response_bytes:
-                                    raise Failure('response_size', 'Provider response exceeded the inherited byte bound.')
+                                credit = check_envelope(event['value'], len(final), cap, limit, 'worker')
+                                if wire_bytes - credit > wire_cap:
+                                    raise SizeFailure('worker', wire_bytes - credit, wire_cap)
                             elif kind in ('text', 'reset', 'phase') and set(event) == {'kind', 'text'}:
                                 text = event['text']
                                 if (not isinstance(text, str) or len(text.encode()) > request.response_bytes
@@ -177,12 +201,12 @@ async def request_bytes(request: Request, module: str, provider: str, *, spawn, 
                                 progress(ModelProgress(kind, text))
                             else:
                                 raise ValueError
-                        except (ValueError, TypeError, UnicodeError):
+                        except (ValueError, TypeError, UnicodeError, RecursionError):
                             raise Failure('invalid_response', 'Provider stream framing was invalid.') from None
                     continue
                 body.extend(chunk)
-                if len(body) > request.response_bytes:
-                    raise Failure('response_size', 'Provider response exceeded the inherited byte bound.')
+                if len(body) > cap + limit:
+                    raise SizeFailure('worker', len(body), cap + limit)
             code = await process.wait()
             if code:
                 alarm = getattr(signal, 'SIGALRM', None)
@@ -198,6 +222,11 @@ async def request_bytes(request: Request, module: str, provider: str, *, spawn, 
                 if frames or final is None or failed_frame:
                     raise Failure('invalid_response', 'Provider stream ended without a complete result.')
                 return final
+            if len(body) > cap:
+                try:
+                    check_envelope(guarded_json(body, cap, limit), len(body), cap, limit, 'worker')
+                except (ValueError, RecursionError):
+                    raise Failure('invalid_response', 'Provider framing was invalid.') from None
             return bytes(body)
     except TimeoutError:
         raise
@@ -255,7 +284,14 @@ def worker(exchange) -> int:
             if '_prior_items' in packet:
                 packet['_measure'] = emit
             body = exchange(packet, progress=lambda event: emit({'kind': event.kind, 'text': event.text}))
-            emit({'kind': 'result', 'value': json.loads(body)})
+            if packet.get('coding_compaction') and len(body) > packet['response_bytes'] and b'\n' not in body:
+                # The Responses worker already encoded and validated this single
+                # JSON line. Write the wrapper separately, avoiding three copies.
+                sys.stdout.buffer.write(b'{"kind": "result", "value": ')
+                sys.stdout.buffer.write(body)
+                sys.stdout.buffer.write(b'}\n')
+            else:
+                emit({'kind': 'result', 'value': json.loads(body)})
         else:
             body = exchange(packet)
             sys.stdout.buffer.write(body)

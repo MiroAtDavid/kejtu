@@ -24,6 +24,7 @@ from ...core.reference import ReferencePage, exact_page
 from .access_settings import AccessSettings
 from .onboarding import Onboarding
 from .history import HISTORY_SCHEMA, HistoryStore
+from .command_history import maintain_commands
 from .image_views import ImageViews
 from .memory import MEMORY_SCHEMA, MemoryStore
 from .notes import NOTES_SCHEMA, NoteStore
@@ -272,6 +273,9 @@ class SqliteStore:
         if row is None or not self._identity(row['state_id']):
             raise Failure('store_integrity', 'Development state identity is missing or invalid.')
         return row['state_id']
+
+    async def maintain_commands(self, protected):
+        await maintain_commands(self.db, protected)
 
     async def maintain_memory(self):
         """One bounded idle batch, sharing the selected conversation's limits."""
@@ -655,6 +659,12 @@ class SqliteStore:
             if reply.cached_input_tokens is not None:
                 self.db.execute('INSERT INTO model_attempt_cache(turn_id,ordinal,cached_input_tokens) VALUES(?,?,?)',
                     (turn_id, call_number, reply.cached_input_tokens))
+            if reply.cache_write_tokens is not None:
+                # Persist the optional provider count with the receipt, even
+                # for non-streamed calls which have no timing diagnostics.
+                self.db.execute('INSERT INTO context_events(turn_id,record) VALUES(?,?)',
+                    (turn_id, json.dumps(dict(kind='cache_write', ordinal=call_number,
+                                             tokens=reply.cache_write_tokens))))
 
     def context_event(self, turn_id: str, record: dict) -> None:
         with self.db:
@@ -950,6 +960,54 @@ class SqliteStore:
     def configuration_id(self, conversation_id):
         return self.db.execute('SELECT config_id FROM conversations WHERE id=?', (conversation_id,)).fetchone()[0]
 
+    def has_activity(self, turn_id, *, include_shell):
+        return self.db.execute("""SELECT 1 FROM history_operations WHERE turn_id=?
+            AND (? OR name NOT IN ('exec','process')) LIMIT 1""", (turn_id, include_shell)).fetchone() is not None
+
+    def activity_page(self, turn_id, start, size, *, include_shell):
+        """Page by operation, independent of model, accounting and note records."""
+        operations = self.db.execute('''SELECT ordinal,call_id,name,state,
+            json_extract(result,'$.status') AS outcome,
+            json_extract(result,'$.command_status') AS command_status,
+            json_extract(result,'$.exit_code') AS exit_code
+            FROM history_operations WHERE turn_id=? AND (? OR name NOT IN ('exec','process'))
+            ORDER BY ordinal LIMIT ? OFFSET ?''', (turn_id, include_shell, size + 1, start)).fetchall()
+        if not operations:
+            return [], False
+        # A later process wait can supply a launch's final state. A poll is
+        # still an independent operation with its own original observation.
+        timings, latest = {}, {}
+        for row in self.db.execute("""SELECT record FROM context_events WHERE turn_id=?
+                AND json_extract(record,'$.kind')='host_operation' ORDER BY sequence""", (turn_id,)):
+            event = json.loads(row[0])
+            timings[event.get('ordinal')] = event
+            if event.get('command_number') and event.get('command_status'):
+                latest[event['command_number']] = event
+        items = []
+        for op in operations[:size]:
+            item = dict(kind='tool_delivery', ordinal=op['ordinal'], call_id=op['call_id'],
+                        name=op['name'], state=op['state'])
+            outcome = op['outcome']
+            if isinstance(outcome, str) and len(outcome) <= 64 and outcome.isascii() and outcome.replace('_', '').isalpha():
+                item['outcome'] = outcome
+            if op['name'] in ('exec', 'process'):
+                event = timings.get(op['ordinal'], {})
+                if number := event.get('command_number'):
+                    item['number'] = number
+                    if op['name'] == 'exec':
+                        event = latest.get(number, event)
+                if event.get('workload') in ('git', 'test', 'build', 'other'):
+                    item['workload'] = event['workload']
+                status = event.get('command_status') or op['command_status']
+                if status in ('running', 'completed', 'stopped', 'timed_out', 'not_started', 'unknown'):
+                    item['command_status'] = status
+                if type(code := event.get('exit_code', op['exit_code'])) is int:
+                    item['exit_code' if code >= 0 else 'signal'] = abs(code)
+                if type(ms := event.get('command_duration_ms')) is int and ms >= 0:
+                    item['elapsed_ms'] = ms
+            items.append(item)
+        return items, len(operations) > size
+
     def inspect_turn(self, turn_id: str, *, public=False) -> tuple[dict, ...]:
         row = self._row(turn_id)
         if imported(self, row["conversation_id"]):
@@ -989,12 +1047,21 @@ class SqliteStore:
             for outcome in notes.get('outcomes', []):
                 note_items.append(dict(kind='note_outcome', **{key: outcome.get(key) for key in
                     ('status', 'operation_key', 'note_id', 'revision_id', 'sha256', 'reason')}))
-        # Scope snapshots and diagnostic frames remain available for local
-        # investigation. Only the two public context record shapes go on the wire.
+        # Fold cache writes into the matching attempt. Export only the count,
+        # never a private diagnostic frame or an inferred zero on old replies.
         query = 'SELECT record FROM context_events WHERE turn_id=?'
         if public:
-            query += " AND json_extract(record, '$.kind') IN ('context_accounting', 'context_checkpoint')"
-        context = [json.loads(row[0]) for row in self.db.execute(query + ' ORDER BY sequence', (turn_id,))]
+            query += " AND json_extract(record, '$.kind') IN ('context_accounting', 'context_checkpoint', 'cache_write')"
+        context = []
+        by_ordinal = {item['ordinal']: item for item in attempts}
+        for row in self.db.execute(query + ' ORDER BY sequence', (turn_id,)):
+            event = json.loads(row[0])
+            if event.get('kind') == 'cache_write':
+                attempt = by_ordinal.get(event['ordinal'])
+                if attempt:
+                    attempt['cache_write_tokens'] = event['tokens']
+            else:
+                context.append(event)
         references = [dict(kind='reply_reference', answer_id=r['answer_id'], reference_id=r['reference_id'],
             attribution=json.loads(r['record'])) for r in self.db.execute(
                 'SELECT * FROM reply_references WHERE turn_id=? UNION ALL SELECT * FROM reminder_reply_references WHERE turn_id=?', (turn_id,turn_id))]

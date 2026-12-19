@@ -221,7 +221,6 @@
     CHAT_FILE,
     OPEN_DESIGN,
     type OpenDesign,
-    linkedPreviewFormat,
     previewFile,
     type OpenChatFile,
     type FilePreview,
@@ -261,29 +260,6 @@
   }
   $: shellRevision =
     offerHost && hostChat === selected && !stoppingTurn ? hostRevision : "";
-  function inspectShell() {
-    if (
-      !shellRevision ||
-      !stream?.shell_jobs?.length ||
-      stream.turn_id !== active ||
-      stream.conversation_id !== selected ||
-      streamPaused ||
-      workspacePage !== "journal"
-    )
-      return;
-    if (
-      !workspaceView?.openShell({
-        conversation: selected,
-        revision: shellRevision,
-        turn: stream.turn_id,
-        jobs: stream.shell_jobs,
-      })
-    )
-      return;
-    fileVisit++;
-    if (conversationModule) openDocumentModule = conversationModule;
-    else previewConversation = selected;
-  }
   function closeDocuments() {
     fileVisit++;
     openDocumentModule = "";
@@ -335,18 +311,18 @@
       if (result.kind === "module")
         throw new Error("This file could not be opened.");
     }
-    if (
-      workspacePage === "journal" &&
-      result.kind === "text" &&
-      linkedPreviewFormat(result.path)
-    ) {
+    // Let the reader classify text, including logs with no familiar suffix.
+    // Only the link identity belongs in the tab, never file contents.
+    if (result.kind === "text") {
       const link = { conversation, path: result.path, version: result.version };
-      if (workspaceView?.openPreview(link)) {
-        if (conversationModule) openDocumentModule = conversationModule;
-        else previewConversation = conversation;
-        fileView = null;
-        return;
-      }
+      if (workspacePage !== "journal" || !workspaceView?.openPreview(link))
+        throw new Error(
+          "The document pane is unavailable. Reopen the link in chat.",
+        );
+      if (conversationModule) openDocumentModule = conversationModule;
+      else previewConversation = conversation;
+      fileView = null;
+      return;
     }
     fileView = { conversation, preview: result };
   });
@@ -713,8 +689,8 @@
       conversation = selected,
       archive = stateId;
     const maximum = selected ? conversationMessageBytes : launchMessageBytes;
-    const frame = await capture((path) =>
-      previewImageAllowance(before, path, maximum),
+    const frame = await capture((path, quote) =>
+      previewImageAllowance(before, path, maximum, quote),
     );
     if (
       !available() ||
@@ -722,7 +698,7 @@
       stateId !== archive ||
       draft !== before
     )
-      throw Error("The chat or draft changed. Choose Show Kejtu again.");
+      throw Error("The chat or draft changed. Try sharing again.");
     const next = withPreviewImage(
       draft,
       frame,
@@ -748,6 +724,7 @@
     relaunchAfterUpdate,
     request,
   } from "$lib/api/client";
+  import { readChat } from "$lib/features/chat/read-chat";
   import "$lib/design/tokens.css";
   import "$lib/design/chat.css";
   import Notebook from "$lib/features/notebook/Notebook.svelte";
@@ -1241,9 +1218,12 @@
     if (listing) return;
     listing = true;
     try {
-      const page = await request("conversations.list", {
-        cursor: append ? conversationCursor : null,
-      });
+      const page = await readChat(
+        "conversations.list",
+        { cursor: append ? conversationCursor : null },
+        () => !destroyed,
+      );
+      if (destroyed) return;
       conversations = append ? [...conversations, ...page.items] : page.items;
       conversationCursor = page.next_cursor;
     } finally {
@@ -1257,6 +1237,8 @@
     const previous = bodies[ref.body_id];
     const offset = previous?.end ?? 0;
     const scope = selected;
+    const current = () =>
+      !destroyed && token === generation && selected === scope;
     try {
       const args = {
         conversation_id: scope,
@@ -1269,8 +1251,8 @@
       try {
         part =
           ref.role === "user" && (!previous || previous.images)
-            ? await request("body.view", args)
-            : await request("body.read", args);
+            ? await readChat("body.view", args, current)
+            : await readChat("body.read", args, current);
       } catch (caught) {
         if (
           !(caught instanceof Error) ||
@@ -1279,7 +1261,7 @@
         )
           throw caught;
         notice = caught.message;
-        part = await request("body.read", args);
+        part = await readChat("body.read", args, current);
       }
       if (token !== generation || destroyed) return;
       if (
@@ -1391,10 +1373,11 @@
     statusAt = 0;
     error = "";
     try {
-      const page = await request("turns.page", {
-        conversation_id: id,
-        page_size: turnPageSize,
-      });
+      const page = await readChat(
+        "turns.page",
+        { conversation_id: id, page_size: turnPageSize },
+        () => !destroyed && token === generation && selected === id,
+      );
       if (token !== generation || destroyed) return;
       conversationMessageBytes = page.maximum_message_bytes ?? null;
       const saved = !keepTranscript ? readingPositions.get(id) : undefined;
@@ -1507,7 +1490,12 @@
       // about it, so cross-conversation ownership is retained until that turn's
       // terminal outcome is actually known.
     } catch (caught) {
-      if (token === generation) failure(caught);
+      if (!destroyed && token === generation) {
+        // A submission was already acknowledged. Keep ownership and offer
+        // a fresh transcript read even if its first page never arrived.
+        if (active && (keepTranscript || !turns.length)) streamPaused = true;
+        failure(caught);
+      }
     } finally {
       if (token === generation) {
         loading = false;
@@ -1566,16 +1554,27 @@
     polling = true;
     const id = active;
     const token = generation;
+    const stopping = stoppingTurn;
+    const tracking = () =>
+      !destroyed &&
+      token === generation &&
+      active === id &&
+      stopping === stoppingTurn &&
+      document.visibilityState === "visible";
     try {
       const displayed = turns.some((turn) => turn.id === id);
       if (streamingEnabled && displayed) {
         const previous = stream?.turn_id === id ? stream : null;
-        const page = await request("turn.stream", {
-          turn_id: id,
-          epoch: previous?.epoch ?? null,
-          offset: previous?.end ?? 0,
-          maximum_bytes: 32768,
-        });
+        const page = await readChat(
+          "turn.stream",
+          {
+            turn_id: id,
+            epoch: previous?.epoch ?? null,
+            offset: previous?.end ?? 0,
+            maximum_bytes: 32768,
+          },
+          tracking,
+        );
         if (destroyed || active !== id || token !== generation) return;
         if (page.conversation_id !== selected)
           throw new Error("Progress belongs to another conversation.");
@@ -1585,9 +1584,13 @@
         if (next.status === "running" && Date.now() - statusAt < 500) return;
         if (next.status !== "running" && !next.caught_up) return;
       }
-      const current = await request("turn.status", { turn_id: id });
-      if (destroyed || active !== id) return;
-      if (token !== generation && current.conversation_id === selected) return;
+      const current = await readChat("turn.status", { turn_id: id }, tracking);
+      if (destroyed || active !== id || token !== generation) return;
+      if (
+        current.id !== id ||
+        (displayed && current.conversation_id !== selected)
+      )
+        throw new Error("Status belongs to another response.");
       statusAt = Date.now();
       streamPaused = false;
       if (token === generation && current.conversation_id === selected) {
@@ -1614,12 +1617,11 @@
         scheduleTitle(0);
       }
     } catch (caught) {
-      if (destroyed || active !== id || token !== generation) return;
+      if (!tracking()) return;
       failure(caught);
       // Preserve foreground ownership while progress is unavailable. Refresh
       // reconnects read-only; Stop stays reachable and Send cannot race the turn.
-      if (streamingEnabled) streamPaused = true;
-      else active = null;
+      streamPaused = true;
     } finally {
       polling = false;
       schedulePoll();
@@ -2439,6 +2441,7 @@
       {/snippet}
       {#key `${selected}:${generation}`}
         <Transcript
+          browserAvailable={offerBrowser}
           composerTools={conversationProject}
           composerEndTools={hostCommands}
           status={hasLines && workspacePage === "journal"
@@ -2468,10 +2471,18 @@
           {bodies}
           {stream}
           progressPaused={streamPaused}
-          onShell={shellRevision ? inspectShell : undefined}
           onInspect={controlsLocked ? undefined : openInspection}
-          readInspection={(id, cursor) =>
-            request("turn.inspect", { turn_id: id, cursor, page_size: 50 })}
+          {shellRevision}
+          readInspection={(id, cursor, section = "context") =>
+            request("turn.inspect", {
+              turn_id: id,
+              cursor,
+              page_size: 50,
+              section,
+              ...(section === "activity" && shellRevision
+                ? { host_revision: shellRevision }
+                : {}),
+            })}
           {bodyLoading}
           {loading}
           {loaded}
@@ -2593,7 +2604,6 @@
         {conversationModule}
         conversationId={selected}
         {standaloneOpen}
-        {shellRevision}
         onClosePreviews={closeDocuments}
         {documentModule}
         onPageFiles={(id) => (projectFilesModule = id)}

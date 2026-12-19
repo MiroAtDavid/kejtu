@@ -15,8 +15,8 @@ function sameTool(a: RecentTool, b: RecentTool) {
 
 function label(tool: RecentTool) {
   if (tool.operation === "web_read" && tool.count > 1)
-    return "Reading web pages…";
-  return actionLabel(tool) ?? `${readableName(tool.operation)}…`;
+    return "Reading web pages";
+  return actionLabel(tool) ?? readableName(tool.operation);
 }
 
 /** The native stream repeats its rolling window on every poll. Pace only the

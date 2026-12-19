@@ -2,15 +2,17 @@
   import { onMount, tick } from "svelte";
   import { request } from "$lib/api/client";
   import type { ShellJob, ShellOutput } from "$lib/api/wire.generated";
-  import type { ShellLink } from "../workspace/document-tabs";
 
-  // Material keys this view by the click, and unmounts it on tab/dock hide.
-  export let link: ShellLink;
-  let rows: ShellOutput[] = [];
+  // Each open row watches just its own launch in the original host session.
+  export let conversation: string;
+  export let turn: string;
+  export let revision: string;
+  export let job: ShellJob;
+  let row: ShellOutput | undefined;
   let unavailable = false;
 
   onMount(() => {
-    const numbers = link.jobs.map((job) => job.number);
+    const number = job.number;
     let timer: ReturnType<typeof setTimeout>;
     let closed = false,
       reading = false,
@@ -21,25 +23,25 @@
       try {
         const state = await request("host.development", {
           action: "output",
-          conversation_id: link.conversation,
-          expected_revision: link.revision,
-          turn_id: link.turn,
-          numbers,
+          conversation_id: conversation,
+          expected_revision: revision,
+          turn_id: turn,
+          numbers: [number],
         });
         if (closed) return;
         if (
           !state.enabled ||
-          state.revision !== link.revision ||
-          state.commands?.length !== numbers.length ||
-          state.commands.some((row, i) => row.number !== numbers[i])
+          state.revision !== revision ||
+          state.commands?.length !== 1 ||
+          state.commands[0].number !== number
         )
           throw Error();
-        rows = state.commands;
-        done = !rows.some((row) => row.status === "running");
+        row = state.commands[0];
+        done = row.status !== "running";
         if (!done && !document.hidden) timer = setTimeout(read, 1000);
       } catch {
         if (closed) return;
-        rows = [];
+        row = undefined;
         unavailable = done = true;
       } finally {
         reading = false;
@@ -72,13 +74,12 @@
     return { update, destroy: () => node.removeEventListener("scroll", moved) };
   }
   function title(job: ShellJob) {
-    const label = {
+    return {
       test: "Tests",
       build: "Build",
       git: "Git",
       other: "Command",
     }[job.workload];
-    return link.jobs.length === 1 ? label : `${label} ${job.number}`;
   }
   function status(row: ShellOutput) {
     switch (row.status) {
@@ -101,16 +102,33 @@
     if (seconds < 60) return `${seconds}s`;
     return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
   }
+  function observation(row: ShellOutput) {
+    if (row.status !== "running") return "";
+    const activity =
+      row.activity &&
+      {
+        cpu: "Recent CPU activity",
+        io: "Recent I/O activity",
+        both: "Recent CPU and I/O activity",
+        quiet: "No recent CPU or I/O change observed",
+      }[row.activity];
+    const last =
+      row.output && row.last_output_ms != null && !row.at_limit
+        ? row.last_output_ms < 1000
+          ? "Output just now"
+          : `Last output ${duration(row.last_output_ms)} ago`
+        : "";
+    return [activity, last].filter(Boolean).join(" · ");
+  }
 </script>
 
 <div class="output">
-  {#if !rows.length}
+  {#if !row}
     <p role="status">
       {unavailable ? "Command output is unavailable." : "Reading output…"}
     </p>
-  {/if}
-  {#each rows as row, i (row.number)}
-    {@const label = title(link.jobs[i])}
+  {:else}
+    {@const label = title(job)}
     <section aria-label={label}>
       <header>
         <span>{label} · {status(row)}</span>
@@ -120,6 +138,7 @@
           >
         {/if}
       </header>
+      {#if observation(row)}<small>{observation(row)}</small>{/if}
       {#if row.at_limit}
         <small
           >Live limit reached. Final lines will appear when the command ends.</small
@@ -132,29 +151,18 @@
           {row.output === undefined
             ? "Log unavailable."
             : row.status === "running"
-              ? "Waiting for output…"
+              ? "No output yet. Some programs print only when they finish."
               : "No output."}
         </p>
       {/if}
     </section>
-  {/each}
+  {/if}
 </div>
 
 <style>
   .output {
-    display: flex;
-    flex-direction: column;
-    height: 100%;
-    overflow: auto;
     font-size: var(--ke-text-xs);
     color: var(--ke-text-secondary);
-  }
-  section {
-    display: flex;
-    flex-direction: column;
-    flex: 1;
-    min-height: 120px;
-    border-top: 1px solid var(--ke-border);
   }
   header,
   p,
@@ -169,13 +177,14 @@
     font-variant-numeric: tabular-nums;
   }
   small {
+    display: block;
     padding-block: 0 6px;
     font: inherit;
   }
   pre {
     margin: 0;
     padding: 4px 12px 12px;
-    flex: 1;
+    max-height: 15rem;
     overflow: auto;
     overscroll-behavior: contain;
     white-space: pre-wrap;

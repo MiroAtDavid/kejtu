@@ -8,6 +8,8 @@ mod host_confirmation;
 mod image_input;
 mod installed_update;
 mod package_startup;
+#[cfg(target_os = "linux")]
+mod page_view;
 mod pdf_copy;
 mod private_file;
 mod transport;
@@ -178,9 +180,14 @@ fn native_commands(invoke: tauri::ipc::Invoke<tauri::Wry>) -> bool {
         pdf_copy::save_docx_copy,
         pdf_copy::save_markdown_copy,
         image_input::read_dropped_image,
-        image_input::read_clipboard_image,
+        #[cfg(target_os = "linux")]
+        image_input::read_composer_clipboard,
         #[cfg(target_os = "linux")]
         clipboard::write_clipboard_text,
+        #[cfg(target_os = "linux")]
+        page_view::page_mount,
+        #[cfg(target_os = "linux")]
+        page_view::page_view,
         web_links::open_web_link,
         #[cfg(target_os = "linux")]
         installed_update::relaunch_after_update
@@ -268,6 +275,7 @@ pub fn run() {
             if let Some(window) = app.get_webview_window("main") {
                 use gtk::prelude::WidgetExt;
                 let native = window.gtk_window()?;
+                page_view::install(&native);
                 native.realize();
                 if let Some(surface) = native.window() {
                     surface.set_opacity(0.0);

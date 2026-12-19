@@ -43,7 +43,11 @@ def encoded(value):
 
 
 def failure_marker(row):
-    return Message('system', f"Application record: preceding request ended {row['status']} ({row['reason']}); no completed assistant answer was delivered.")
+    text = f"Application record: preceding request ended {row['status']} ({row['reason']}); no completed assistant answer was delivered."
+    if row['reason'] == 'checkpoint_interrupted':
+        text += (' Earlier operations may have taken effect. Verify their outcomes before continuing. '
+                 'Do not repeat a command or edit whose outcome is uncertain.')
+    return Message('system', text)
 
 
 class HistoryStore:
@@ -127,6 +131,11 @@ class HistoryStore:
         else:
             cost += message_cost(failure_marker(turn))
         self.db.execute('UPDATE history_units SET cost=? WHERE turn_id=?', (cost, turn['id']))
+        # The archive trigger queues every tool. Remove private diagnostics
+        # in the same commit, before any indexing worker can see them.
+        self.db.execute("""DELETE FROM recall_dirty WHERE kind='operation' AND source_id IN
+            (SELECT turn_id||':'||ordinal FROM history_operations
+             WHERE turn_id=? AND name IN ('exec','process'))""", (turn['id'],))
         sources = [] if turn['reason'] in WORKER_REPORT_REASONS else [(turn['user_id'], 'user')]
         if turn['status'] == 'completed':
             sources.append((turn['answer_id'], 'assistant'))

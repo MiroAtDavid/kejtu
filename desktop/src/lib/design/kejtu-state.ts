@@ -40,6 +40,7 @@ export type KejtuGesture =
   | "wink"
   | "glance"
   | "nod"
+  | "no"
   | "hop"
   | "hello"
   | "squish"
@@ -55,6 +56,7 @@ export const GESTURE_MS: Readonly<Record<KejtuGesture, number>> = {
   wink: 800,
   glance: 1600,
   nod: 1000,
+  no: 1200,
   hop: 1100,
   hello: 1600,
   squish: 900,

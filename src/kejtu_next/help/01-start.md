@@ -7,28 +7,32 @@ before a model is connected.
 
 ## 1. Connect a model
 
-Open **Settings → Models**. Choose a supported connection, enter your
-own API key there if required, check the connection, and save/activate the profile.
-Choose from Ollama, Anthropic, DeepSeek, Kimi, OpenAI API and ChatGPT plan connections.
-The model panel shows the available models and thinking settings. With Ollama,
-the endpoint you select determines where the model runs. Use the context and
-reply limits supported by the model. You can read Help before connecting one.
+Open **Settings → Models** and pick a provider (ChatGPT plan, OpenAI, DeepSeek,
+Kimi, Anthropic or Local), its model and the thinking level under
+**New conversations**. A pick is saved and used at once; there is nothing else
+to press. A provider that is not set up yet shows its sign-in or API key field
+right below and comes into use once that is done. With Local, the Ollama address
+below the fields determines where the model runs. For DeepSeek and Local,
+**Advanced → Model name** takes a model the list does not offer; type its
+exact name. Use the context and reply limits supported by the model. You can
+read Help before connecting one.
 
 ### Use your ChatGPT subscription
 
-In Models, select **ChatGPT plan → Continue with ChatGPT** and approve the
-connection in your browser. No Codex installation or API key is needed.
-The model list loads after sign-in. Use **Load models** or **Refresh models** beside
-the picker to load it again. Choose a model, save the profile, and select
-**Use for new conversations**. Existing conversations retain their original
-provider. Kejtu continues to manage memory, skills and tools itself.
+In Models, pick **ChatGPT plan** as the provider, choose **Continue with
+ChatGPT** and approve the connection in your browser. No Codex installation or
+API key is needed. Once the sign-in is verified the plan is used for new
+conversations; pick one of its models. Existing conversations retain their
+original provider. Kejtu continues to manage memory, skills and tools itself.
 
-A connection check lists models without generating an answer. Send a short new
-conversation to verify inference. Manage account/app limits through **Manage
-ChatGPT usage**. Requests never fall back to API billing. Sign-out and additional
-accounts are available in the same panel.
+Picking a provider or a model reads that provider's model list without
+generating an answer; Kejtu says so by the fields when the list cannot be read
+or the model is not in it. Send a short new conversation to verify inference.
+Once signed in, the account is under **Advanced**: **Manage ChatGPT usage** for
+account/app limits, sign-out and additional accounts. Requests never fall back
+to API billing.
 
-Under **Models → Advanced**, **Output tokens per model call (includes thinking)**
+Under **Advanced**, **Output tokens per model call (includes thinking)**
 sets how much room Kejtu reserves each time it asks the model. ChatGPT can generate
 more. When a call finishes, Kejtu checks the reported count before using the
 response or running its tools. An overrun shows both counts. If the count is
@@ -106,7 +110,8 @@ a draft for you to send; it does not make a model request by itself.
   Kejtu can do there in chat, open **Settings → Privacy & access**.
 - For People, reminders or personal tasks: review **Settings → Privacy & access**. Local controls and model permissions are distinct.
 
-Optional runtime installation is still part of this source preview's setup.
+The Linux packages and the source installer set up the programs for Files,
+page reading, the browser and the document tools.
 An enabled checkbox cannot install a missing browser, MCP worker or file server.
 Open **Shelf → Installed → Connections** to see your connected tools.
 
@@ -132,7 +137,7 @@ earlier day of the week to read its page, and today to come back.
 on Appearance. Choose another page from the list to change preferences or permissions. Choose **Close** to return to the
 same conversation or project, with your scroll position and draft retained.
 To work on a file, open **Projects**, choose a project, expand its module and
-choose **Conversation**. Or select the module beside the message field of an
+choose **Conversation**. Or select the module below the message field of an
 existing chat. Open **Resources** in the chat sidebar and click a file to open
 it on the right. You can edit Markdown there or mark a PDF paragraph and ask
 about it in the same conversation.
@@ -141,7 +146,8 @@ shares folders, imports personal data or enables scheduled work.
 
 ## Images and skills in a message
 
-Paste or drag PNG/JPEG images into the message box. There is no attachment button.
+Choose **Attach images** below the message box to pick PNG or JPEG files. You can
+also paste or drag images where your desktop supports it.
 Each image must be at most 1.4 MB and 4096 × 4096 pixels, with at most 32 per message.
 The **combined** images and text must also fit this conversation's saved model
 profile. The composer shows the approximate total image allowance for the current

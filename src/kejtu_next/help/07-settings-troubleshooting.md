@@ -8,7 +8,7 @@ returns to your workspace; Escape also closes it when no save or recovery is pen
 | Settings page | What you can do there |
 | --- | --- |
 | Appearance | Choose a theme, spacing, conversation text size, palette, profile pictures and activity animation. |
-| Models | Connect a model and adjust its settings. Under **Limits per message**, set the time and number of operations available for one message across conversations. |
+| Models | Connect a model and adjust its settings. Under **Advanced → Limits per message**, set the time and number of operations available for one message across conversations. |
 | Web | Choose a search provider and manage web access and search keys. |
 | Background work | Manage notebook tidy, reflection, interests and scheduled jobs. |
 | This conversation | Read notes, load earlier turns and inspect a turn. Appears when a conversation is open. |
@@ -27,17 +27,45 @@ Settings may refuse navigation while a save or recovery is pending, so a draft
 or uncertain operation cannot disappear behind another panel.
 
 During a reply, the status follows Kejtu’s current action. You might see
-**Thinking…**, **Writing…** or **Reading terminal output…**.
+**Thinking**, **Writing** or **Reading terminal output**.
 After ten seconds on the same action, its elapsed time appears beside **Stop**.
 The clock starts again when the next action begins.
 
-During long coding tasks, **Compacting context…** means the model is making
+During long coding tasks, **Compacting context** means the model is making
 room to keep working. If the provider reports only the result, you may just
 see **Context compacted**. Your original messages stay in the conversation.
 
 Quick tool calls stay on the same status line for about three seconds so you
-can read them before **Thinking…** returns. After the reply, open the message
-menu and choose **Tool activity** to inspect its recorded operations.
+can read them before **Thinking** returns. Click the status to see the work
+as it happens. Open a group, then click any operation for details.
+
+Click the thin context line under a finished reply to see how long it took
+and any available activity. Click again to fold it away. **Tool activity**
+in the message menu opens the same list, including on interrupted replies.
+Host commands appear only during their original session. If you were already
+reading the list when the reply finished, it stays in place until you
+close it. **Context details** in the menu shows the separate record of
+model requests and context use.
+
+For **Kimi**, the model capacity in Settings shows the provider’s advertised
+window. Your saved context window controls how much Kejtu can use. K3 models
+accept PNG and JPEG images. K2 models are labelled **Legacy** and may be
+unavailable to new accounts.
+
+Each tool round can send earlier material again. In **Context details**, Kimi
+can report how many input tokens it read from cache, wrote to cache and left
+uncached. Those parts add up to the request’s input. A cache hit can still cost
+money. Kejtu uses Kimi’s default five-minute cache, which refreshes on reuse.
+Kejtu sends Kimi a stable key derived from the conversation ID to help it
+reuse cached input when you reopen a chat. The ID itself stays on your device.
+The key cannot extend the cache lifetime or guarantee a hit.
+The total below the requests counts each round, including repeated input. If
+some calls omitted cache reads, the displayed percentage is a lower bound.
+
+During normal streaming you see **Thinking**. If the first update takes ten
+seconds, you see **Waiting for Kimi**. After a ten-second pause in the stream,
+Kejtu shows how long ago the last update arrived. The extra text disappears
+when updates resume. This sends no extra requests and reveals no reasoning text.
 
 In **Appearance → Conversation**, **Show your thumbnail** and **Show Kejtu’s
 thumbnail** control the pictures beside chat messages independently. Hiding your
@@ -78,10 +106,11 @@ Interrupted delivery is kept uncertain and is not counted as a completed mention
 
 ## Connect Anthropic
 
-In **Settings → Models → Anthropic**, save an API key created for a single
-workspace in the [Claude Console](https://platform.claude.com/settings/keys).
-Use **Check connection**, choose a supported Claude model, save the profile and
-select **Use for new conversations**. Existing conversations keep their model.
+In **Settings → Models**, pick **Anthropic** as the provider and save an API key
+created for a single workspace in the
+[Claude Console](https://platform.claude.com/settings/keys) in the field below.
+Anthropic is then used for new conversations; pick a Claude model. Existing
+conversations keep their model.
 The key stays in your system keyring; never paste it into a conversation.
 
 This uses Anthropic API billing, separately from a Claude subscription. Signing
@@ -94,9 +123,17 @@ same conversation controls as other providers.
 
 Check Models for the active connection, credentials, model and compatible limits.
 An endpoint may be unreachable, the key missing, or the configured input/reply
-reserve too large. Save the intended profile. Do not paste keys into chat.
+reserve too large. Pick the intended provider and model. Do not paste keys into chat.
 If a pending-operation notice is shown, use its recovery control first; do not
 repeatedly submit the same request.
+
+## Progress connection interrupted
+
+The reply can continue while the desktop reconnects. Kejtu automatically tries
+to read progress again after a brief local connection failure. If **Reconnect
+response** appears, use it to check the same reply. This keeps your draft and
+does not resend the message or repeat tool calls. Check the saved answer and
+**Tool activity** before deciding whether to send another message.
 
 ## A tool is missing or fails
 
@@ -106,8 +143,8 @@ contacting the model. If that check fails, review the connection and its
 permitted tools under **Shelf → Installed → Connections**, or choose
 **Automatic** to discuss code without running a command.
 
-If a host command is still running, open its activity label or **Shell output**
-to see recent output. After an interruption check **Tool activity** and the
+If a host command is still running, click the activity label and open the
+command to see recent output. After an interruption check **Tool activity** and the
 files before deciding whether to run it again.
 
 Check the specific feature's panel. Distinguish permission off, runtime not
@@ -144,10 +181,10 @@ response, use the pending-operation recovery control before a new intent.
 | Context window exceeded | The instructions, conversation, tool results and reserved output need more room. Narrow the request or start a conversation with a larger supported context window. |
 | Output token count exceeded the saved limit | One model call used more output tokens, including thinking, than its profile allowed. The message shows the reported count and saved limit. For a new conversation, adjust **Models → Advanced → Output tokens per model call (includes thinking)** if needed. Increasing it leaves less room for input. |
 | Missing output token count | ChatGPT finished without reporting its output usage. Kejtu could not verify the limit and stopped before running that response’s tools. Raising the limit cannot supply a missing count. |
-| Plan usage limit or rate limit | For plan usage, check **Manage ChatGPT usage** under **Models**. A rate limit means the service is temporarily limiting requests. Wait before continuing. |
+| Plan usage limit or rate limit | For plan usage, check **Manage ChatGPT usage** under **Models → Advanced**. A rate limit means the service is temporarily limiting requests. Wait before continuing. |
 | Connection or service error | A connection error means Kejtu did not receive a complete response. A service error means the provider reported a problem. Check connectivity or wait for the service to recover, then review tool activity before continuing. |
-| Sign-in or permission error | Check the selected account and workspace in **Models**. Reconnect if the service rejected the saved sign-in. |
-| Operation limit or turn deadline | **Models → Limits per message** controls the operations and time for a whole message. Each model call within that message has its own output limit. |
+| Sign-in or permission error | Check the selected account and workspace under **Models → Advanced**. Reconnect if the service rejected the saved sign-in. |
+| Operation limit or turn deadline | **Models → Advanced → Limits per message** controls the operations and time for a whole message. Each model call within that message has its own output limit. |
 
 After an interruption, check the turn’s tool activity for work that already
 finished. Follow any pending-operation recovery notice before repeating a command.
@@ -160,7 +197,7 @@ specific control to check rather than invent a diagnosis.
 
 ## A file is missing from the conversation sidebar
 
-Check the module name beside the message field. Expand **Resources** under
+Check the module name below the message field. Expand **Resources** under
 **Current module** and choose **Refresh folder** after adding a file. If the
 folder is missing or wrong, open **Projects**, choose the project, use the
 module’s edit button, check its **Resources folder** and choose **Save module**.

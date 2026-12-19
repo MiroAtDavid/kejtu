@@ -1,38 +1,63 @@
 """Stateless Responses continuation for foreground coding tasks."""
 import json
+from dataclasses import replace
 
-from .context import input_window
-from .records import Message
+from .checkpoints import compaction_limits, encrypted_bytes
+from .context import NativeCheckpoint
+from .records import Failure, Message
 from .shell_evidence import shell_replacements
 from .vision import HOST_IMAGE, projection
 from .reply_presentation import response_text
 
 
 def coding_compaction_threshold(profile):
-    if profile.provider not in ('openai', 'chatgpt') or profile.model not in (
-            'gpt-6.3-astra', 'gpt-6.2-astra', 'gpt-6.2-sol'):
-        return None
-    # Leave room for a tool result to cross the boundary before admission.
-    target = 240000 if profile.provider == 'chatgpt' else 128000
-    threshold = min(target, input_window(profile) * 4 // 5)
-    return threshold if threshold >= 1000 else None
+    return compaction_limits(profile)[0]
+
+
+def probe_envelope(message, profile):
+    """Charge the full envelope except this boundary's validated ciphertext."""
+    state, _, _ = response_text(message.reasoning, profile)
+    _, limit = compaction_limits(profile)
+    if not encrypted_bytes(state['output'], limit):
+        return message
+    for item in state['output']:
+        if item['type'] == 'compaction':
+            item['encrypted_content'] = ''
+    return replace(message, reasoning=json.dumps(state, ensure_ascii=False, separators=(',', ':')))
+
+
+def history_reply(reply, profile):
+    """Finish an oversized checkpoint at the current-turn replay boundary.
+
+    Responses omits compaction on every later user turn. Preserve the exact
+    ordered message and reasoning items in the normal bounded history store.
+    Never project a still-active batch or rewrite a malformed answer.
+    """
+    state, _, text = response_text(reply.reasoning, profile)
+    if (reply.finish_reason != 'stop' or reply.tool_calls or reply.text != text
+            or any(i['type'] == 'function_call' for i in state['output'])):
+        raise Failure('provider_state_integrity', 'The completed checkpoint does not match the answer.')
+    state['output'] = [i for i in state['output'] if i['type'] != 'compaction']
+    return replace(reply, reasoning=json.dumps(state, ensure_ascii=False, separators=(',', ':')))
 
 
 def compacted_assistant(profile, reply):
     """Keep the newest native boundary that preserves every pending function call."""
     if not reply.reasoning:
         return None
-    state, _, _ = response_text(reply.reasoning, profile)
+    state, _, text = response_text(reply.reasoning, profile)
     items = state['output']
     start = next((i for i in reversed(range(len(items))) if items[i]['type'] == 'compaction'), None)
     if start is None:
         return None
+    if not start:
+        return NativeCheckpoint('assistant', text, tool_calls=reply.tool_calls, reasoning=reply.reasoning)
     # The server may compact between parallel calls. Their outputs still
     # need the original call IDs. Preserve those pending calls intact.
     state['output'] = [item for item in items[:start] if item['type'] == 'function_call'] + items[start:]
     encoded = json.dumps(state, ensure_ascii=False, separators=(',', ':'))
     _, _, text = response_text(encoded, profile)
-    return Message('assistant', text, tool_calls=reply.tool_calls, reasoning=encoded)
+    return NativeCheckpoint('assistant', text, tool_calls=reply.tool_calls, reasoning=encoded)
 
 
 def _past_terminal(call, result):

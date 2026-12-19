@@ -5,10 +5,13 @@ never enumerates original bodies to discover changes. Embeddings are replaceable
 derived values with source hashes rechecked after asynchronous inference.
 """
 import asyncio
+from array import array
 from collections import OrderedDict
 import hashlib
 import heapq
 import json
+import logging
+import operator
 import time
 import weakref
 
@@ -116,7 +119,19 @@ CREATE TRIGGER recall_grant_delete AFTER DELETE ON memory_grants BEGIN
 END;
 '''
 
+def _finish(steps):
+    """Synchronous storage callers use the same search and ordering as live turns."""
+    while True:
+        try:
+            next(steps)
+        except StopIteration as result:
+            return result.value
+
+
 class RecallStore:
+    VECTOR_BATCH = 128
+    KEY_WINDOW = 16_384
+    YIELD_SECONDS = .012
     VECTOR_CACHE_BYTES = 32 * 1024 * 1024
 
     def __init__(self, store, embedding=None):
@@ -142,6 +157,7 @@ class RecallStore:
         self.metrics = dict(source_reads=0, segmented_sources=0, embedded_segments=0, query_embeddings=0)
         self._pool_ledger = None
         self._pool_context = None
+        self._projection_version = 0
         self._vector_pools = OrderedDict()
         self._pool_bytes = 0
         self._rankings = OrderedDict()
@@ -149,11 +165,15 @@ class RecallStore:
         # direct SQL and rolled-back writes. Nothing is added to the durable schema.
         # Other connections are covered by data_version below; source/grant epochs
         # are still checked by MemoryStore before and after every tool delivery.
-        self.db.create_function('recall_projection_changed', 0, self._clear_candidates)
+        self.db.create_function('recall_projection_changed', 0, self._projection_changed)
         for table in ('recall_segments', 'recall_vectors'):
             for event in ('INSERT', 'UPDATE', 'DELETE'):
                 self.db.execute(f'''CREATE TEMP TRIGGER recall_cache_{table}_{event}
                     AFTER {event} ON main.{table} BEGIN SELECT recall_projection_changed(); END''')
+
+    def _projection_changed(self):
+        self._projection_version += 1
+        self._clear_candidates()
 
     def _clear_candidates(self):
         self._vector_pools.clear()
@@ -168,51 +188,83 @@ class RecallStore:
             self._clear_candidates()
             self._pool_ledger, self._pool_context = weakref.ref(ledger), context
 
-    def _vectors(self, branches, ledger):
-        """Reuse only a checked eligibility predicate within this one turn view."""
-        if len(branches)>1:
-            # A later notebook/conversation lookup can reuse its own completed
-            # branch without retaining a second combined archive-sized pool.
-            for branch in branches:
-                yield from self._vectors([branch],ledger)
+    def _vector_rows(self, where, params, ledger, messages):
+        mem = self.store.memory
+        select = """SELECT s.id,v.vector FROM recall_segments s
+            JOIN recall_vectors v ON v.segment_id=s.id WHERE """
+        checked = " AND v.contract=? AND v.source_hash=s.source_hash"
+        if ledger.recall_index_size is not None and ledger.recall_index_size <= self.VECTOR_BATCH:
+            yield mem.query(ledger, select+'('+where+')'+checked, (*params, CONTRACT)).fetchall()
             return
-        key = tuple((where, tuple(params)) for where, params in branches)
-        if key in self._vector_pools:
-            self._vector_pools.move_to_end(key)
-            yield from self._vector_pools[key][0]
-            return
-        # Disjoint memory/history branches avoid SQLite's multi-index OR plan
-        # reevaluating both owners' eligibility predicates for every vector.
-        sql = ' UNION ALL '.join('''SELECT s.id,v.vector FROM recall_segments s
-            JOIN recall_vectors v ON v.segment_id=s.id WHERE ('''+where+''')
-            AND v.contract=? AND v.source_hash=s.source_hash''' for where, _ in branches)
-        params = tuple(value for _, values in branches for value in (*values, CONTRACT))
-        retained, size = [], 0
-        ceiling = self.VECTOR_CACHE_BYTES
-        cursor = self.store.memory.query(ledger, sql, params)
-        try:
-            for row in cursor:
-                if time.monotonic() >= ledger.deadline:
-                    raise Failure('timeout', 'Recall ranking reached the turn deadline.')
-                try:
-                    item = (row['id'], unpack_vector(row['vector']))
-                except ValueError:
-                    raise Failure('memory_index_unavailable', 'Invalid derived recall vector; no scan fallback ran.') from None
-                size += len(row['vector']) + 192  # Vector plus conservative per-entry overhead.
+
+        # Keep at most one window of integer keys (128 KiB). Walk message
+        # rowid ranges via the conversation index. For selective notebook
+        # queries, page by matching keys instead, so unrelated conversations
+        # never cause another materialization of note eligibility.
+        after = None
+        while True:
+            bounds, extra = ('', ()) if after is None else (' AND s.id>?', (after,))
+            if messages:
+                first = mem.query(ledger, 'SELECT min(id) FROM recall_segments'+
+                    ('' if after is None else ' WHERE id>?'), extra).fetchone()[0]
+                if first is None:
+                    return
+                after = min(first + self.KEY_WINDOW - 1, 2**63 - 1)
+                bounds, extra = ' AND s.id BETWEEN ? AND ?', (first, after)
+            # Otherwise SQLite may choose recall_source for kind alone and
+            # revisit every historical message for each successive range.
+            index = ' INDEXED BY recall_conversation' if messages else ''
+            sql = 'SELECT s.id FROM recall_segments s'+index+' WHERE ('+where+')'+bounds+' ORDER BY s.id LIMIT ?'
+            cursor = mem.query(ledger,sql,(*params,*extra,self.KEY_WINDOW))
+            try:
+                ids = array('q', (row[0] for row in cursor))
+            finally:
+                cursor.close()
+            if not ids:
+                yield ()
+            for start in range(0,len(ids),self.VECTOR_BATCH):
+                keys = ids[start:start+self.VECTOR_BATCH]
+                marks = ','.join('?' for _ in keys)
+                yield mem.query(ledger, select+'s.id IN ('+marks+')'+checked, (*keys, CONTRACT)).fetchall()
+            if not messages:
+                if len(ids) < self.KEY_WINDOW:
+                    return
+                after = ids[-1]
+
+    def _vector_batches(self, branches, ledger):
+        """Cache only a fully scanned branch for this ledger and grant."""
+        for where, params, messages in branches:
+            key = (where,tuple(params))
+            if key in self._vector_pools:
+                self._vector_pools.move_to_end(key)
+                pool = self._vector_pools[key][0]
+                for start in range(0,len(pool),self.VECTOR_BATCH):
+                    yield pool[start:start+self.VECTOR_BATCH]
+                continue
+            retained, size = [], 0
+            ceiling = self.VECTOR_CACHE_BYTES
+            for rows in self._vector_rows(where,params,ledger,messages):
+                batch = []
+                for row in rows:
+                    if time.monotonic() >= ledger.deadline:
+                        raise Failure('timeout', 'Recall ranking reached the turn deadline.')
+                    try:
+                        batch.append((row['id'], unpack_vector(row['vector'])))
+                    except ValueError:
+                        raise Failure('memory_index_unavailable', 'Invalid derived recall vector; no scan fallback ran.') from None
+                    size += len(row['vector']) + 192
                 if size <= ceiling:
-                    retained.append(item)
+                    retained.extend(batch)
                 else:
-                    retained.clear()  # Oversized pools stream exactly, without retention.
-                yield item
-        finally:
-            cursor.close()
-        # Publish only a completely read pool, never a budget-interrupted prefix.
-        if 0 < size <= ceiling and not self.db.in_transaction:
-            while self._vector_pools and (len(self._vector_pools) >= 4 or self._pool_bytes + size > ceiling):
-                _, (_, removed) = self._vector_pools.popitem(last=False)
-                self._pool_bytes -= removed
-            self._vector_pools[key] = (retained, size)
-            self._pool_bytes += size
+                    retained.clear()
+                yield batch
+            # A cancelled or stale search cannot publish a partially read pool.
+            if 0 < size <= ceiling and not self.db.in_transaction:
+                while self._vector_pools and (len(self._vector_pools) >= 4 or self._pool_bytes + size > ceiling):
+                    _, (_, removed) = self._vector_pools.popitem(last=False)
+                    self._pool_bytes -= removed
+                self._vector_pools[key] = (retained, size)
+                self._pool_bytes += size
 
     def _ranked_rows(self, pairs, ledger, score_name):
         if not pairs:
@@ -257,7 +309,7 @@ class RecallStore:
                 JOIN recall_turns t ON t.id=o.turn_id JOIN memory_grants g ON g.conversation_id=t.conversation_id
                 WHERE o.turn_id=? AND o.ordinal=? AND t.status!='running' AND g.bank_id=? AND g.enabled=1''',
                 (parts[0],int(parts[1]),snapshot.bank_id)).fetchone()
-            if row is None: return None
+            if row is None or row['name'] in ('exec','process'): return None
             body=encoded(dict(row))
             return dict(kind=kind,source_id=ident,record_id=ident,bank_id=None,conversation_id=row['conversation_id'],
                 source_hash=hashlib.sha256(body.encode()).hexdigest(),role='tool',created_at=row['created_at'],
@@ -413,7 +465,10 @@ class RecallStore:
             while len(self.queries)>128:
                 self.queries.popitem(last=False)
 
-    def _candidates(self,snapshot,args,ledger):
+    def _candidates(self, snapshot, args, ledger):
+        return _finish(self._candidate_steps(snapshot, args, ledger))
+
+    def _candidate_steps(self,snapshot,args,ledger):
         mem = self.store.memory
         self._candidate_context(snapshot, ledger)
         vector = self.queries.get(query_text(args['query']))
@@ -461,10 +516,17 @@ class RecallStore:
             membership = 'NOT EXISTS' if args['collection']=='current' else 'EXISTS'
             eligible += ' AND '+membership+'(SELECT 1 FROM historical_notes h WHERE h.record_id=r.id)'
             memory_where += ' AND '+membership+'(SELECT 1 FROM historical_notes h WHERE h.record_id=s.record_id)'
+        message_where = history_where + " AND s.kind='message'"
         if scope=='conversations':
-            history_where += " AND s.kind='message'"
-        elif scope=='tools':
-            history_where += " AND s.kind='operation'"
+            history_where = message_where
+        else:
+            # Older archives can contain command segments before the first
+            # idle sweep. Exclude them before ranking and result limits.
+            history_where += """ AND (s.kind!='operation' OR EXISTS (
+                SELECT 1 FROM history_operations o WHERE o.turn_id=substr(s.source_id,1,32)
+                AND o.ordinal=CAST(substr(s.source_id,34) AS INTEGER) AND o.name NOT IN ('exec','process')))"""
+            if scope=='tools':
+                history_where += " AND s.kind='operation'"
         if args['mode']=='current' and not (args.get('include_rejected',False) or args.get('flag')=='user-rejected'):
             eligible += ' AND NOT EXISTS(SELECT 1 FROM historical_notes h WHERE h.record_id=r.id AND h.rejected=1)'
             memory_where += ' AND NOT EXISTS(SELECT 1 FROM historical_notes h WHERE h.record_id=s.record_id AND h.rejected=1)'
@@ -487,19 +549,19 @@ class RecallStore:
         vector_memory_params=(snapshot.bank_id,snapshot.bank_id)
         if scope in ('notebook','memories'):
             where,params = memory_where,memory_params
-            branches = [(vector_memory,vector_memory_params)]
+            branches = [(vector_memory,vector_memory_params,False)]
             chronological = [(memory_where,tuple(memory_params))]
         elif scope in ('conversations','tools'):
             where,params = history_where,history_params
-            branches = [(history_where, tuple(history_params))]
+            branches = [(history_where, tuple(history_params),True)]
             chronological = [(history_where,tuple(history_params))]
         else:
             where,params = '('+memory_where+') OR ('+history_where+')',memory_params+history_params
             chronological = [(memory_where,tuple(memory_params)),(history_where,tuple(history_params))]
             # Operation receipts are keyword-only: refresh_changed never queues
             # their embeddings. Do not scan that entire archive for absent vectors.
-            branches = [(vector_memory,vector_memory_params),
-                (history_where+" AND s.kind='message'",tuple(history_params))]
+            branches = [(vector_memory,vector_memory_params,False),
+                (message_where,tuple(history_params),True)]
         where = '('+where+')'
         base_where, base_params = where, len(params)
         if any(k in args for k in ('purpose','tag','tags','thread_status','flag')):
@@ -627,23 +689,29 @@ class RecallStore:
         semantic = []
         if scope!='tools' and args['query'].strip() and args.get('order','relevance')=='relevance' and vector is not None:
             if preference_ids is not None:
-                branches = [('s.id IN ('+preference_ids+')',preference_params)]
+                branches = [('s.id IN ('+preference_ids+')',preference_params,False)]
             else:
-                branches = [(part+where[len(base_where):], (*values, *params[base_params:])) for part, values in branches]
+                branches = [(part+where[len(base_where):], (*values, *params[base_params:]), messages)
+                            for part, values, messages in branches]
             try:
                 query_vector = unpack_vector(vector)
             except ValueError:
                 raise Failure('memory_index_unavailable', 'Invalid query vector; no scan fallback ran.') from None
-            def scores():
-                for ident, values in self._vectors(branches, ledger):
+            # Keep the best (score, -id) globally, including ties across
+            # batch/branch boundaries. map uses the same float products and
+            # Python sum as similarity(), with no alternate numeric precision.
+            winners = []
+            for batch in self._vector_batches(branches, ledger):
+                for ident, values in batch:
                     if time.monotonic() >= ledger.deadline:
                         raise Failure('timeout', 'Recall ranking reached the turn deadline.')
-                    # Same float32 values and Python summation as similarity(),
-                    # without unpacking/revalidating both vectors per comparison.
-                    score = sum(x*y for x,y in zip(values,query_vector))
-                    yield -score, ident
-            winners = heapq.nsmallest(limit, scores())
-            semantic = self._ranked_rows([(-score, ident) for score, ident in winners], ledger, 'score')
+                    pair = (sum(map(operator.mul, values, query_vector)), -ident)
+                    if len(winners) < limit:
+                        heapq.heappush(winners, pair)
+                    elif pair > winners[0]:
+                        heapq.heapreplace(winners, pair)
+                yield
+            semantic = self._ranked_rows([(score, -ident) for score, ident in sorted(winners, reverse=True)], ledger, 'score')
         ranked = fuse(lexical,semantic,historical=args['mode']=='historical')
         # Similarity to the request, per candidate. Preferences use it in their
         # gate; automatic selection uses it to recognise repeated requests.
@@ -735,7 +803,7 @@ class RecallStore:
         project=getattr(snapshot,'project_id',None)
         module=getattr(snapshot,'module_id',None)
         if not project and not module:
-            return self.search(snapshot,args,ledger,maximum,**kwargs)
+            return (yield from self.search_steps(snapshot,args,ledger,maximum,**kwargs))
         stages=[]
         if module: stages.append({'module_id':module})
         if project: stages.append(dict(project_id=project,**({'_exclude_module_id':module} if module else {})))
@@ -744,7 +812,7 @@ class RecallStore:
         for filters in stages:
             remaining=args.get('limit',8)-len(seen)
             if not remaining: break
-            page=self.search(snapshot,dict(args,**filters,limit=remaining),ledger,maximum,**kwargs)
+            page=yield from self.search_steps(snapshot,dict(args,**filters,limit=remaining),ledger,maximum,**kwargs)
             if result is None:
                 result=dict(page,results=[],delivered_count=0,next_cursor=None,status='complete')
             else:
@@ -762,6 +830,9 @@ class RecallStore:
         return result
 
     def automatic(self, snapshot, args, ledger, maximum):
+        return _finish(self.automatic_steps(snapshot, args, ledger, maximum))
+
+    def automatic_steps(self, snapshot, args, ledger, maximum):
         """Two eligibility lanes, one existing automatic-recall allowance.
 
         Owner-selected defaults are handled separately. Whole preference
@@ -775,17 +846,17 @@ class RecallStore:
             _preference_question=args['_preference_question'])
         selected = []
         if strength != 'off':
-            preferences = self.search(snapshot, preference_args, ledger, maximum)
+            preferences = yield from self.search_steps(snapshot, preference_args, ledger, maximum)
             selected = preferences['results']
         complete_messages = {}
         similarity = {}
         # Look further than the room holds, so repeats collapsed below cannot
         # use up the candidates; the final fit below still enforces `maximum`.
-        ordinary = self._context_search(snapshot, dict(base, _preference_mode='exclude', limit=AUTOMATIC_POOL), ledger,
+        ordinary = yield from self._context_search(snapshot, dict(base, _preference_mode='exclude', limit=AUTOMATIC_POOL), ledger,
             4*maximum, complete_messages=complete_messages, semantic_scores=similarity)
         # Notes are ranked among notes for their share; the same exclusion keeps
         # scoped preferences behind their own gate.
-        notes = self._context_search(snapshot, dict(base, scope='notebook', limit=NOTE_SHARE,
+        notes = yield from self._context_search(snapshot, dict(base, scope='notebook', limit=NOTE_SHARE,
             _preference_mode='exclude'), ledger, maximum)
         result = dict(ordinary, results=[], delivered_count=0, next_cursor=None, status='complete')
         result.pop('reason', None)
@@ -913,7 +984,36 @@ class RecallStore:
         # removal keeps one body owner, and this grants no note-edit authority.
         return dict(item, preview=page['content'], preview_offset=0, preview_end=page['end'], complete_preference=True)
 
-    def search(self,snapshot,args,ledger,maximum,*,budget=None,complete_messages=None,semantic_scores=None):
+    def search(self, snapshot, args, ledger, maximum, **options):
+        return _finish(self.search_steps(snapshot, args, ledger, maximum, **options))
+
+    async def search_async(self, snapshot, args, ledger, maximum, *, budget=None):
+        steps = (self.automatic_steps(snapshot, args, ledger, maximum) if args.get('_automatic') else
+                 self.search_steps(snapshot, args, ledger, maximum, budget=budget))
+        started = last = time.monotonic()
+        pauses = 0
+        longest = 0.
+        try:
+            while True:
+                try:
+                    next(steps)
+                except StopIteration as result:
+                    return result.value
+                now = time.monotonic()
+                if now-last >= self.YIELD_SECONDS and not self.db.in_transaction:
+                    longest = max(longest, now-last)
+                    pauses += 1
+                    await asyncio.sleep(0)
+                    last = time.monotonic()
+        finally:
+            steps.close()
+            now = time.monotonic()
+            if now-started >= 2 or max(longest,now-last) >= .5:
+                logging.getLogger(__name__).warning(
+                    'Recall elapsed_ms=%d longest_slice_ms=%d yields=%d',
+                    round(1000*(now-started)), round(1000*max(longest,now-last)), pauses)
+
+    def search_steps(self,snapshot,args,ledger,maximum,*,budget=None,complete_messages=None,semantic_scores=None):
         mem = self.store.memory
         expand = complete_messages is None
         if complete_messages is None:
@@ -935,7 +1035,26 @@ class RecallStore:
                 if (not isinstance(value,list) or len(value)!=5 or value[0:2]!=['r',query_hash]
                         or value[3]!=snapshot.archive_epoch or type(value[4]) is not int or value[4]<0):
                     raise Failure('invalid_memory_reference','Recall cursor changed; rediscover rather than skipping results.')
-            ranked,semantic = self._candidates(snapshot,args,ledger)
+            version = (self._projection_version, mem.query(ledger, 'PRAGMA data_version').fetchone()[0])
+        candidates = self._candidate_steps(snapshot, args, ledger)
+        # Each step owns its progress handler and finishes all statements.
+        # Nothing connection-wide may stay installed while another task runs.
+        resumed = False
+        while True:
+            with mem.bounded(ledger):
+                if resumed:
+                    mem._check(snapshot,ledger)
+                    self._candidate_context(snapshot,ledger)
+                    if version != (self._projection_version, self._pool_context[1]):
+                        raise Failure('memory_source_changed', 'Recall changed during ranking. Rediscover current sources.')
+                try:
+                    next(candidates)
+                except StopIteration as result:
+                    ranked,semantic = result.value
+                    break
+            yield
+            resumed = True
+        with mem.bounded(ledger):
             ranking_hash=hashlib.sha256(encoded([(i['row']['id'],i['score']) for i in ranked]).encode()).hexdigest()
             position=0
             if args['cursor']:

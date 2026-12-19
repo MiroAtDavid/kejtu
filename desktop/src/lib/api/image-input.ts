@@ -14,9 +14,17 @@ export function nativeImageInput(): boolean {
   return isTauri();
 }
 
+export function nativeClipboardFallback(): boolean {
+  return isTauri() && /Linux/i.test(navigator.userAgent);
+}
+
+type ClipboardPaste = { kind: "text" | "image"; value: string };
+
 /** Clipboard access is requested only by an explicit paste in the composer. */
-export function clipboardImage(): Promise<string | null> {
-  return invoke("read_clipboard_image");
+export function readComposerClipboard(
+  preferText: boolean,
+): Promise<ClipboardPaste | null> {
+  return invoke("read_composer_clipboard", { preferText });
 }
 
 /** Tokens originate in an actual OS drop; callers cannot supply a file path. */

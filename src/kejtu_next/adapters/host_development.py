@@ -40,6 +40,22 @@ _ENV = {'HOME', 'USER', 'LOGNAME', 'PATH', 'LANG', 'LC_ALL', 'LC_CTYPE', 'DISPLA
 # keep command lines, hashes or paths for prediction. Unknown work stays at 10 s.
 _WAIT_MS = {'git': 3000, 'other': 10000, 'build': 30000, 'test': 45000}
 
+# A display hint, never a sanitised copy of arbitrary shell input. Only fixed
+# words can cross the inspection boundary, even for scripts and compound lines.
+_COMMAND_HINT = re.compile(
+    r'^\s*(?:[^\s;|&]*/)?(git(?: (?:status|log|diff|show|branch|rev-parse))?'
+    r'|(?:npm|pnpm|yarn)(?: (?:run )?(?:test|check|build|lint|format|dev))?'
+    r'|cargo(?: (?:test|build|fmt|check|clippy))?|python3?(?: -m (?:unittest|pytest))?'
+    r'|pytest|vitest|make|cmake|node|bash|sh|rg|grep|find|cat|sed|head|tail|ls|pwd|wc|printf|echo|sleep)'
+    r'(?=$|[\s;|&<>])')
+
+
+def _command_hint(command):
+    match = _COMMAND_HINT.match(command)
+    if match:
+        return match[1] + (' …' if command[match.end():].strip() else '')
+    return ''
+
 
 def _workload(command):
     kind = 'other'
@@ -64,6 +80,62 @@ def _workload(command):
     return kind
 
 
+# Process observations live only on commands owned by this host session.
+def _children(parent):
+    # Follow the guardian's own children. Never scan the process table, inspect
+    # arguments or include the guardian's logging activity in the measurements.
+    with Path(f'/proc/{parent}/task/{parent}/children').open('rb') as child_list:
+        return [int(pid) for pid in child_list.read(512).split()[:16]]
+
+
+def _sample(guardian):
+    pending = [(guardian, pid) for pid in _children(guardian)]
+    counters = {}
+    # Best effort for ordinary shells, pipelines and their children. Sampling
+    # cannot prove a command is stuck. Ignore inaccessible or recycled PIDs.
+    for _ in range(16):
+        if not pending:
+            break
+        parent, pid = pending.pop()
+        root = Path(f'/proc/{pid}')
+        try:
+            fields = (root / 'stat').read_bytes().rsplit(b') ', 1)[1].split()
+            if int(fields[1]) != parent:
+                continue
+            ticks = int(fields[11]) + int(fields[12])
+            counts = dict(line.split(b': ') for line in (root / 'io').read_bytes().splitlines())
+            counters[pid, fields[19]] = (ticks, int(counts[b'rchar']) + int(counts[b'wchar']))
+            pending.extend((pid, child) for child in _children(pid))
+        except (OSError, KeyError, ValueError, IndexError):
+            continue
+    return counters
+
+
+class CommandActivity:
+    def __init__(self):
+        self.at = None
+        self.sample = {}
+        self.observed = None
+
+    def observe(self, guardian):
+        now = time.monotonic()
+        # The same command may be open in chat and in the document pane.
+        if self.at is not None and now - self.at < 0.5:
+            return self.observed
+        try:
+            current = _sample(guardian)
+        except (OSError, ValueError):
+            current = {}
+        common = current.keys() & self.sample.keys()
+        self.observed = None
+        if common and self.at is not None and now - self.at <= 3:
+            cpu = any(current[key][0] > self.sample[key][0] for key in common)
+            io = any(current[key][1] > self.sample[key][1] for key in common)
+            self.observed = 'both' if cpu and io else 'cpu' if cpu else 'io' if io else 'quiet'
+        self.at, self.sample = now, current
+        return self.observed
+
+
 @dataclass
 class Command:
     guard: subprocess.Popen | None
@@ -75,6 +147,8 @@ class Command:
     workload: str = 'other'
     turn_id: str | None = None
     started: float = 0.0
+    hint: str = ''
+    activity: CommandActivity | None = None
 
     def stop(self):
         if self.guard is not None:
@@ -125,6 +199,11 @@ class Command:
         row = dict(number=self.number, status=observed['status'], elapsed_ms=elapsed,
                    exit_code=code if code is not None and code >= 0 else None,
                    signal=-code if code is not None and code < 0 else None, trimmed=False, at_limit=False)
+        if running and self.guard:
+            if self.activity is None:
+                self.activity = CommandActivity()
+            if activity := self.activity.observe(self.guard.pid):
+                row['activity'] = activity
         try:
             total, _ = self.page(0, 0)
             offset = max(0, total - _DISPLAY_TAIL)
@@ -136,6 +215,13 @@ class Command:
         text = data.decode('utf-8', 'replace').replace('\r\n', '\n').replace('\r', '\n')
         row.update(output=_DISPLAY_CONTROLS.sub('', text), trimmed=offset > 0,
                    at_limit=running and total >= MAX_LOG)
+        if running and text and not row['at_limit']:
+            try:
+                info = self.log_path.stat(follow_symlinks=False)
+                if (info.st_dev, info.st_ino) == self.log_id and info.st_size == total:
+                    row['last_output_ms'] = max(0, (time.time_ns() - info.st_mtime_ns) // 1_000_000)
+            except OSError:
+                pass  # The display copy is still valid without a timestamp.
         return row
 
     def excerpt(self, head_end, total, failed, limit):
@@ -197,10 +283,18 @@ class HostSession:
         self.logs = TemporaryDirectory(prefix='host-session-', dir=owner.state)
         self.commands = {}
         self.by_number = {}
+        self.by_operation = {}
         self.running = {}
         self.waits = _WAIT_MS.copy()
         self.turn_id = None
+        # A grant can span several turns. A new grant must never inherit them.
+        self.turn_ids = set()
         self.files = owner.source_files(owner.root)
+
+    def bind_turn(self, turn_id):
+        self.turn_id = turn_id
+        self.turn_ids.add(turn_id)
+        self.files.clear_reads()
 
     def check(self):
         if self.owner.sessions.get(self.cid) is not self:
@@ -262,6 +356,25 @@ class HostSession:
         # Do not follow unrelated launches or advance any model read cursor.
         return [c.display(self._status(c)) for c in jobs]
 
+    def describe_command(self, turn_id, item):
+        # A number can be recycled in another grant. Only an exact launch in
+        # this session can be linked to live output. No log read on expansion.
+        self.check()
+        cmd = self.by_operation.get((turn_id, item['ordinal']))
+        if not cmd:
+            return
+        observed = self._status(cmd)
+        item.update(job=dict(number=cmd.number, workload=cmd.workload), number=cmd.number,
+                    command_status=observed['status'], workload=cmd.workload)
+        if cmd.hint:
+            item['command_hint'] = cmd.hint
+        if (code := observed['exit_code']) is not None:
+            item['exit_code' if code >= 0 else 'signal'] = abs(code)
+        if observed['status'] == 'running':
+            item['elapsed_ms'] = max(0, int((time.monotonic() - cmd.started) * 1000))
+        elif 'duration_ms' in observed:
+            item['elapsed_ms'] = observed['duration_ms']
+
     async def close(self):
         for c in self.running.values():
             c.stop()
@@ -270,9 +383,12 @@ class HostSession:
         self.running.clear()
         self.commands.clear()
         self.by_number.clear()
+        self.by_operation.clear()
+        self.turn_ids.clear()
         self.logs.cleanup()
 
-    async def operation(self, name, args, allowance, budget, deadline, *, image_input=False, timing=None, prepared=None):
+    async def operation(self, name, args, allowance, budget, deadline, *, image_input=False, timing=None, prepared=None,
+                        ordinal=None):
         self.check()
         try:
             if name in SOURCE_TOOLS:
@@ -319,7 +435,7 @@ class HostSession:
             # The fixed starting folder already travels in the system message.
             # Never displace a handle or diagnostic just to echo that default.
             shell_budget = budget if cwd == self.owner.root else located
-            result = await self._shell(name, args, cwd, allowance, shell_budget, deadline, timing)
+            result = await self._shell(name, args, cwd, allowance, shell_budget, deadline, timing, ordinal)
 
         # The whole parallel batch shares one directory. A process page always
         # refers to its original launch, even if the directory no longer exists.
@@ -347,7 +463,7 @@ class HostSession:
                           if image_input else 'model_image_input_unavailable')
         return result if budget.fits(result) else dict(status='not_delivered', reason='insufficient_result_capacity')
 
-    async def _shell(self, name, args, cwd, allowance, budget, deadline, timing):
+    async def _shell(self, name, args, cwd, allowance, budget, deadline, timing, ordinal):
         batch = 'commands' in args
         if name == 'exec':
             commands = args['commands'] if batch else [args['command']]
@@ -381,6 +497,8 @@ class HostSession:
                 else:
                     try:
                         self._start(handle, command, cwd, deadline)
+                        if self.turn_id and ordinal is not None:
+                            self.by_operation[self.turn_id, ordinal + i] = self.commands[handle]
                     except OSError:
                         rows[i] = dict(status='not_executed', reason='host_spawn_failed')
         elif args['action'] == 'stop':
@@ -409,7 +527,8 @@ class HostSession:
             observed = self._status(cmd)
             part = timing['commands'][i] if timing is not None and batch else timing
             if part is not None:
-                part.update(command_number=cmd.number, command_duration_ms=observed.get('duration_ms'))
+                part.update(command_number=cmd.number, command_duration_ms=observed.get('duration_ms'),
+                            workload=cmd.workload)
 
             def fits(row):
                 return budget.fits(response(rows[:i] + [row] + rows[i+1:]))
@@ -433,7 +552,7 @@ class HostSession:
                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                      pass_fds=(log.fileno(),), start_new_session=True)
         cmd = Command(guard, log_path, (info.st_dev, info.st_ino), cwd, number=len(self.commands) + 1,
-                      workload=_workload(command), turn_id=self.turn_id, started=started)
+                      workload=_workload(command), turn_id=self.turn_id, started=started, hint=_command_hint(command))
         self.by_number[cmd.number] = cmd
         self.commands[handle] = cmd
         self.running[handle] = cmd

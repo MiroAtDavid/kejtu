@@ -1,0 +1,56 @@
+.code-surface {
+  --ke-code-keyword: light-dark(#674579, #c7a8da);
+  --ke-code-string: light-dark(#32624a, #9fc6ad);
+  --ke-code-literal: light-dark(#835822, #d8b487);
+  min-width: 0;
+  overflow: hidden;
+  height: 100%;
+}
+.code-surface > div,
+.code-surface .cm-editor {
+  height: 100%;
+}
+.code-surface .cm-editor {
+  background: transparent;
+  color: var(--ke-text-primary);
+}
+.code-surface .cm-editor.cm-focused {
+  outline: none;
+}
+.code-surface .cm-scroller {
+  overflow: auto;
+  overscroll-behavior: contain;
+  font: 13px/1.65 var(--ke-font-mono, ui-monospace, monospace);
+}
+.code-surface .cm-content {
+  padding: 8px 0;
+  caret-color: var(--ke-text-primary);
+}
+.code-surface .cm-gutters {
+  background: var(--ke-surface);
+  color: var(--ke-text-tertiary);
+  border: 0;
+  padding-right: 6px;
+}
+.code-surface .cm-lineNumbers .cm-gutterElement {
+  min-width: 2.5em;
+  font-variant-numeric: tabular-nums;
+}
+.code-surface .cm-cursor {
+  border-left-color: var(--ke-text-primary);
+}
+.code-surface .cm-editor .cm-selectionBackground,
+.code-surface .cm-editor.cm-focused .cm-selectionBackground {
+  background: color-mix(in srgb, var(--ke-text-primary) 18%, var(--ke-surface));
+}
+.code-surface .cm-panels {
+  color: var(--ke-text-primary);
+  background: var(--ke-surface);
+  font: 12px var(--ke-font-ui);
+}
+.code-surface .cm-textfield,
+.code-surface .cm-button {
+  color: inherit;
+  background: var(--ke-surface-inset);
+  border: 1px solid var(--ke-border);
+}

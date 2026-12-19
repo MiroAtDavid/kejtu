@@ -146,7 +146,7 @@ class HtmlPreview(ChromiumSession):
         self.materials = materials
         self.check_access = check_access
         self.scope = None
-        self.viewport = self.link_check = None
+        self.viewport = self.link_check = self.native_entry = None
 
     def for_chat(self, check_access):
         # Each foreground turn owns its browser. It cannot steer the user's open tab.
@@ -156,8 +156,29 @@ class HtmlPreview(ChromiumSession):
         await self._launch(self.materials.files.host.root, HELPER, offline=True)
 
     async def _stop(self):
-        self.scope = self.viewport = self.link_check = None
+        self.scope = self.viewport = self.link_check = self.native_entry = None
         await super()._stop()
+
+    def _native_asset(self, name, offset, digest):
+        # Only the desktop scheme handler pages these bytes. Pin each asset
+        # across IPC chunks and use the exact checked entry, never its parent.
+        entry_path, entry = self.native_entry
+        if (not isinstance(name, str) or not 1 <= len(name) <= 4096
+                or any(not part or part in ('.', '..') for part in name.split('/'))
+                or type(offset) is not int or not 0 <= offset < MAX_ASSET or not isinstance(digest, str)):
+            return {}
+        try:
+            asset = entry if name == entry_path else self._asset(name)
+        except (OSError, Failure):
+            return {}
+        if not asset:
+            return {}
+        mime, raw = asset
+        current = hashlib.sha256(raw).hexdigest()
+        if digest != (current if offset else '') or offset > len(raw):
+            return {}
+        return dict(mime=mime, sha256=current, size=len(raw),
+                    data=base64.b64encode(raw[offset:offset+768*1024]).decode('ascii'))
 
     def _access(self):
         if self.check_access is not None:
@@ -260,7 +281,14 @@ class HtmlPreview(ChromiumSession):
         linked = conversation_id is not None
         if linked and (course is not None or for_chat or self.check_access is not None):
             raise fail('Only the desktop can open a conversation link.')
-        action = checked_command(data, for_chat=for_chat, linked=linked)
+        native = not for_chat and self.check_access is None and isinstance(data, dict)
+        if native and data.get('action') == 'mount':
+            checked_command({**data, 'action': 'open'}, linked=linked)
+            action = 'mount'
+        elif native and data.get('action') == 'asset' and set(data) == {'action', 'name', 'offset', 'digest'}:
+            action = 'asset'
+        else:
+            action = checked_command(data, for_chat=for_chat, linked=linked)
         if not isinstance(session, str) or not re.fullmatch('[a-f0-9]{32}', session):
             raise fail('Reopen the preview.')
         owner = (('link', conversation_id) if linked else course, path, session)
@@ -269,7 +297,9 @@ class HtmlPreview(ChromiumSession):
                 if owner == self.owner:
                     await self._stop()
                 return {}
-            if action != 'open' and (owner != self.owner or self.process is None):
+            if action not in ('open', 'mount') and (owner != self.owner or (
+                    self.native_entry is not None and action not in ('check', 'asset')) or (
+                    self.native_entry is None and (self.process is None or action == 'asset'))):
                 raise fail('This preview has closed. Reopen the saved page.')
             if for_chat and action in ('click', 'scroll') and self.viewport:
                 if data['x'] >= self.viewport[0] or data['y'] >= self.viewport[1]:
@@ -277,7 +307,7 @@ class HtmlPreview(ChromiumSession):
             try:
                 async with asyncio.timeout(22):
                     entry = None
-                    if action == 'open':
+                    if action in ('open', 'mount'):
                         await self._stop()
                         if PurePosixPath(path).suffix.lower() not in ('.html', '.htm'):
                             raise fail('Choose an HTML file to preview.')
@@ -294,10 +324,16 @@ class HtmlPreview(ChromiumSession):
                                 raise fail('Choose a readable HTML file in the shared module folder.')
                             if not for_chat and hashlib.sha256(entry[1]).hexdigest() != data['sha256']:
                                 raise fail('The HTML file changed. Reload its source before previewing it.')
+                        if action == 'mount':
+                            self._access()
+                            self.native_entry = ('preview.html' if linked else path, entry)
+                            return {'entry': self.native_entry[0]}
                         await self._start()
                     self._access()
+                    if action == 'asset':
+                        return self._native_asset(data['name'], data['offset'], data['digest'])
                     if action == 'check':
-                        if self.process.returncode is not None:
+                        if not self.native_entry and self.process.returncode is not None:
                             raise fail('The local browser closed. Reopen the preview.')
                         return {}
                     command = {k: v for k, v in data.items() if k not in ('sha256', 'version_id')}

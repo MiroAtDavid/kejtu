@@ -5,7 +5,7 @@
 New desktop installations start with **Web access on** and **Tavily** selected.
 Tavily supports free, rate-limited search without a key; add an account key for
 your account's quota. Open **Settings → Web** to change the
-provider or turn access off. Supported connections include SearxNG, Brave and Tavily. Providers
+provider or turn access off. Supported connections include SearXNG, Brave and Tavily. Providers
 have their own endpoint/key requirements; enter credentials in the panel.
 In chat, Kejtu can read up to three independent links at once using the installed page reader.
 Each page keeps its own source. A link discovered on a page can be followed next. A configured search
@@ -27,13 +27,42 @@ On Linux, HTTP links to localhost or 127.0.0.1 on ports 1024–65535 except
 reuses the page tab. Opening a file from Resources, editing its source or
 typing an address keeps that tab separate.
 
-Ordinary web links in replies open in your default browser. To visit a website
-beside chat, click the globe below the message box and enter its address.
-Public pages use Web access and Kejtu’s Chromium runtime. Use Back, Forward or
-Reload in the toolbar. Escape returns to the address bar. A local app can load
-resources only from its own address and port. Switching between local and
-public pages starts a fresh session.
+Ask Kejtu to include a link in its reply. Click the **globe beside the link**
+to open the page alongside your chat. This also works for saved web sources.
+**Inspect saved source** still shows the saved copy without visiting the site.
+Clicking the public link text opens your default browser. **Shift-click**
+opens the page beside chat. To enter an address yourself, click the globe
+below the message box.
+Public pages require Web access. Use Back, Forward or Reload in the toolbar.
+While a page is open the address field shows the site's name. Click it to see
+or edit the whole address, and press Enter to go. Words typed there are looked
+up with DuckDuckGo, which receives them.
+A local app can load resources only from its own address and port. Switching
+between local and public pages starts a fresh session.
 
+On Linux, the live view displays the page directly in an isolated WebKit view.
+Click inside it to scroll, select text and copy with Ctrl+C. A right-click
+offers to copy the selection or a link. Ctrl+F finds text, Ctrl++ and Ctrl+−
+zoom, and Ctrl+0 resets the zoom. The size is kept for the pages you open
+later. Escape leaves Find or returns to the address bar. **Quote** adds
+selected text to the draft, without sending it. With nothing selected, Quote
+lets you click a part of the page instead: the part under the pointer is
+outlined, and one click adds it. A paragraph or table arrives as a quote, a
+figure as a picture. While you point, the click does not reach the page;
+Escape or Quote again stops. A site's own search box works,
+and a link meant for a new tab opens in the same tab. The live view limits
+background requests on public websites. If a site needs them, click the
+**switch button** beside Find to reopen it in isolated **Chromium**. The
+button stays lit and named while Chromium is in use; click it again to
+return. Switching either way starts a new session and loses the current page
+state.
+
+The link button inside the address field, **Add link**, puts the loaded
+page's full address in your draft. Check the
+address for private details, including any query or fragment, before sending.
+If you edited the address, press Enter to visit it or Escape to restore it.
+When you send an address on its own line, the globe beside it lets you
+reopen it from your message.
 **Show Kejtu** adds a screenshot of the visible page to the draft. Check it
 for private details before sending. You can scroll, take another screenshot
 and compare them in **Images**. Browsing alone gives the model no view of
@@ -41,8 +70,12 @@ this tab. Sites still receive your requests.
 
 The browser uses a temporary session separate from your usual browser. Closing
 the tab or leaving the chat ends it. Downloads, pop-ups, form submissions that
-use POST and live connections such as WebSockets are unavailable. If a session
-reaches its time or traffic limit, enter the address again.
+use POST, such as signing in or sending a message, and live connections such
+as WebSockets are unavailable. When a page asks for a form, link or file this
+tab does not handle, a line above the page says so and offers to open it in
+your default browser. When a page cannot be shown at all, Kejtu says why in
+its place, with **Try again** and the same offer. If a session reaches its
+time or traffic limit, enter the address again.
 
 ## Interactive browsing and other MCP connections
 
@@ -109,12 +142,6 @@ worker launch, but a blocked filesystem call may continue until it returns. If a
 finish, choose a smaller accessible folder or read-only access. Kejtu does not
 delete or automatically rebuild files or caches to make a connection work.
 
-The Windows test package includes shared Files. Enter local folder paths in this
-panel; the Browse picker is currently Linux-only. No extra installation is needed.
-Linked folders and network shares are
-not supported yet. Other connected programs and browser tools may still be
-unavailable in that build; sharing a folder does not enable them.
-
 ## Skills
 
 New desktop installations include **topic-research**, enabled and ready to use.
@@ -134,7 +161,7 @@ identifies the skill even when the source folder has a different name.
 Imported and updated skills start disabled; review them and enable deliberately.
 Kejtu can discover enabled skills. To select one yourself, type **/** or **/skill**
 in the message box, then type part of its name. Use the arrow keys and Enter,
-or click a single-line entry. The selection appears beside the message box;
+or click a single-line entry. The selection appears below the message box;
 click its name and choose **Automatic** to clear it. Escape closes the picker without sending.
 
 The built-in **kejtu-app-help** skill reads this guide without installing anything.
@@ -206,7 +233,8 @@ sign in or enter keys yourself, then enable the tools you want.
 ## Connections
 
 **Shelf → Installed → Connections** shows each connection as a card with its
-state. Open one to switch it on or off. When Browser, Spreadsheets, PDFs or
+state. Open one to switch it on or off. Spreadsheets, PDFs and Documents are
+the included GridCraft, PdfCraft and WordCraft tools. When Browser, Spreadsheets, PDFs or
 Documents is missing, its card says **Not set up**; **Set up** checks that tool
 and enables its full tool selection. It keeps existing disabled or limited choices. On Linux the setup
 uses the folders already shared in Files, with their saved read/write access;
@@ -247,17 +275,3 @@ also removes its access to your shared folders. Its Shelf page shows the folders
 it can use. If an earlier Terminal Use setting limits writing, Files lists the
 affected location under **Terminal Use read-only limits**. Choose **Use Files
 access** beside it when you want your Files setting to apply.
-
-### Windows test-build connections
-
-Availability depends on the installed test build. A missing runtime cannot be
-fixed by repeatedly changing settings. Newer prepared builds include a separate
-public-page reader and interactive browser; neither uses your personal logins.
-
-The included document tools are GridCraft (spreadsheets), PdfCraft (PDFs) and
-WordCraft (documents). On Windows these trusted apps have your Windows account's
-file and network access. Folder and read-only choices
-under Files govern Kejtu's built-in Files tools, not those document apps. Disable
-a document connection to stop Kejtu using it. Additional imported connections may
-still be unavailable in the Windows test build. Explain the actual limitation
-plainly; do not claim that a configured connection has passed a real operation.

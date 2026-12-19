@@ -3,7 +3,7 @@
 ## Open a file beside chat
 
 1. Open **Projects** in the main sidebar. It opens the project you used last; choose another one from the list beside it. On **Overview**, click a module’s name to expand it. Choose **Conversation** in that module to start a new chat linked to both the project and the module.
-2. To use the conversation you are already in, open the project selector beside the message field and choose the project and its module. The conversation sidebar shows **Current module** and a collapsible **Resources** file list.
+2. To use the conversation you are already in, open the project selector below the message field and choose the project and its module. The conversation sidebar shows **Current module** and a collapsible **Resources** file list.
 3. Expand **Resources** and click a file. It opens in a tab to the right of the conversation. If you just added a file to the module folder, use **Refresh folder**. The plus button, **New Markdown document**, opens a blank draft.
 
 Git patch files (`.patch` and `.diff`) open as read-only text. Large diffs have numbered pages. Use the arrows or enter a page number to move through the file.
@@ -18,10 +18,17 @@ The file list shows the module’s assigned folder. If the list is empty, check 
 
 Click the filename in a reply. Supported files in your module can open in
 Resources. Local picture links in the same reply open together in **Images**.
-Other accessible files, including PDFs and source text, open in a local
-preview. Opening a link alone does not send its contents to
-the model. If the file is in another checkout, ask for a link with the full
+Opening a file link does not send its contents to the model. If the file is
+in another checkout, ask for a link with the full
 path. A previous command’s working folder does not carry over to links.
+
+Logs, plain text and source files open beside chat, even without a project.
+Outside Resources the tab is read-only. Use **Find** or press Ctrl+F
+(Command+F on Mac) in the file to search. Line numbers help you refer to an
+entry in chat. Supported source languages also show syntax highlighting.
+For large files, **Previous** and **Next** move between sections. Find
+searches the current section. **Reload** reads the latest saved version.
+Choose **Pop out** to open the separate file preview.
 
 Click a local `.md` or `.markdown` link in a reply to read it beside chat,
 even without a project. Outside Resources this is a read-only preview. The
@@ -46,6 +53,15 @@ Open an HTML file in Resources for editing and multi-file pages. **Preview**
 runs the page and its local JavaScript in a separate offline browser. Styles,
 scripts and images can load from the module’s shared folder. Click the page to
 interact, use Tab to move through it, and press Escape to return to the toolbar.
+On Linux, the live view supports Ctrl+C to copy selected text and Ctrl+F to
+find text. **Quote** adds the selection to your draft without sending it. With
+nothing selected, Quote lets you click a part of the page: it arrives as a
+picture of that part with a line naming it, such as `button.primary · Save`.
+Click
+the **switch button** beside Find for Chromium compatibility mode; it stays lit
+and named **Chromium** while that mode is on, and a second click returns.
+Both modes stay offline. Switching restarts the page from the saved file.
+
 Drag the divider to try a narrower layout. After a reply, the active HTML
 preview checks for changes to the saved HTML file. Unsaved source edits stay
 intact. Use **Reload from disk** in the file menu to pick up changes to other assets.
@@ -66,8 +82,8 @@ throughout the reply. The browser closes when the reply ends.
 
 Open a Markdown file and type directly in **Write**, the formatted editor. **Preview** shows the formatted result and **Compare** shows changes against the opened document. For raw Markdown, open **Document options** (···) and choose **Edit Markdown source** or **Source and preview**.
 
-- **Ask a question.** Select text in the editor and choose **Ask Kejtu…** from the selection menu. In Preview you can also right-click a paragraph and choose **Edit paragraph…**. Both put the passage in the ordinary conversation composer. Type a question such as “What does the author mean here?” and send it. The answer appears in chat.
-- **Ask for an edit.** Select the passage the same way and send an instruction such as “Shorten this paragraph and keep the dates.” **Insert after…** targets the position after the passage. An edit Kejtu can apply updates the open draft. Check the result with **Compare** or use **Undo**. If an edit conflicts with the current draft, open **Document options → Unapplied change** to read the proposal.
+- **Ask a question.** Select text in the editor and choose **Conversation** from the selection menu. In Preview you can also right-click a paragraph; its menu adds **Edit paragraph**. Both choices put the passage in the ordinary conversation composer. Type a question such as “What does the author mean here?” and send it. The answer appears in chat.
+- **Ask for an edit.** Select the passage the same way and send an instruction such as “Shorten this paragraph and keep the dates.” **Insert after** targets the position after the passage. An edit Kejtu can apply updates the open draft. Check the result with **Compare** or use **Undo**. If an edit conflicts with the current draft, open **Document options → Unapplied change** to read the proposal.
 - **Discuss the whole draft.** Choose **Discuss document in chat** in the toolbar. If a passage is already targeted, choose **Document options → Use whole document**.
 - **Save your work.** Use **Save a Markdown copy** or Ctrl+S (⌘S on Mac), then choose an unused filename. The original stays on disk. Cancelling the chooser keeps the draft open. Save before restarting Kejtu.
 
@@ -90,7 +106,7 @@ Marking a passage gives the conversation a reference. To save a highlight in the
 
 Use **Add module** to divide work that needs its own materials or schedule. Existing modules without a project are under **Without a project** in the Projects list and **No project** in the chat selector. Project dates and breaks are optional under **Schedule**. Creating a project or module record grants no file access.
 
-Beside the message field, the project selector lets you choose a whole project or one of its modules. A saved conversation changes at once. A new chat keeps its choice through the first message. Kejtu gives accessible memories from the linked module and then the project priority. Moving a conversation leaves older memories attached to their original context.
+Below the message field, the project selector lets you choose a whole project or one of its modules. A saved conversation changes at once. A new chat keeps its choice through the first message. Kejtu gives accessible memories from the linked module and then the project priority. Moving a conversation leaves older memories attached to their original context.
 
 ## Folders and permissions
 

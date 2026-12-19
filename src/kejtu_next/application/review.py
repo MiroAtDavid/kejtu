@@ -1,10 +1,10 @@
 """Independent private notebook procedure through the shared native tool loop."""
 import hashlib
 import json
-import re
 
 from ..core.notes import intent_digest, note_arguments, operation_key
 from ..core.records import Failure, Message
+from ..core.reply_format import DSML_MARKER
 from ..core.tools import result_receipt
 from .memory import MemorySession
 from .notes import NoteSession
@@ -114,7 +114,7 @@ class IdleReview(OperationLoop):
         # disabled. A transport-level stop is not a usable closing account. Do
         # not interpret or execute these strings, retry, or undo earlier writes.
         # Keep the historical-result display in sync via review-output.json.
-        if re.search(r'</?[|｜]+DSML[|｜]+', reply.text):
+        if DSML_MARKER.search(reply.text):
             raise Failure('job_review_tool_markup',
                 'The model returned tool instructions instead of a review report. '
                 'Those printed instructions did not run; inspect earlier note outcomes separately.')

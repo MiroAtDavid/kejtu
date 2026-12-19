@@ -289,10 +289,7 @@ class BackgroundRunner:
                 raise Failure('timeout', 'Background provider exceeded its shared deadline.')
             ledger.account(reply)
             event('model_observed', dict(ordinal=ledger.calls, reply=review_observed(reply) if reviewing or researching or following else asdict(reply)))
-            ledger.accounting.observe(inputs, reply)
-            if (reply.input_tokens is not None and reply.input_tokens + definition.profile.generation_limit
-                    + definition.profile.safety_margin + 64 > definition.profile.context_limit):
-                raise Failure('observed_context_limit', 'Observed input cannot preserve the saved full reply reserve.')
+            ledger.observe_context(inputs, reply)
             fresh(snapshot)
             if procedure is not None:procedure.check_operations()
             if review is not None:

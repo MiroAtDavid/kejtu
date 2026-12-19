@@ -1,5 +1,6 @@
 """Request measurements, never a second allocator or persistent text cache."""
 from dataclasses import asdict, dataclass
+from functools import cached_property
 import hashlib
 import json
 
@@ -32,8 +33,24 @@ def identity(profile, schema):
     return digest([asdict(profile), schema, 'context-v1'])
 
 
+@dataclass(frozen=True)
+class NativeCheckpoint(Message):
+    """This turn's replacement prefix. Never reconstructed from saved history."""
+
+    @cached_property
+    def fingerprint(self):
+        # A long-lived frozen prefix is checked at every operation. Keep its
+        # exact hash on this message, never in a cache retaining old prefixes.
+        return digest(message_record(self))
+
+
 def message_ids(messages):
-    return tuple(digest(message_record(message)) for message in messages)
+    return tuple(m.fingerprint if isinstance(m, NativeCheckpoint) else digest(message_record(m))
+                 for m in messages)
+
+
+def byte_count(text):
+    return len(text) if text.isascii() else len(text.encode('utf-8'))
 
 
 def text_bound(message: Message, *, provider=None):
@@ -48,7 +65,7 @@ def text_bound(message: Message, *, provider=None):
     # provider-aware image estimate, inside the existing ledger.
     total = len(text.encode()) + 32 + sum(image_token_bound(image, provider) for image in images)
     if message.reasoning is not None:
-        total += len(message.reasoning.encode()) + 16
+        total += byte_count(message.reasoning) + 16
     for call in message.tool_calls:
         total += sum(len(value.encode()) for value in (call.id, call.name, call.arguments)) + 64
     if message.tool_call_id:
@@ -59,10 +76,33 @@ def text_bound(message: Message, *, provider=None):
 
 
 @dataclass(frozen=True)
+class CompletionEstimate:
+    message_id: str
+    tokens: int
+
+
+def deepseek_completion(reply):
+    """Estimate one exact Chat Completions assistant block, never its results.
+
+    completion_tokens already includes reasoning and generated tool arguments.
+    Re-encoding can differ (notably DSML vs JSON). Keep our full allowance for
+    frames, names and IDs, and a density floor like DSH's four-character price,
+    using UTF-8 bytes for a more conservative floor on non-ASCII output.
+    """
+    assistant = Message('assistant', reply.text, tool_calls=reply.tool_calls, reasoning=reply.reasoning)
+    generated = (len(reply.text.encode()) + len(reply.reasoning.encode())
+                 + sum(len(call.arguments.encode()) for call in reply.tool_calls))
+    framing = text_bound(assistant, provider='deepseek') - generated
+    estimate = framing + max(reply.output_tokens, (generated + 3) // 4)
+    return CompletionEstimate(digest(message_record(assistant)), estimate)
+
+
+@dataclass(frozen=True)
 class UsageAnchor:
     request_identity: str
     messages: tuple[str, ...]
     input_tokens: int
+    completion: CompletionEstimate | None = None
 
     def matches(self, request_identity, messages):
         return (request_identity == self.request_identity and len(messages) >= len(self.messages)
@@ -79,11 +119,15 @@ class RequestAccounting:
     """
     def __init__(self, profile, schema, *, counter=None, provider_first=False):
         self.profile, self.schema = profile, schema
-        self.identity = identity(profile, schema)
         self.counter = counter
         self.provider_first = provider_first
         self.anchor = None
         self.last_mode = 'unmeasured_byte_bound'
+
+    @property
+    def identity(self):
+        # Tool schemas are nested mutable mappings. Never trust a stale header.
+        return identity(self.profile, self.schema)
 
     def measure(self, messages):
         if self.counter is not None:
@@ -94,14 +138,31 @@ class RequestAccounting:
             return count
         if self.anchor and self.anchor.matches(self.identity, messages):
             delta = messages[len(self.anchor.messages):]
+            cost = self.anchor.input_tokens  # includes the cached part and tool definitions
             self.last_mode = 'provider_measured' if not delta else 'provider_anchor_plus_byte_bound'
-            return self.anchor.input_tokens + sum(text_bound(message, provider=self.profile.provider) for message in delta)
+            completion = self.anchor.completion
+            if (delta and completion and self.provider_first
+                    and digest(message_record(delta[0])) == completion.message_id):
+                self.last_mode = 'provider_io_estimate'
+                cost += completion.tokens
+                delta = delta[1:]
+            return cost + sum(text_bound(message, provider=self.profile.provider) for message in delta)
         self.last_mode = 'unmeasured_byte_bound'
         return sum(text_bound(message, provider=self.profile.provider) for message in messages) + len(json.dumps(self.schema, ensure_ascii=False).encode()) + 32
 
     def observe(self, messages, reply):
-        if type(reply.input_tokens) is int and reply.input_tokens >= 0:
-            self.anchor = UsageAnchor(self.identity, message_ids(messages), reply.input_tokens)
+        # A DeepSeek tool schema alone makes a zero-token prompt impossible.
+        deepseek_tools = self.profile.provider == 'deepseek' and bool(self.schema)
+        if type(reply.input_tokens) is int and reply.input_tokens >= (1 if deepseek_tools else 0):
+            # DeepSeek with tools replays the assistant's full reasoning. Other
+            # transports may omit it or carry opaque state instead. A validated
+            # counter always wins; never calibrate from a truncated response.
+            completion = None
+            if (deepseek_tools and self.provider_first and self.counter is None
+                    and reply.finish_reason == 'tool_calls' and reply.tool_calls
+                    and type(reply.output_tokens) is int and 0 < reply.output_tokens <= self.profile.generation_limit):
+                completion = deepseek_completion(reply)
+            self.anchor = UsageAnchor(self.identity, message_ids(messages), reply.input_tokens, completion)
         else:
             # Never substitute cumulative usage or completion usage for input.
             self.anchor = None

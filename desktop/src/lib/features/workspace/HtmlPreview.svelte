@@ -1,5 +1,7 @@
 <script lang="ts">
   import { getContext, onMount } from "svelte";
+  import NativePage from "./NativePage.svelte";
+  import { nativePages } from "./native-page";
   import { imageBytes } from "$lib/features/chat/images";
   import {
     PREVIEW_CHAT,
@@ -13,6 +15,8 @@
     type ShowPreview,
   } from "./html-preview";
 
+  export let live = nativePages();
+  let page: NativePage;
   export let courseId = "";
   export let file = "";
   export let sha256 = "";
@@ -25,6 +29,7 @@
     navigation: boolean,
   ) => void = () => {};
   export let onFailure: (cause: unknown) => void = () => {};
+  export let onPointing: (on: boolean) => void = () => {};
 
   const showInChat = getContext<ShowPreview | undefined>(PREVIEW_CHAT);
   let surface: HTMLCanvasElement;
@@ -82,6 +87,7 @@
     onReady(ready());
   }
   export function navigate(event: PreviewEvent) {
+    if (live) return page?.navigate(event) ?? false;
     if (!browserUrl || stopped || failed || sharing) return false;
     onReady(false);
     error = "";
@@ -268,7 +274,11 @@
     event.stopPropagation();
     send({ action: "key", key: [...modifiers, event.key].join("+") });
   }
-  export async function share() {
+  export function find() {
+    if (live) void page?.startFind();
+  }
+  export async function share(quote = false) {
+    if (live) return page?.share(quote);
     if (!ready() || !showInChat || stopped || !visible) return;
     const displayed = shown;
     sharing = true;
@@ -320,6 +330,7 @@
   }
 
   onMount(() => {
+    if (live) return;
     request = browserUrl
       ? browserSession()
       : previewSession(courseId, file, link);
@@ -347,34 +358,50 @@
   });
 </script>
 
-<div class="preview" bind:this={container}>
-  <canvas
-    bind:this={surface}
-    tabindex="0"
-    aria-label={browserUrl
-      ? "Web page. Press Escape to return to the address bar."
-      : "Interactive HTML preview. Press Escape to return to the toolbar."}
-    on:pointerdown={(event) => pointer(event, "down")}
-    on:pointerup={(event) => pointer(event, "up")}
-    on:pointermove={(event) => pointer(event, "move")}
-    on:lostpointercapture={(event) => {
-      if (dragging) {
-        dragging = false;
-        send({
-          action: "pointer",
-          phase: "up",
-          ...point(event.clientX, event.clientY),
-        });
-      }
-    }}
-    on:wheel|nonpassive={wheel}
-    on:keydown={keyboard}
-  ></canvas>
-  {#if error}<p role="alert" class="notice">{error}</p>
-  {:else if !shown}<p role="status" class="notice">
-      {browserUrl ? "Opening page…" : "Opening preview…"}
-    </p>{/if}
-</div>
+{#if live}
+  <NativePage
+    bind:this={page}
+    {courseId}
+    {file}
+    {sha256}
+    {link}
+    {browserUrl}
+    {visible}
+    {onLocation}
+    {onReady}
+    {onFailure}
+    {onPointing}
+  />
+{:else}
+  <div class="preview" bind:this={container}>
+    <canvas
+      bind:this={surface}
+      tabindex="0"
+      aria-label={browserUrl
+        ? "Web page. Press Escape to return to the address bar."
+        : "Interactive HTML preview. Press Escape to return to the toolbar."}
+      on:pointerdown={(event) => pointer(event, "down")}
+      on:pointerup={(event) => pointer(event, "up")}
+      on:pointermove={(event) => pointer(event, "move")}
+      on:lostpointercapture={(event) => {
+        if (dragging) {
+          dragging = false;
+          send({
+            action: "pointer",
+            phase: "up",
+            ...point(event.clientX, event.clientY),
+          });
+        }
+      }}
+      on:wheel|nonpassive={wheel}
+      on:keydown={keyboard}
+    ></canvas>
+    {#if error}<p role="alert" class="notice">{error}</p>
+    {:else if !shown}<p role="status" class="notice">
+        {browserUrl ? "Opening page…" : "Opening preview…"}
+      </p>{/if}
+  </div>
+{/if}
 
 <style>
   .preview {

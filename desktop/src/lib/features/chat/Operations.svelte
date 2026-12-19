@@ -379,13 +379,15 @@
             ownerBusy={ownerBusy || limitsBusy}
             bind:busy={profileBusy}
             onChanged={onModelsChanged}
-          />
-          <div class="subsection">
-            <Execution
-              ownerBusy={ownerBusy || profileBusy}
-              bind:busy={limitsBusy}
-            />
-          </div>
+          >
+            <!-- The limits per message live under the page's Advanced part. -->
+            <svelte:fragment slot="limits">
+              <Execution
+                ownerBusy={ownerBusy || profileBusy}
+                bind:busy={limitsBusy}
+              />
+            </svelte:fragment>
+          </Models>
         </div>
       {/if}
 

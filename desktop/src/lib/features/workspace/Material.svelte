@@ -14,19 +14,17 @@
   import MaterialFiles from "./MaterialFiles.svelte";
   import { materialPortal } from "./material-portal";
   import type { Source } from "./workspace";
-  import CommandOutput from "../development/CommandOutput.svelte";
   import {
     reorderDocuments,
     type OpenDocument,
     type ChatPane,
-    type ShellLink,
   } from "./document-tabs";
   import type { DocumentDockBounds } from "./document-dock";
+  export let docked = false;
   export let dockBounds: DocumentDockBounds | null = null;
   export let onDocumentsChange: (count: number) => void = () => {};
   export let courseId: string;
   export let conversationId = "";
-  export let shellRevision = "";
   export let courseTitle = "";
   export let fileSidebar: HTMLElement | null = null;
   export let folder: string | null = null;
@@ -154,15 +152,12 @@
     pageConversation = conversationId;
     linkedPage = null;
   }
-  $: discardOtherPreviews(conversationId, shellRevision);
-  function discardOtherPreviews(conversation: string, revision: string) {
+  $: discardOtherPreviews(conversationId);
+  function discardOtherPreviews(conversation: string) {
     const stale = documents.filter(
       (doc) =>
         (doc.chat !== undefined && doc.chat !== conversation) ||
-        (doc.preview && doc.preview.conversation !== conversation) ||
-        (doc.shell &&
-          (doc.shell.conversation !== conversation ||
-            doc.shell.revision !== revision)),
+        (doc.preview && doc.preview.conversation !== conversation),
     );
     if (!stale.length) return;
     const ids = new Set(stale.map((doc) => doc.id));
@@ -189,29 +184,6 @@
         pane.kind === "browser" && !!pane.visit,
       );
     }
-    void tick().then(revealTab);
-    return true;
-  }
-  export function openShell(link: ShellLink) {
-    if (
-      changing ||
-      !conversationId ||
-      link.conversation !== conversationId ||
-      !shellRevision ||
-      link.revision !== shellRevision
-    )
-      return false;
-    const existing = documents.find((doc) => doc.shell);
-    if (existing) {
-      patch(existing.id, { shell: link });
-      selectTab(existing.id);
-    } else
-      addDocument({
-        kind: "shell",
-        file: "",
-        label: "Shell output",
-        shell: link,
-      });
     void tick().then(revealTab);
     return true;
   }
@@ -462,7 +434,6 @@
 <div
   class="workspace docked"
   class:with-preview={!!selectedDocument?.preview ||
-    !!selectedDocument?.shell ||
     selectedDocument?.chat !== undefined}
   style={dockStyle}
 >
@@ -577,18 +548,16 @@
             />
           {/key}
         {:else if doc.kind === "browser"}
-          {#if active && conversationId === doc.chat}
+          <!-- Settings covers the dock, but the chat and its page are still
+               open. Hide the view without replaying a visit on return. -->
+          {#if (active || docked) && conversationId === doc.chat}
             <BrowserPane
               {busy}
-              {visible}
+              visible={visible && active}
               visitLink={doc.visit}
               onManual={() => keepTab(doc.id)}
               onVisit={() => patch(doc.id, { visit: undefined })}
             />
-          {/if}
-        {:else if doc.shell}
-          {#if active && visible && conversationId === doc.shell.conversation && shellRevision === doc.shell.revision}
-            {#key doc.shell}<CommandOutput link={doc.shell} />{/key}
           {/if}
         {:else if doc.preview}
           {#if active && visible && conversationId === doc.preview.conversation}

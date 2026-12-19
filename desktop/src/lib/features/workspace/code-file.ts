@@ -4,6 +4,7 @@ import { workspaceRequest } from "./workspace";
 
 export type CodeView = {
   selection(): { text: string; first: number; last: number } | null;
+  find(): void;
   measure(): void;
   destroy(): void;
 };
@@ -18,6 +19,7 @@ export async function loadCodeEditor(): Promise<
     selected: (value: boolean) => void,
     save: () => void,
     discuss: () => void,
+    options?: { firstLine: number; label: string },
   ) => CodeView
 > {
   return (await import(/* @vite-ignore */ codeBundle)).createCodeEditor;

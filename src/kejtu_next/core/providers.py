@@ -23,6 +23,8 @@ DEEPSEEK = ThinkingPolicy('deepseek', (False, True, 'low', 'medium', 'high', 'ma
 EFFORT = ThinkingPolicy('effort', ('low', 'high', 'max'), 'high')
 ALWAYS = ThinkingPolicy('always', (True,), True)
 PRESERVED = ThinkingPolicy('preserved', (True, False), True)
+KIMI_K3 = ('kimi-k3.1-pro', 'kimi-k3.1-pro-highspeed', 'kimi-k3')
+KIMI_K2 = (('kimi-k2.7-code', ALWAYS), ('kimi-k2.7-code-highspeed', ALWAYS), ('kimi-k2.6', PRESERVED))
 OPENAI = ThinkingPolicy('responses', ('low', 'medium', 'high', 'xhigh', 'max'), 'medium')
 ANTHROPIC = ThinkingPolicy('anthropic', ('low', 'medium', 'high', 'xhigh', 'max'), 'medium')
 OPENAI_LUNA = ThinkingPolicy('responses', (False, 'low', 'medium', 'high', 'xhigh', 'max'), 'medium')
@@ -30,6 +32,20 @@ RESPONSES_MODELS = (
     ('gpt-6.3-astra', OPENAI), ('gpt-6.2-sol', OPENAI), ('gpt-6.2-astra', OPENAI),
     ('gpt-6.1-sol', OPENAI), ('gpt-6-astra', OPENAI), ('gpt-6-luna', OPENAI_LUNA),
 )
+
+
+@dataclass(frozen=True)
+class ResponsesCompaction:
+    """Explicit connection and model opt-in. Sharing an adapter is insufficient."""
+    target: int
+    models: frozenset[str]
+    state_bytes: int
+
+
+OPENAI_COMPACTING_MODELS = frozenset(('gpt-6.3-astra', 'gpt-6.2-astra', 'gpt-6.2-sol'))
+# The Responses input schema's encrypted_content maxLength for ASCII
+# ciphertext. A local aggregate ceiling, not a promise of service acceptance.
+OPENAI_CHECKPOINT_BYTES = 100 * 1024 * 1024
 
 
 @dataclass(frozen=True)
@@ -47,6 +63,13 @@ class Provider:
     rejects_context_overflow: bool = False
     reasoning_state_format: str = 'completed_reasoning_v1'
     subscription: bool = False
+    compaction: ResponsesCompaction | None = None
+    uses_cache_scope: bool = False
+
+    def compaction_for(self, model):
+        if self.transport == 'responses' and self.compaction and model in self.compaction.models:
+            return self.compaction
+        return None
 
     @property
     def requires_key(self):
@@ -86,10 +109,18 @@ class Provider:
     def settings_descriptor(self):
         def options(policy):
             return ['on' if v is True else 'off' if v is False else v for v in policy.options]
+        def model_option(name, policy):
+            option = dict(model=name, thinking_options=options(policy))
+            if self.id == 'kimi':
+                # Advertised capacity is informational. Only the saved profile
+                # decides how much history to send, including on old K2 chats.
+                option.update(context_window=1048576 if name in KIMI_K3 else 262144,
+                              legacy=name not in KIMI_K3)
+            return option
         return dict(id=self.id, label=self.label, credential_required=self.requires_key,
                     editable_endpoint=self.transport == 'ollama', keep_loaded=self.transport == 'ollama',
                     thinking_options=options(self.thinking),
-                    models=[dict(model=name, thinking_options=options(policy)) for name, policy in self.models])
+                    models=[model_option(name, policy) for name, policy in self.models])
 
 
 PROVIDERS = MappingProxyType({p.id: p for p in (
@@ -101,15 +132,14 @@ PROVIDERS = MappingProxyType({p.id: p for p in (
              reasoning_state_format='deepseek_completed_reasoning_v1'),
     Provider('kimi', 'Kimi', 'https://api.moonshot.ai/v1', 'chat_completions',
              'kimi-k3.1-pro', 65536, 16384, EFFORT,
-             models=(('kimi-k3.1-pro', EFFORT), ('kimi-k3.1-pro-highspeed', EFFORT),
-                     ('kimi-k3', EFFORT), ('kimi-k2.7-code', ALWAYS),
-                     ('kimi-k2.7-code-highspeed', ALWAYS), ('kimi-k2.6', PRESERVED)),
-             preserve_reasoning=True, rejects_context_overflow=True),
+             models=tuple((name, EFFORT) for name in KIMI_K3) + KIMI_K2,
+             preserve_reasoning=True, rejects_context_overflow=True, uses_cache_scope=True),
     Provider('openai', 'OpenAI', 'https://api.openai.com/v1', 'responses',
              'gpt-6.1-sol', 65536, 16384, OPENAI,
              models=RESPONSES_MODELS,
              preserve_reasoning=True, rejects_context_overflow=True,
-             reasoning_state_format='openai_responses_v1'),
+             reasoning_state_format='openai_responses_v1',
+             compaction=ResponsesCompaction(128000, OPENAI_COMPACTING_MODELS, OPENAI_CHECKPOINT_BYTES)),
     Provider('anthropic', 'Anthropic', 'https://api.anthropic.com/v1', 'anthropic',
              'claude-opus-5-5', 65536, 16384, ANTHROPIC,
              models=tuple((name, ANTHROPIC) for name in (
@@ -120,7 +150,8 @@ PROVIDERS = MappingProxyType({p.id: p for p in (
              'gpt-6.1-sol', 240000, 16384, OPENAI,
              models=RESPONSES_MODELS,
              preserve_reasoning=True, rejects_context_overflow=True,
-             reasoning_state_format='chatgpt_responses_v1', subscription=True),
+             reasoning_state_format='chatgpt_responses_v1', subscription=True, uses_cache_scope=True,
+             compaction=ResponsesCompaction(240000, OPENAI_COMPACTING_MODELS, OPENAI_CHECKPOINT_BYTES)),
 )})
 
 
