@@ -15,10 +15,10 @@ reused; failed attempts are not automatically retried.
 Provider credentials belong in Settings and use the supported credential store.
 Keys of connections you add are kept in the same system keyring; a connection saved
 by an earlier version keeps its key in the settings file until you import it again.
-ChatGPT sign-in tokens are kept separately in owner-only files inside the private
-application state, and refreshed when needed. Treat state backups as private too.
-They are never stored in browser storage or the source release.
-Do not put secrets in prompts, profiles committed to Git or shared examples.
+Kejtu keeps ChatGPT sign-in tokens in private files that only your account can
+read. It refreshes them when needed and keeps them out of browser storage.
+Keep secrets out of prompts, shared examples and files you commit to Git.
+
 Folder sharing, connection/tool permissions and source access limit what tools
 can read or change. Sharing a parent folder does not expose Kejtu’s private
 archive, launch settings, backups or logs. Project Resources applies the same
@@ -63,9 +63,8 @@ The published LongMemEval development result concerns a specific history-only
 test. It is not a measure of every feature, a reliability guarantee or evidence
 that a newly configured local model behaves identically.
 
-## Keep results inspectable
+## What to back up
 
-Review meaningful changes and source links. Back up your archive and shared
-working files; they are separate stores. The source distribution must not contain
-personal archives, credentials or private test data. This manual is part of the
-application source and contains no personal installation state.
+Back up your Kejtu archive to save your conversations. If you share a folder
+with Kejtu, back up that folder separately. Restoring your archive won’t
+restore files in the folder. Keep both backups private.

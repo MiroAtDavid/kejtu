@@ -5027,11 +5027,11 @@
       "source_sha256": "b6e9b5333d40c09bca9d6611b624f05b54d64028e6c105afb10ef4cec14b5d22"
     },
     "src/kejtu_next/help/08-privacy-limits.md": {
-      "bytes": 4169,
+      "bytes": 3990,
       "mode": "100644",
-      "sha256": "31bbce28c9f9f693fbb95a7a6c0c04b34ae297be7c673121c844c3a797d87f69",
+      "sha256": "cdbb63dc830e0987761ceff409d4b73031aec18dcbc1c30115fa9e92a5d15d99",
       "source": "src/kejtu_next/help/08-privacy-limits.md",
-      "source_sha256": "31bbce28c9f9f693fbb95a7a6c0c04b34ae297be7c673121c844c3a797d87f69"
+      "source_sha256": "cdbb63dc830e0987761ceff409d4b73031aec18dcbc1c30115fa9e92a5d15d99"
     },
     "src/kejtu_next/help/09-coding.md": {
       "bytes": 10377,
@@ -5359,9 +5359,9 @@
   "inclusion_manifest_sha256": "aa7ce6afba3ffce9b2546cd9a7ea710c7724a57e5fa5107e6d3750c681a45222",
   "kind": "linux-source-x86_64",
   "schema": 1,
-  "source_commit": "ee962d50dd9f964d3df3b73eb52728504a49bd8c",
-  "source_date_epoch": 1798304446,
-  "source_tree": "40286f958d0e784abf15a0b5a39fcb015de75b03",
+  "source_commit": "bfc6453ae72454a9b50d9adb66b05d77b509b94c",
+  "source_date_epoch": 1798306019,
+  "source_tree": "20952b74ea399af2e7b9dc0bf5c107a4a4b7724d",
   "transformations": {
     "desktop/package-lock.json": {
       "unreachable_package_entries_removed": 84
