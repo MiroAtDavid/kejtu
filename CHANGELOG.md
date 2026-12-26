@@ -2,13 +2,49 @@
 
 ## 0.1.10
 
-- **Tasks** can be shown as a **List**, a **Timeline** or a **Board**, and Kejtu remembers your choice. Timeline hangs each task on its due date with the time reserved in Calendar. Board gives each project or module a column.
-- Kejtu can show pictures in a finished reply, such as a screenshot you sent earlier. To find a picture, mention the conversation, the date or words you sent with it.
-- **GreenPT EU** is a new provider in **Settings → Models**, with GLM 5.3 Flash and GLM 5.3 through its EU-only endpoint. **GPT-6.1 Terra** can be chosen for OpenAI and the ChatGPT plan.
-- Tables in replies, research findings and documents keep words whole. A table that is too wide scrolls sideways.
-- With the **Development** skill, GPT-6.3 Astra, GPT-6.2 Astra and GPT-6.2 Sol use more of the saved context window before older steps are compacted.
-- **Help → Coding and Bash** walks through building a small page beside chat, then fixing and testing a bug.
-- The first start after the update moves your archive to format 46 and saves a backup of it first. Kejtu 0.1.9 and older cannot open the updated archive.
+### Three ways to see your tasks
+
+Switch between **List**, **Timeline** and **Board** in **Tasks**. Kejtu remembers your choice on this computer.
+
+**Timeline** brings deadlines and work sessions together. The bars under each date show the time booked in **Calendar** for the tasks in view.
+
+In the exhibition below, the frames and hooks need to be ordered by Monday 28 December. The dot on Sunday shows when you’ve set aside time to place the order.
+
+[![Exhibition timeline showing the work leading up to opening night, from 26 December to 6 January](docs/images/kejtu-tasks-timeline.png)](docs/images/kejtu-tasks-timeline.png)
+
+**Board** gives each project a column. Choose one project and each module gets its own column. Here the same 42 tasks are grouped under **Opening night**, **Planning** and **Catalogue**.
+
+[![Exhibition board with 23 tasks for Opening night, 3 for Planning and 16 for Catalogue](docs/images/kejtu-tasks-board.png)](docs/images/kejtu-tasks-board.png)
+
+### Pictures in replies
+
+> Show me the screenshot I sent with the gallery measurements.
+
+Mention the chat, the date or a few words you sent with a picture. Kejtu searches the text around the attachment. With access to the original message, it can show the picture in a reply without sending it back to the model.
+
+Click the picture to zoom in or browse the other images beside chat.
+
+### More model choices
+
+- **GreenPT EU** is now in **Settings → Models**. It connects to **GLM 5.3 Flash** and **GLM 5.3** through GreenPT’s EU-only endpoint. Kejtu shows which models your key can use.
+- **GPT-6.1 Terra** is available through the OpenAI API and the ChatGPT plan.
+
+### Coding with Kejtu
+
+What can you read on a 20-minute train ride? The new walkthrough in **Help → Coding and Bash** shows you how to build a page that filters your reading list by the time you have. Try it beside chat, write a test that catches a missing article, then fix the filter.
+
+With the **Development** skill, GPT-6.3 Astra, GPT-6.2 Astra and GPT-6.2 Sol can keep more steps in context before compacting earlier work. Kejtu takes your saved context window and the growth of recent requests into account, leaving room for the reply.
+
+### Smaller changes
+
+- Tables in replies, research findings and documents keep words whole. If a table is wider than the page, you can scroll it sideways.
+- In **Tool calls**, **Projects** replaces **University**, even in older conversations.
+- Tasks linked directly to a project now appear under **No module** instead of **Whole project**.
+- The provider list in **Advanced jobs** now shows the correct names for OpenAI, Anthropic and the ChatGPT plan.
+
+### Before you update
+
+The first time you open Kejtu after updating the Linux app, it backs up your archive, then upgrades it to format 46. **Kejtu 0.1.9 and earlier cannot open the upgraded archive.** [Keep the backup in case you need to go back.](docs/install.md#updates-and-backups)
 
 ## 0.1.9
 

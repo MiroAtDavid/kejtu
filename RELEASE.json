@@ -15,11 +15,11 @@
       "sha256": "409583b77b411d32bca7ad1d57f4118a9328be9570f63be66273c17d82b5171f"
     },
     "CHANGELOG.md": {
-      "bytes": 7025,
+      "bytes": 8850,
       "mode": "100644",
-      "sha256": "a8cc106e2ec6df29d6797b00b3182d2b2ce086e92f94d30674b6108987ae2da6",
+      "sha256": "6afb91ddedf12f262af6fa9b3993ece1bcb4baeb06d1685f277d50235f9a35d2",
       "source": "CHANGELOG.md",
-      "source_sha256": "a8cc106e2ec6df29d6797b00b3182d2b2ce086e92f94d30674b6108987ae2da6"
+      "source_sha256": "6afb91ddedf12f262af6fa9b3993ece1bcb4baeb06d1685f277d50235f9a35d2"
     },
     "CREDITS.md": {
       "bytes": 2845,
@@ -3192,6 +3192,20 @@
       "source": "docs/images/kejtu-project-workspace.png",
       "source_sha256": "500700a7512cbdc0d56eec2772de63595089c3a6d49553028f9099cca6a31e67"
     },
+    "docs/images/kejtu-tasks-board.png": {
+      "bytes": 122136,
+      "mode": "100644",
+      "sha256": "e7270a482fa358d4f908fa2151f2efd8c65ecf8e467e3c652a5781212b53409f",
+      "source": "docs/images/kejtu-tasks-board.png",
+      "source_sha256": "e7270a482fa358d4f908fa2151f2efd8c65ecf8e467e3c652a5781212b53409f"
+    },
+    "docs/images/kejtu-tasks-timeline.png": {
+      "bytes": 162859,
+      "mode": "100644",
+      "sha256": "5f3a2515214fbd4739617ef2aa1d17b2f654366c8d418676baadb22bdfd4a779",
+      "source": "docs/images/kejtu-tasks-timeline.png",
+      "source_sha256": "5f3a2515214fbd4739617ef2aa1d17b2f654366c8d418676baadb22bdfd4a779"
+    },
     "docs/install-from-source.md": {
       "bytes": 11092,
       "mode": "100644",
@@ -5342,12 +5356,12 @@
       "source_sha256": "a2f3c7e97a8072d0a64fd6fdf9ba46b9ae2b0a0850732916a6e8d0e2df15bc04"
     }
   },
-  "inclusion_manifest_sha256": "6e8a48617daee034019b0e1d11c223ee6045f5b8b0e19ed8f91b5972313678b5",
+  "inclusion_manifest_sha256": "aa7ce6afba3ffce9b2546cd9a7ea710c7724a57e5fa5107e6d3750c681a45222",
   "kind": "linux-source-x86_64",
   "schema": 1,
-  "source_commit": "02eb0070c2fd66b4a99ee339c029bc0f318a3b82",
-  "source_date_epoch": 1798296955,
-  "source_tree": "ea0fcb16d5e321cd14a5fc50000c9aeae62395de",
+  "source_commit": "ee962d50dd9f964d3df3b73eb52728504a49bd8c",
+  "source_date_epoch": 1798304446,
+  "source_tree": "40286f958d0e784abf15a0b5a39fcb015de75b03",
   "transformations": {
     "desktop/package-lock.json": {
       "unreachable_package_entries_removed": 84
