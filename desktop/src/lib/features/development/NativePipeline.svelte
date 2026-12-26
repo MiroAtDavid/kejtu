@@ -213,7 +213,12 @@
   let draftModule = "";
   import WorkspaceView from "$lib/features/workspace/WorkspaceView.svelte";
   import Icon from "$lib/design/Icon.svelte";
-  import { OPEN_GALLERY, type OpenGallery } from "$lib/features/chat/images";
+  import {
+    OPEN_GALLERY,
+    REPLY_IMAGE,
+    type ReplyImageReader,
+    type OpenGallery,
+  } from "$lib/features/chat/images";
   import { linkedGallery } from "$lib/features/chat/linked-gallery";
   import type { ChatPane } from "$lib/features/workspace/document-tabs";
   import ChatFileViewer from "$lib/features/chat/ChatFileViewer.svelte";
@@ -1293,6 +1298,24 @@
         bodyLoading = { ...bodyLoading, [ref.body_id]: false };
     }
   }
+
+  setContext<ReplyImageReader>(REPLY_IMAGE, async (turnId, reference) => {
+    const scope = selected,
+      token = generation;
+    const result = await request("reply.image", {
+      conversation_id: scope,
+      turn_id: turnId,
+      reference,
+    });
+    if (destroyed || token !== generation || scope !== selected)
+      throw new Error("This conversation is no longer open.");
+    if (
+      reference.startsWith("visual:") &&
+      "visual:" + result.sha256 !== reference
+    )
+      throw new Error("This picture has changed.");
+    return "data:" + result.mime_type + ";base64," + result.data;
+  });
 
   const loadImage: ImageReader = async (turnId, bodyId, source, image) => {
     const scope = selected,

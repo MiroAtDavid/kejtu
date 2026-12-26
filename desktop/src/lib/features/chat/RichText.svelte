@@ -9,6 +9,15 @@
   import type { WebSourceSummary } from "$lib/api/wire.generated";
   import SourceLink from "./SourceLink.svelte";
   import ReplyImage from "./ReplyImage.svelte";
+  import ImageGallery from "./ImageGallery.svelte";
+  import {
+    REPLY_IMAGE,
+    REGISTER_PICTURE,
+    isPictureRef,
+    type GalleryImage,
+    type ReplyImageReader,
+    type RegisterPicture,
+  } from "./images";
   import CodeBlock from "./CodeBlock.svelte";
   import Diagram from "$lib/features/replies/Diagram.svelte";
   import Math from "$lib/features/replies/Math.svelte";
@@ -20,6 +29,34 @@
     complete = true,
     turnId = "",
   }: { source: string; complete?: boolean; turnId?: string } = $props();
+  // Only actual Markdown image nodes register. Examples inside code blocks
+  // and ordinary links never cause reads. Group pictures like user attachments.
+  const readPicture = getContext<ReplyImageReader | undefined>(REPLY_IMAGE);
+  let pictures = $state.raw<GalleryImage[]>([]);
+  const registered = new Map<symbol, GalleryImage>();
+  function updatePictures() {
+    pictures = Array.from(
+      new Map(
+        Array.from(registered.values(), (image) => [image.id, image]),
+      ).values(),
+    ).slice(0, 32);
+  }
+  setContext<RegisterPicture>(REGISTER_PICTURE, (reference, caption) => {
+    const id = turnId;
+    if (!readPicture || !complete || !/^[a-f0-9]{32}$/.test(id))
+      return () => {};
+    const key = Symbol();
+    registered.set(key, {
+      id: id + ":" + reference,
+      caption,
+      load: () => readPicture(id, reference),
+    });
+    updatePictures();
+    return () => {
+      registered.delete(key);
+      updatePictures();
+    };
+  });
   const charts = $derived(
     complete ? chartBlocks(source) : new Map<string, string | null>(),
   );
@@ -97,7 +134,9 @@
     {renderers}
     {extensions}
     sanitizeUrl={(value) =>
-      webUrl(value) ?? (openFile && localFilePath(value) ? value : "")}
+      isPictureRef(value)
+        ? value
+        : (webUrl(value) ?? (openFile && localFilePath(value) ? value : ""))}
     sanitizeAttributes={() => ({})}
-  />
+  />{#if pictures.length}<ImageGallery images={pictures} />{/if}
 </div>

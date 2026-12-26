@@ -9,10 +9,14 @@ See the [installation guide](docs/install.md).
 Use the commands below for a source checkout, a separately selected archive,
 or recovery from a saved pre-upgrade backup.
 
-The current archive schema is **45**. The upgrade command accepts known Kejtu
-schemas **16–44** and preserves existing records while adding the missing schema
-structures. A matching schema 45 archive returns `already_current` without an
-upgrade. Schema 45 adds a per-request cache usage table. Existing requests keep
+The current archive schema is **46**. The upgrade command accepts known Kejtu
+schemas **16–45** and preserves existing records while adding the missing schema
+structures. A matching schema 46 archive returns `already_current` without an
+upgrade. Schema 46 adds attachment locations and images shared in replies.
+The first open after upgrade refreshes search entries for image messages
+without changing originals or sending images to a model.
+
+Schema 45 adds a per-request cache usage table. Existing requests keep
 their original input and output totals and have unknown cache usage. The older
 companion application's `companion.sqlite3` is a different archive format.
 
@@ -50,7 +54,7 @@ A repeated upgrade command validates a current archive and returns
 
 ## Restore a pre-upgrade backup
 
-The restore command accepts prepared backups from schemas **16–44**. Keep the
+The restore command accepts prepared backups from schemas **16–45**. Keep the
 original backup and matching older runtime. Restoration creates a separate
 archive; it does not downgrade or overwrite the running installation.
 

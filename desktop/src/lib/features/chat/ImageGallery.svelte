@@ -103,6 +103,7 @@
       <div class="tile" class:current={index === current}>
         <ImageTile
           {index}
+          caption={image.caption}
           {compact}
           current={index === current}
           src={image.src ?? urls[image.id] ?? ""}

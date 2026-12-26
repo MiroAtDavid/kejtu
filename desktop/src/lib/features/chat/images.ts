@@ -1,6 +1,24 @@
 /** Only explicit inline PNG/JPEG bytes. Never load a path or remote URL. */
 import type { ImageAttachment, Results } from "$lib/api/wire.generated";
 import type { Readable } from "svelte/store";
+export const REPLY_IMAGE = Symbol("reply-image");
+export type ReplyImageReader = (
+  turnId: string,
+  reference: string,
+) => Promise<string>;
+export const REGISTER_PICTURE = Symbol("register-reply-picture");
+export type RegisterPicture = (
+  reference: string,
+  caption: string,
+) => () => void;
+export function isPictureRef(value: string | undefined): value is string {
+  return (
+    !!value &&
+    /^(?:attachment:(?:[0-9a-f]{32}|current):(?:[0-9]|[12][0-9]|3[01])|visual:[0-9a-f]{64})$/.test(
+      value,
+    )
+  );
+}
 export const OPEN_GALLERY = Symbol("open-gallery");
 export type GalleryLink = {
   images: Readable<GalleryImage[]>;
@@ -15,6 +33,7 @@ export type VisibleBody = Results["body.read"] &
 export type GalleryImage = {
   id: string;
   src?: string;
+  caption?: string;
   width?: number;
   height?: number;
   load?: () => Promise<string>;

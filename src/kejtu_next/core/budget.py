@@ -57,6 +57,7 @@ class Ledger:
     with_history: bool = False
     sql_steps: int = 0
     payload_bytes: int = 0
+    image_bytes: int = field(default=0, init=False)
     history_policy: HistoryPolicy | None = None
     with_memory: bool = False
     with_notes: bool = False
@@ -294,6 +295,19 @@ class Ledger:
                 'This lookup exceeded its database-work allowance; no partial ranking was delivered.')
         if self._review_work_depth and self.sql_steps > self.sql_limit - self.sql_continuation_reserve:
             raise Failure('review_sql_limit', 'Tool work ended to preserve source checks and the private report.')
+
+    @property
+    def image_limit(self):
+        # Allow at least two maximum-sized attachments with base64 overhead.
+        # This is local source IO only. Provider fit, time, SQL and tool limits
+        # stay on the same ledger and are never replenished by another search.
+        from .vision import MAX_IMAGE_BYTES
+        return max(self.payload_limit, 2 * (4 * ((MAX_IMAGE_BYTES + 2) // 3) + 65536))
+
+    def spend_image(self, amount):
+        if amount < 0 or self.image_bytes + amount > self.image_limit:
+            raise Failure('image_read_limit', 'Image read allowance exhausted. No more images were read.')
+        self.image_bytes += amount
 
     def spend_payload(self, amount: int) -> None:
         if amount < 0:

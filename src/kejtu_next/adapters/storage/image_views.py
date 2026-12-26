@@ -1,7 +1,7 @@
 """Read-only attachment views over immutable user messages; no second store.
 
 Prose pages use offsets in their explicit presentation, never in the encoded
-original. Original body.read, model input, search indexes and saved bytes remain
+original. Original body.read, model input and saved bytes remain
 unchanged. Image reads recheck scope, source identity and exact original pixels.
 """
 from collections import OrderedDict

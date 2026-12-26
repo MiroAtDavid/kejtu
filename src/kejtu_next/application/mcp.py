@@ -230,12 +230,27 @@ class McpSession:
         # The original JSON and its byte paging are independent of this view.
         value = self.receipts.load(result_id, self.tid)
         self.server(value['server'],value['tool'])
-        self.ledger.spend_payload(value['bytes'])
+        # Only validated, typed PNG/JPEG data and exact SDK mirrors count as
+        # media. All JSON structure and text stay on the ordinary read budget.
+        measured = []
+        foreground = not (self.ledger.web_only or self.ledger.notebook_only)
         try:
             projected=result_projection(json.loads(value['body']),
-                enabled=supported(self.ledger.profile.provider,self.ledger.profile.model),image_index=image_index)
+                enabled=supported(self.ledger.profile.provider,self.ledger.profile.model),
+                image_index=image_index, charge_images=measured.append if foreground else None)
         except ValueError as error:
+            self.ledger.spend_payload(value['bytes'])
             return dict(domain='mcp',status='not_delivered',reason='image_unavailable',result_id=result_id,recovery=str(error))
+        media = sum(measured)
+        self.ledger.spend_payload(value['bytes'] - media)
+        if media:
+            try:
+                self.ledger.spend_image(media)
+            except Failure as error:
+                if error.code != 'image_read_limit':
+                    raise
+                return dict(domain='mcp', status='not_delivered', reason=error.code, result_id=result_id,
+                            recovery='The result is saved. Image reads are limited for this turn. Do not repeat the action.')
         if projected is None:
             return None
         content,images,total=projected

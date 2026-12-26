@@ -6,6 +6,7 @@
   import ConnectionResults from "$lib/features/settings/ConnectionResults.svelte";
   import WebSources from "$lib/features/web/WebSources.svelte";
   import {
+    activityToolName,
     duration,
     groupActivity,
     groupLabel,
@@ -173,7 +174,12 @@
                   />
                 {/key}
               {:else}
-                <p><code>{row.name}</code> · {receipt(row, live)}</p>
+                <p>
+                  <code>{activityToolName(row.name)}</code> · {receipt(
+                    row,
+                    live,
+                  )}
+                </p>
               {/if}
             </div>
           </ActivityFold>

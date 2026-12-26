@@ -5,7 +5,7 @@ from dataclasses import replace
 from datetime import datetime, timezone
 
 from ..core.budget import Ledger
-from ..core.coding_context import coding_compaction_threshold, history_reply
+from ..core.coding_context import coding_compaction_threshold, expected_step_growth, history_reply
 from ..core.context import NativeCheckpoint, RequestAccounting, byte_count, request_schema
 from ..core.providers import provider
 from ..core.records import Failure, Message, Reply, Turn, message_byte_limit
@@ -163,7 +163,8 @@ class TurnService:
                 # The connection may also drop before the first item arrives.
                 # The estimate can justify withholding a duplicate request, but
                 # it cannot establish that the provider actually compacted.
-                threshold = coding_compaction_threshold(request.profile) if request.coding_compaction else None
+                threshold = (coding_compaction_threshold(request.profile, request.compaction_growth)
+                             if request.coding_compaction else None)
                 if (threshold and ledger.input_estimate >= threshold
                         and error.connection_cause in ('stream_eof', 'timeout', 'reset', 'aborted', 'remote_closed')):
                     raise Failure(error.code, f'{error.detail} The input estimate reached the compaction '
@@ -405,7 +406,19 @@ class TurnService:
                             request = replace(request, messages=tuple(m for m in request.messages if m not in withdrawn))
                     return request
 
+                # Freeze the estimate for this whole turn, including reconnects.
+                # Don't consult optional diagnostics on ineligible or summary calls.
+                growth = None
+
                 async def call_model(turn_id, ledger, request, *, phase='answer'):
+                    nonlocal growth
+                    if request.coding_compaction:
+                        if growth is None:
+                            growth = expected_step_growth(request.profile, self.store.recent_input_growth(turn_id))
+                            record_diagnostic(self.store, turn_id, dict(kind='compaction_policy',
+                                expected_step_growth=growth,
+                                compact_threshold=coding_compaction_threshold(request.profile, growth)))
+                        request = replace(request, compaction_growth=growth)
                     reply = await self._call(turn_id, ledger, request, phase=phase, prepare=prepare_call,
                                              conversation_id=conversation_id)
                     check_access()

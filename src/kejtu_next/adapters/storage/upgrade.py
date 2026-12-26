@@ -1,6 +1,6 @@
 """Offline replacement-store upgrades for an explicitly selected, closed archive.
 
-Only known replacement schema 16 through 44 -> 45 transitions are supported. The old
+Only known replacement schema 16 through 45 -> 46 transitions are supported. The old
 companion archive is a different product and is never opened by this operation.
 Original configuration artifacts stay immutable; this schema-only upgrade does
 not grant model task access to existing conversations.
@@ -15,6 +15,7 @@ import sqlite3
 from ...core.note_fields import tag_key, usable_topic
 from ...core.records import Failure
 from .locking import acquire_owner_lock
+from .attachments import IMAGE_SCHEMA, prepare_upgrade
 from .sqlite import APPLICATION_ID, ATTEMPT_CACHE_SCHEMA, SCHEMA, SCHEMA_VERSION
 from .tasks import TASK_SCHEMA, TASK_ACCESS_SCHEMA
 from .jobs import JOB_SCHEMA
@@ -61,6 +62,8 @@ def _expected(version):
     with closing(sqlite3.connect(':memory:')) as db:
         _functions(db)
         schema = SCHEMA if version >= 21 else SCHEMA.replace(NOTES_SCHEMA, FOREGROUND_NOTES_SCHEMA)
+        if version < 46:
+            schema = schema.removesuffix(IMAGE_SCHEMA)
         if version < 45:
             schema = schema.removesuffix(ATTEMPT_CACHE_SCHEMA)
         if version < 44:
@@ -154,10 +157,10 @@ def _matches_schema(db, version):
     if actual == expected:
         return True
     # The opt-in worker retired in 7c20312 left its nine tables and four
-    # indexes on some v44 stores. Preserve them in place, including on v45
+    # indexes on some v44 stores. Preserve them in place, including on v45/v46
     # backup checks. Match every core definition and the exact sorted SQLite
     # definitions from tests/fixtures/retired-coding-schema.sql.
-    if version not in (44, 45):
+    if version not in (44, 45, 46):
         return False
     core = {(row[0], row[1]) for row in expected}
     if [row for row in actual if (row[0], row[1]) in core] != expected:
@@ -290,7 +293,7 @@ def upgrade_store(directory, expected_id, backup_directory, *, checkpoint=None):
     a hook used by product operations. Retrying a completed upgrade is read-only.
     No recovery/upgrade operation repeats model or task effects.
     """
-    if SCHEMA_VERSION != 45:
+    if SCHEMA_VERSION != 46:
         raise Failure('upgrade_version', 'This upgrade must be reviewed for the current schema.')
     checkpoint = checkpoint or (lambda phase: None)
     backup_directory = Path(backup_directory).absolute()
@@ -356,8 +359,9 @@ def upgrade_store(directory, expected_id, backup_directory, *, checkpoint=None):
                          + (REMINDER_ACCESS_SCHEMA if version < 22 else '')
                          + (DELIVERY_SCHEMA if version < 23 else '')
                          + (PEOPLE_SCHEMA if version < 24 else '') + (TITLE_SCHEMA if version < 25 else '') + (EXCHANGE_SCHEMA if version < 26 else '') + (WEB_SCHEMA if version < 27 else '') + (WEB_USAGE_SCHEMA if version < 28 else '') + (IMPORT_SCHEMA if version < 29 else '') + (EXECUTION_SCHEMA if version < 30 else '') + (HISTORICAL_NOTES_SCHEMA if version < 31 else '') + (MCP_SCHEMA if version < 33 else '') + (SKILL_SCHEMA if version < 34 else '') + (CARE_SCHEMA if version < 35 else '') + (RESEARCH_SCHEMA if version < 37 else '') + (BACKGROUND_MCP_SCHEMA if version < 38 else '') + (PLANNER_SCHEMA if version < 39 else '') + (INTEREST_SCHEMA if version < 40 else '') + (REMINDER_CHAT_SCHEMA if version < 41 else '') + (REMINDER_ATTENTION_SCHEMA if version < 42 else '') + (SKILL_REMOVAL_SCHEMA + SHELF_SCHEMA if version < 44 else '')
-                         + ATTEMPT_CACHE_SCHEMA)
+                         + (ATTEMPT_CACHE_SCHEMA if version < 45 else '') + IMAGE_SCHEMA)
             _statements(db, additions)
+            prepare_upgrade(db)
             if version == 42:
                 # Preserve every admission, dependency and reply receipt. Only
                 # completed unused offers may have a second admission later.

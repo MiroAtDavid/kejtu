@@ -841,6 +841,9 @@ class NativeApplication:
                 page = list(items[start:start + size])
                 more = start + size < len(items)
             return {'items': page, 'next_cursor': self._cursor(scope, start + size) if more else None}
+        if operation == 'reply.image':
+            return self.store.reply_image(self._id(args['conversation_id']), self._id(args['turn_id']),
+                                          args['reference'])
         if operation == 'body.image':
             return self.store.image_read(self._id(args['conversation_id']), self._id(args['turn_id']),
                 self._id(args['body_id']), args['index'], args['source_sha256'])

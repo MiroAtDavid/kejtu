@@ -1,5 +1,6 @@
 """One granted memory view shared by foreground turns and private review runs."""
 from ..core.records import Failure
+from ..core.vision import search_text
 from ..ports.memory import MemoryPort
 
 
@@ -33,8 +34,10 @@ class MemorySession:
     async def automatic(self, query, maximum):
         if not self.snapshot.hybrid or maximum < 512:
             return None
-        question = query
-        query = self.port.automatic_query(self.snapshot,query,self.ledger)
+        question = search_text(query)
+        if not question.strip():
+            return None
+        query = self.port.automatic_query(self.snapshot,question,self.ledger)
         await self.prepare(query)
         result = await self.search(dict(query=query,mode='current',cursor='',
             _automatic=True,_preference_question=question),maximum)

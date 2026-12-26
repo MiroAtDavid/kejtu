@@ -4,12 +4,15 @@ from dataclasses import asdict
 from datetime import datetime, timezone
 import hashlib
 import json
+import logging
 import os
 from pathlib import Path
 import sqlite3
 import time
 import uuid
 
+from . import attachments
+from .attachments import BODY_CHUNK_BYTES
 from .locking import acquire_owner_lock
 from .reply_presentation import restore as restore_reply_presentation
 from ...core.budget import Ledger, message_cost
@@ -26,6 +29,7 @@ from .onboarding import Onboarding
 from .history import HISTORY_SCHEMA, HistoryStore
 from .command_history import maintain_commands
 from .image_views import ImageViews
+from .reply_images import ReplyImages
 from .memory import MEMORY_SCHEMA, MemoryStore
 from .notes import NOTES_SCHEMA, NoteStore
 from .note_removal import REMOVAL_SCHEMA, NoteRemovalStore
@@ -58,8 +62,7 @@ from .conversation_import import IMPORT_SCHEMA, imported, require_writable
 from .historical_notes import HISTORICAL_NOTES_SCHEMA, HistoricalNotes
 
 APPLICATION_ID = 0x4B4A5232
-SCHEMA_VERSION = 45
-BODY_CHUNK_BYTES = 32768
+SCHEMA_VERSION = 46
 
 ATTEMPT_CACHE_SCHEMA = '''
 CREATE TABLE model_attempt_cache(turn_id TEXT NOT NULL, ordinal INTEGER NOT NULL,
@@ -103,7 +106,7 @@ CREATE TABLE provider_states(turn_id TEXT PRIMARY KEY REFERENCES turns(id),
  format TEXT NOT NULL, binding_sha256 TEXT NOT NULL);
 CREATE INDEX unfinished_attempts ON model_attempts(state) WHERE state='reserved';
 CREATE INDEX unfinished_reference_reads ON reference_reads(state) WHERE state='started';
-''' + HISTORY_SCHEMA + MEMORY_SCHEMA + NOTES_SCHEMA + REMOVAL_SCHEMA + RECALL_SCHEMA + NOTE_METADATA_SCHEMA + TASK_SCHEMA + TASK_ACCESS_SCHEMA + JOB_SCHEMA + REMINDER_SCHEMA + REMINDER_ACCESS_SCHEMA + DELIVERY_SCHEMA + PEOPLE_SCHEMA + TITLE_SCHEMA + EXCHANGE_SCHEMA + WEB_SCHEMA + WEB_USAGE_SCHEMA + IMPORT_SCHEMA + EXECUTION_SCHEMA + HISTORICAL_NOTES_SCHEMA + MCP_SCHEMA + SKILL_SCHEMA + CARE_SCHEMA + RESEARCH_SCHEMA + BACKGROUND_MCP_SCHEMA + PLANNER_SCHEMA + INTEREST_SCHEMA + REMINDER_CHAT_SCHEMA + REMINDER_ATTENTION_SCHEMA + SKILL_REMOVAL_SCHEMA + SHELF_SCHEMA + ATTEMPT_CACHE_SCHEMA
+''' + HISTORY_SCHEMA + MEMORY_SCHEMA + NOTES_SCHEMA + REMOVAL_SCHEMA + RECALL_SCHEMA + NOTE_METADATA_SCHEMA + TASK_SCHEMA + TASK_ACCESS_SCHEMA + JOB_SCHEMA + REMINDER_SCHEMA + REMINDER_ACCESS_SCHEMA + DELIVERY_SCHEMA + PEOPLE_SCHEMA + TITLE_SCHEMA + EXCHANGE_SCHEMA + WEB_SCHEMA + WEB_USAGE_SCHEMA + IMPORT_SCHEMA + EXECUTION_SCHEMA + HISTORICAL_NOTES_SCHEMA + MCP_SCHEMA + SKILL_SCHEMA + CARE_SCHEMA + RESEARCH_SCHEMA + BACKGROUND_MCP_SCHEMA + PLANNER_SCHEMA + INTEREST_SCHEMA + REMINDER_CHAT_SCHEMA + REMINDER_ATTENTION_SCHEMA + SKILL_REMOVAL_SCHEMA + SHELF_SCHEMA + ATTEMPT_CACHE_SCHEMA + attachments.IMAGE_SCHEMA
 
 
 def stamp() -> str:
@@ -180,6 +183,7 @@ class SqliteStore:
             self.onboarding = Onboarding(self)
             self._history = HistoryStore(self)
             self._images = ImageViews(self)
+            self._reply_images = ReplyImages(self)
             self.memory = MemoryStore(self)
             self.historical_notes = HistoricalNotes(self)
             self.recall = RecallStore(self)
@@ -214,6 +218,7 @@ class SqliteStore:
                 self.db.execute("UPDATE reference_reads SET state='interrupted' WHERE state='started'")
                 self.db.execute("UPDATE mcp_calls SET status='uncertain' WHERE status='started'")
                 self.db.execute("UPDATE background_mcp_calls SET status='uncertain' WHERE status='started'")
+                attachments.refresh_legacy(self.db)
                 self._history.recover()
                 self.jobs.recover(stamp())
                 self.interests.recover()
@@ -257,6 +262,8 @@ class SqliteStore:
         self.db.executemany('INSERT INTO artifact_chunks VALUES(?,?,?)',
             ((ident, start // BODY_CHUNK_BYTES, hashlib.sha256(digest.encode() + raw[start:start + BODY_CHUNK_BYTES]).hexdigest())
              for start in range(0, len(raw), BODY_CHUNK_BYTES)))
+        if kind == 'user_message':
+            attachments.register(self.db, ident, body, digest)
         return ident
 
     def _body(self, ident: str | None) -> str | None:
@@ -666,6 +673,36 @@ class SqliteStore:
                     (turn_id, json.dumps(dict(kind='cache_write', ordinal=call_number,
                                              tokens=reply.cache_write_tokens))))
 
+    def recent_input_growth(self, turn_id: str) -> list[int]:
+        """Only comparable, measured steps from this chat's last 20 completed replies."""
+        turn = self._row(turn_id)
+        # Bound the indexed turn selection before visiting diagnostic records.
+        # Excluded exchanges, different profiles and replaced prefixes cannot
+        # influence the next turn. No prompt or tool payload is loaded.
+        query = """
+            SELECT json_extract(e.record,'$.input_tokens') - json_extract(e.record,'$.previous_input_tokens')
+            FROM (SELECT id, conversation_id, answer_id FROM recall_turns
+                  WHERE conversation_id=? AND sequence<? AND status='completed'
+                  ORDER BY sequence DESC LIMIT 20) t
+            CROSS JOIN conversations c ON c.id=t.conversation_id
+            CROSS JOIN provider_states p ON p.turn_id=t.id AND p.answer_id=t.answer_id AND p.config_id=c.config_id
+            CROSS JOIN context_events e ON e.turn_id=t.id
+            WHERE json_valid(e.record) AND json_extract(e.record,'$.kind')='request_comparison'
+              AND json_extract(e.record,'$.phase')='answer'
+              AND json_extract(e.record,'$.previous_ordinal')+1=json_extract(e.record,'$.ordinal')
+              AND json_extract(e.record,'$.prefix_match')=1 AND json_extract(e.record,'$.has_compaction')=0
+              AND json_extract(e.record,'$.tools_match')=1 AND json_extract(e.record,'$.settings_match')=1
+              AND json_type(e.record,'$.input_tokens')='integer'
+              AND json_type(e.record,'$.previous_input_tokens')='integer'
+              AND json_extract(e.record,'$.previous_input_tokens')>=0
+            """
+        try:
+            return [row[0] for row in self.db.execute(query, (turn['conversation_id'], turn['sequence']))]
+        except sqlite3.OperationalError:
+            # Optional measurements must not block an otherwise admissible turn.
+            logging.getLogger(__name__).warning('Input growth unavailable. Using the profile window alone.')
+            return []
+
     def context_event(self, turn_id: str, record: dict) -> None:
         with self.db:
             self.db.execute('INSERT INTO context_events(turn_id,record) VALUES(?,?)',
@@ -842,6 +879,7 @@ class SqliteStore:
 
     def prepare_operation(self, snapshot, ordinal, result):
         self._history.prepared(snapshot, ordinal, result)
+        self._reply_images.prepare(snapshot.turn_id, ordinal, result)
 
     def submit_operation(self, snapshot, ordinal):
         self._history.submitted(snapshot, ordinal)
@@ -881,6 +919,7 @@ class SqliteStore:
             self.db.execute('UPDATE turns SET answer_id=?,partial_id=?,status=?,reason=?,detail=?,input_tokens=?,output_tokens=?,finish_reason=?,finished_at=? WHERE id=?',
                 (answer, partial, status, reason, detail, *totals, reply.finish_reason if reply else None, stamp(), turn_id))
             self._history.finish(self._row(turn_id), reply)
+            self._reply_images.finish(turn_id, reply.text if answer else None)
             self.interests.finish(turn_id)
             self.reminder_attention.finish(turn_id, status)
             self.db.execute("UPDATE history_operations SET state='failed',result=? WHERE turn_id=? AND state='started' AND name!='write_note'",
@@ -1089,8 +1128,47 @@ class SqliteStore:
     def body_view(self, conversation_id, turn_id, body_id, offset, maximum):
         return self._images.page(conversation_id, turn_id, body_id, offset, maximum)
 
+    def reply_image(self, conversation_id, turn_id, reference):
+        return self._reply_images.read(conversation_id, turn_id, reference)
+
     def image_read(self, conversation_id, turn_id, body_id, index, source_sha256):
         return self._images.image(conversation_id, turn_id, body_id, index, source_sha256)
+
+    def verified_range(self, row, body_id, offset, maximum, *, ledger=None, image=False, extent=None):
+        # The caller owns visibility and source identity. The same block checks
+        # back the transcript, search previews and explicit attachment reads.
+        total = row['bytes']
+        with self.db.blobopen('artifact_payloads', 'body', row['payload_rowid'], readonly=True) as blob:
+            if len(blob) != total:
+                raise Failure('store_integrity', 'Visible body extent does not match its envelope.')
+            lo, hi, boundaries = extent or (0, total, {})
+            if not 0 <= lo <= offset <= hi <= total or maximum < 0:
+                raise Failure('store_integrity', 'Invalid source extent.')
+            end = min(hi, offset + maximum)
+            chunks = []
+            first = max(lo, offset // BODY_CHUNK_BYTES * BODY_CHUNK_BYTES)
+            stop = min(hi, ((end + BODY_CHUNK_BYTES - 1) // BODY_CHUNK_BYTES) * BODY_CHUNK_BYTES)
+            # An image is indivisible. Refuse before consuming any of it so a
+            # smaller picture can still fit the remaining media allowance.
+            if ledger is not None:
+                debit = ledger.spend_image if image else ledger.spend_payload
+                debit(stop - first)
+            for start, finish in attachments.block_parts(first, stop):
+                blob.seek(start)
+                chunk = blob.read(finish - start)
+                if start % BODY_CHUNK_BYTES or (finish < total and finish % BODY_CHUNK_BYTES):
+                    expected = boundaries.get(str(start))
+                else:
+                    if ledger is not None:
+                        ledger.spend_sql()
+                    saved = self.db.execute('SELECT sha256 FROM artifact_chunks WHERE artifact_id=? AND ordinal=?',
+                        (body_id, start // BODY_CHUNK_BYTES)).fetchone()
+                    expected = saved[0] if saved else None
+                if hashlib.sha256(row['sha256'].encode() + chunk).hexdigest() != expected:
+                    raise Failure('store_integrity', 'Visible body integrity verification failed.')
+                chunks.append(chunk[max(0, offset - start):min(len(chunk), end - start)])
+            raw = b''.join(chunks)
+        return raw
 
     def body_page(self, conversation_id: str, turn_id: str, body_id: str,
                   offset: int, maximum: int) -> dict:
@@ -1106,20 +1184,7 @@ class SqliteStore:
         total = row['bytes']
         if offset > total:
             raise Failure('invalid_request', 'Visible body offset exceeds the exact body extent.')
-        with self.db.blobopen('artifact_payloads', 'body', row['payload_rowid'], readonly=True) as blob:
-            if len(blob) != total:
-                raise Failure('store_integrity', 'Visible body extent does not match its envelope.')
-            end = min(total, offset + maximum)
-            chunks = []
-            for start in range(offset // BODY_CHUNK_BYTES * BODY_CHUNK_BYTES, end, BODY_CHUNK_BYTES):
-                blob.seek(start)
-                chunk = blob.read(min(BODY_CHUNK_BYTES, total - start))
-                saved = self.db.execute('SELECT sha256 FROM artifact_chunks WHERE artifact_id=? AND ordinal=?',
-                    (body_id, start // BODY_CHUNK_BYTES)).fetchone()
-                if saved is None or hashlib.sha256(row['sha256'].encode() + chunk).hexdigest() != saved['sha256']:
-                    raise Failure('store_integrity', 'Visible body integrity verification failed.')
-                chunks.append(chunk[max(0, offset - start):min(len(chunk), end - start)])
-            raw = b''.join(chunks)
+        raw = self.verified_range(row, body_id, offset, maximum)
         if offset < total and raw and raw[0] & 0xC0 == 0x80:
             raise Failure('invalid_request', 'Visible body offset is not a UTF-8 boundary.')
         while raw:

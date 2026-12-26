@@ -9,6 +9,7 @@ import type {
 /** What a supplier answered when asked for its models. */
 export type ModelList = {
   models: string[];
+  hasMore: boolean;
   choices: { model: string; label: string }[];
 };
 // Every provider is offered, always in this order. A plan comes before the
@@ -18,6 +19,7 @@ const ORDER: Provider[] = [
   "openai",
   "deepseek",
   "kimi",
+  "greenpt",
   "anthropic",
   "ollama",
 ];
@@ -102,15 +104,24 @@ export function modelOptions(
   return all.map((model) => {
     const choice = list?.choices.find((item) => item.model === model);
     const option = descriptor.models.find((item) => item.model === model);
-    // A plan lists what the account may use. Without that list all are offered.
+    // A GreenPT plan key can list Flash alone. A partial inventory is
+    // insufficient to rule out the other model.
     const absent =
-      descriptor.id === "chatgpt" && !!list?.choices.length && !choice;
+      (descriptor.id === "chatgpt" && !!list?.choices.length && !choice) ||
+      (descriptor.id === "greenpt" &&
+        !!list &&
+        !list.hasMore &&
+        !list.models.includes(model));
     return {
       model,
       label:
         (choice?.label ?? model) +
         (option?.legacy ? " · Legacy" : "") +
-        (absent ? " · Not in this account’s model list" : ""),
+        (absent
+          ? descriptor.id === "greenpt"
+            ? " · Unavailable with this key"
+            : " · Not in this account’s model list"
+          : ""),
       disabled: absent && model !== profile.model,
     };
   });

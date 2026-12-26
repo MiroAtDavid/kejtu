@@ -487,6 +487,8 @@ class MemoryStore:
             if snapshot.hybrid and isinstance(value,list) and value and value[0] in ('h','o'):
                 return self.store.recall.read_message(snapshot,value,
                     dict(args,max_bytes=min(args['max_bytes'],maximum)),ledger)
+            if 'image_index' in args:
+                raise Failure('memory_unavailable', 'Only conversation attachments have an image index.')
             if (not isinstance(value, list) or len(value) != 5 or value[0] not in ('m', 'p', 's', 'n','d')
                     or value[1] not in ('current', 'historical')
                     or any(not isinstance(v, str) or not re.fullmatch('[0-9a-f]{32}', v) for v in value[2:4])

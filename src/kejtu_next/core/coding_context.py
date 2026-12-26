@@ -3,15 +3,22 @@ import json
 from dataclasses import replace
 
 from .checkpoints import compaction_limits, encrypted_bytes
-from .context import NativeCheckpoint
+from .context import NativeCheckpoint, input_window
 from .records import Failure, Message
 from .shell_evidence import shell_replacements
 from .vision import HOST_IMAGE, projection
 from .reply_presentation import response_text
 
 
-def coding_compaction_threshold(profile):
-    return compaction_limits(profile)[0]
+def expected_step_growth(profile, steps):
+    """Nearest-rank p95 of measured input growth. Never count estimated bytes."""
+    room = input_window(profile)
+    samples = sorted(step for step in steps if type(step) is int and 0 <= step <= room - 1000)
+    return samples[(95 * len(samples) - 1) // 100] if samples else 0
+
+
+def coding_compaction_threshold(profile, growth=0):
+    return compaction_limits(profile, growth)[0]
 
 
 def probe_envelope(message, profile):

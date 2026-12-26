@@ -191,11 +191,16 @@
     troubleFor = id;
     try {
       const result = await request("models.check", { profile });
+      if (turn !== looks) return;
       lists = {
         ...lists,
-        [id]: { models: result.models, choices: result.choices ?? [] },
+        [id]: {
+          models: result.models,
+          choices: result.choices ?? [],
+          hasMore: result.has_more,
+        },
       };
-      if (turn === looks && !result.model_available)
+      if (!result.model_available)
         trouble = `${profile.model} is not in this ${id === "chatgpt" ? "account’s" : "key’s"} model list.`;
     } catch (caught) {
       if (turn !== looks) return;
@@ -270,7 +275,12 @@
    * availability a plan gives its models. */
   function wantList() {
     if (!saved || !descriptor || disabled || lists[descriptor.id]) return;
-    if (descriptor.models.length && descriptor.id !== "chatgpt") return;
+    if (
+      descriptor.models.length &&
+      descriptor.id !== "chatgpt" &&
+      descriptor.id !== "greenpt"
+    )
+      return;
     if (asked.has(descriptor.id)) return;
     if (!isReady(descriptor, saved, chatgptConnected)) return;
     asked.add(descriptor.id);
@@ -312,6 +322,7 @@
       key = "";
       receive(await request("models.key", value), false);
       // Another key may see another list.
+      looks++;
       const { [provider]: _old, ...rest } = lists;
       lists = rest;
       asked.delete(provider);
@@ -337,6 +348,8 @@
     arrived = "look";
   }
   function keyNote(id: Provider) {
+    if (id === "greenpt")
+      return "Use a GreenPT key for the EU endpoint. A Pro Max plan key covers GLM 5.3 Flash. An API credits key can use both GLM models.";
     return id === "openai"
       ? "Use an OpenAI API key. Usage is billed to your API account."
       : id === "anthropic"

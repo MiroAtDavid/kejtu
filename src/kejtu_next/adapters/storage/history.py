@@ -16,8 +16,9 @@ from ...core.web import MAX_PARALLEL_READS
 from ...core.host_development import MAX_COMMANDS
 from ...core.history import HistorySnapshot, HistoryUnit
 from ...core.records import Failure, Message, WORKER_REPORT_REASONS
-from ...core.reference import exact_page
+from ...core.reference import ReferencePage, exact_page
 from ...core.notes import intent_digest, note_arguments, operation_key
+from . import attachments
 from .reply_presentation import restore as restore_reply_presentation
 
 HISTORY_SCHEMA = '''
@@ -142,8 +143,13 @@ class HistoryStore:
         for aid, role in sources:
             source_id = self.db.execute('INSERT INTO history_sources(conversation_id,turn_id,sequence,artifact_id,role) VALUES(?,?,?,?,?)',
                 (turn['conversation_id'], turn['id'], turn['sequence'], aid, role)).lastrowid
-            self.db.execute('INSERT INTO history_fts(rowid,scope,body) SELECT ?,?,body FROM artifact_payloads WHERE artifact_id=?',
-                            (source_id, 'c' + turn['conversation_id'], aid))
+            if role == 'user' and self.db.execute('SELECT 1 FROM message_images WHERE artifact_id=?', (aid,)).fetchone():
+                body = attachments.history_text(self.db, aid, self.store._body(aid))
+                self.db.execute('INSERT INTO history_fts(rowid,scope,body) VALUES(?,?,?)',
+                                (source_id, 'c' + turn['conversation_id'], body))
+            else:
+                self.db.execute('INSERT INTO history_fts(rowid,scope,body) SELECT ?,?,body FROM artifact_payloads WHERE artifact_id=?',
+                                (source_id, 'c' + turn['conversation_id'], aid))
 
     def recover(self):
         # Partial indexes visit unfinished rows only; no startup archive rebuild.
@@ -179,7 +185,7 @@ class HistoryStore:
                 deliveries=self.store.deliveries.messages_from_records(delivered), delivery_dependencies=identities,
                 deliveries_without_bodies=(Message('system', f'Application history: {presentations} earlier reminder/check-in presentations were not loaded within this reply budget; exact retained records remain available.'),) if delivered else ())
 
-    def body(self, aid, kind, ledger, maximum):
+    def _metadata(self, aid, kind, ledger, maximum):
         if self.query(ledger, "SELECT 1 FROM imported_messages WHERE artifact_id=? AND excluded=1", (aid,)).fetchone():
             raise Failure("history_source_unavailable", "This original was excluded from recall before import.")
         # Start from exclusions: an empty/small exclusion set must not scan
@@ -192,7 +198,18 @@ class HistoryStore:
         if (row is None or row['kind'] != kind or row['payload_type'] != 'text'
                 or type(row['bytes']) is not int or not 0 <= row['bytes'] <= maximum):
             raise Failure('store_integrity', 'Historical source identity or bounded envelope is invalid.')
-        ledger.spend_payload(row['bytes'])
+        return row
+
+    def body(self, aid, kind, ledger, maximum):
+        row = self._metadata(aid, kind, ledger, maximum)
+        images, _ = attachments.manifest(self.db, aid, row['sha256'], ledger=ledger) if kind == 'user_message' else ([], {})
+        return self._whole(aid, row, images, ledger)
+
+    def _whole(self, aid, row, images, ledger):
+        image_bytes = sum(image['length'] for image in images)
+        if images:
+            ledger.spend_image(image_bytes)
+        ledger.spend_payload(row['bytes'] - image_bytes)
         with self.db.blobopen('artifact_payloads', 'body', row['payload_rowid'], readonly=True) as blob:
             if len(blob) != row['bytes']:
                 raise Failure('store_integrity', 'Historical source size is invalid.')
@@ -203,6 +220,97 @@ class HistoryStore:
             return raw.decode('utf-8')
         except UnicodeError:
             raise Failure('store_integrity', 'Historical source is not valid UTF-8.') from None
+
+    def _indexed(self, aid, kind, ledger, digest=None):
+        maximum = max(4 * ledger.profile.context_limit, ledger.response_bytes, ledger.image_limit)
+        row = self._metadata(aid, kind, ledger, maximum)
+        if digest is not None and row['sha256'] != digest:
+            raise Failure('store_integrity', 'The indexed message changed.')
+        images, boundaries = attachments.manifest(self.db, aid, row['sha256'], ledger=ledger) if kind == 'user_message' else ([], {})
+        return row, images, boundaries
+
+    def spans(self, aid, kind, ledger):
+        row, images, boundaries = self._indexed(aid, kind, ledger)
+        if not images:
+            if row['bytes'] > max(4 * ledger.profile.context_limit, ledger.response_bytes):
+                raise Failure('store_integrity', 'Historical source exceeds the bounded envelope.')
+            return [(0, self._whole(aid, row, images, ledger))], [], None
+        parts = [(lo, self.store.verified_range(row, aid, lo, hi-lo, ledger=ledger,
+                  extent=(lo, hi, boundaries)).decode('utf-8'))
+                 for lo, hi in attachments.ranges(images, row['bytes'])]
+        return parts, images, row
+
+    def page(self, aid, kind, offset, maximum, ledger, *, digest=None):
+        """One verified UTF-8 range, with explicit skips for encoded media."""
+        row, images, boundaries = self._indexed(aid, kind, ledger, digest)
+        size, sha = row['bytes'], row['sha256']
+        hints = attachments.hints(aid, images)
+
+        def page(text='', reason=None):
+            value = ReferencePage(aid, sha, size, offset, offset+len(text.encode()), text, reason)
+            return dict(value.envelope(), **hints)
+
+        if offset > size:
+            return page(reason='offset_out_of_range')
+        if offset == size:
+            return page()
+        if not images and offset == 0 and size <= maximum:
+            return page(self._whole(aid, row, images, ledger))
+        for lo, hi in attachments.ranges(images, size):
+            if lo <= offset < hi:
+                # A UTF-8 code point may cross a block. Verify every touched
+                # block but never round the returned page up past its ceiling.
+                end = min(offset+maximum, hi)
+                raw = self.store.verified_range(row, aid, offset, max(1,end-offset),
+                        ledger=ledger, extent=(lo, hi, boundaries))
+                if raw[0] & 0xC0 == 0x80:
+                    return page(reason='invalid_utf8_boundary')
+                try:
+                    text = raw[:end-offset].decode()
+                except UnicodeDecodeError as error:
+                    if error.reason != 'unexpected end of data' or end == hi:
+                        raise Failure('store_integrity', 'Invalid message page encoding.') from None
+                    text = raw[:error.start].decode()
+                return page(text) if text else page(reason='page_does_not_fit')
+        for image in images:
+            end = image['offset'] + image['length']
+            if image['offset'] <= offset < end:
+                return dict(page(), status='page', reason='image_attachment', image_index=image['index'],
+                            next_offset=end if end < size else None)
+        raise Failure('store_integrity', 'The requested source range is missing.')
+
+    def preview(self, aid, kind, digest, offset, ledger):
+        page = self.page(aid, kind, offset, 128, ledger, digest=digest)
+        if page['reason'] and not (offset == 0 and page['reason'] == 'image_attachment'):
+            raise Failure('store_integrity', 'Invalid message preview offset.')
+        return page
+
+    def inspect_image(self, source, index, ledger):
+        from ...core.vision import DATA_URL, inspect_image, supported
+        if not supported(ledger.profile.provider, ledger.profile.model):
+            return dict(status='not_delivered', reason='model_image_input_unavailable')
+        aid = source['source_id']
+        meta, images, boundaries = self._indexed(aid, 'user_message', ledger, source['source_hash'])
+        if type(index) is not int or not 0 <= index < len(images):
+            raise Failure('memory_unavailable', 'No such image in this message.')
+        item = images[index]
+        start, end = item['offset'], item['offset'] + item['length']
+        raw = self.store.verified_range(meta, aid, start, end-start, ledger=ledger, image=True,
+                                        extent=(start, end, boundaries))
+        try:
+            match = DATA_URL.fullmatch(raw.decode())
+            if not match:
+                raise ValueError()
+            image = inspect_image(match[1], match[2])
+            if any(image[k] != item[k] for k in ('sha256','bytes','width','height','mime_type')):
+                raise ValueError()
+        except ValueError:
+            raise Failure('store_integrity', 'Image source failed verification.') from None
+        return dict(domain='attachment', encoding='Conversation image v1', status='complete',
+                    record_kind='conversation_message', record_id=aid, revision_id=aid,
+                    conversation_id=source['conversation_id'], sha256=meta['sha256'],
+                    image_ref=f'attachment:{aid}:{index}', image_index=index,
+                    visual_inputs=[image])
 
     def load(self, snapshot, unit, ledger):
         with self.bounded(ledger):
@@ -271,13 +379,23 @@ class HistoryStore:
                     result['next_cursor'] = self._cursor(snapshot, query, previous)
                     break
                 source = self.source(snapshot, hit[0], ledger, by_id=True)
-                body = self.body(source['artifact_id'], self.source_kind(source),
-                                 ledger, max(4 * ledger.profile.context_limit, ledger.response_bytes))
-                literal = re.search(re.escape(query), body, re.IGNORECASE) if query.strip() else None
-                offset = len(body[:literal.start()].encode()) if literal else 0
-                preview = exact_page(source['artifact_id'], body, offset, 256).envelope()
-                entry = dict(source)
-                entry.update(sha256=preview['sha256'], total_bytes=preview['total_bytes'],
+                aid = source['artifact_id']
+                spans, images, meta = self.spans(aid, self.source_kind(source), ledger)
+                start, body = next(((pos, text) for pos,text in spans if text.strip()), (0,''))
+                literal = None
+                if query.strip():
+                    for pos, text in spans:
+                        literal = re.search(re.escape(query), text, re.IGNORECASE)
+                        if literal:
+                            start, body = pos, text
+                            break
+                local = len(body[:literal.start()].encode()) if literal else 0
+                offset = start + local
+                preview = exact_page(aid, body, local, 256).envelope()
+                preview['end'] += start
+                entry = dict(source, **attachments.hints(aid, images))
+                entry.update(sha256=meta['sha256'] if images else preview['sha256'],
+                             total_bytes=meta['bytes'] if images else preview['total_bytes'],
                              preview=preview['content'], preview_offset=offset, preview_end=preview['end'],
                              preview_kind='matched_literal' if literal else 'leading')
                 more = index + 1 < len(rows)
@@ -286,8 +404,8 @@ class HistoryStore:
                 # Smaller pages/previews are explicit. Never label a preview a
                 # full read or skip a result just to fit cheaper later matches.
                 while not fits(candidate) and len(entry['preview'].encode()) > 16:
-                    page = exact_page(source['artifact_id'], body, offset, len(entry['preview'].encode()) // 2)
-                    entry.update(preview=page.content, preview_end=page.end)
+                    page = exact_page(aid, body, local, len(entry['preview'].encode()) // 2)
+                    entry.update(preview=page.content, preview_end=start + page.end)
                 if not fits(candidate):
                     result.update(status='page' if result['results'] else 'not_delivered',
                         next_cursor=self._cursor(snapshot, query, previous), reason='result_capacity')
@@ -327,9 +445,8 @@ class HistoryStore:
     def read(self, snapshot, args, ledger, maximum):
         with self.bounded(ledger):
             source = self.source(snapshot, args['artifact_id'], ledger)
-            body = self.body(source['artifact_id'], self.source_kind(source),
-                             ledger, max(4 * ledger.profile.context_limit, ledger.response_bytes))
-            result = exact_page(source['artifact_id'], body, args['offset'], min(args['max_bytes'], maximum)).envelope()
+            result = self.page(source['artifact_id'], self.source_kind(source), args['offset'],
+                               min(args['max_bytes'], maximum), ledger)
             result['artifact_id'] = result.pop('reference_id')
             result.update(turn_id=source['turn_id'], role=source['role'], created_at=source['created_at'])
             return result

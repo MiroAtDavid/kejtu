@@ -87,5 +87,7 @@
   article :global(:is(th, td)) {
     padding: 6px 8px;
     border-bottom: 1px solid var(--ke-border);
+    /* Whole words set the column widths; a table that is too wide scrolls. */
+    overflow-wrap: normal;
   }
 </style>

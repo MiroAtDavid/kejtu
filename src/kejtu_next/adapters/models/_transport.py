@@ -58,6 +58,9 @@ async def request_bytes(request: Request, module: str, provider: str, *, spawn, 
         packet['require_context_rejection'] = True
     if request.coding_compaction:
         packet['coding_compaction'] = True
+        packet['compaction_growth'] = request.compaction_growth
+        if request.compaction_remeasure:
+            packet['compaction_remeasure'] = True
     if request.tools:
         packet['tools'] = True
         packet['operation_limit'] = request.operation_limit

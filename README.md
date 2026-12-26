@@ -34,8 +34,8 @@ it changed or leave an exchange out of future recall.
 ## Choose what to share
 
 **Models.** Run a model locally with Ollama, use your ChatGPT plan or connect
-to OpenAI, Anthropic, DeepSeek or Kimi by API. Online providers receive the
-context sent for each reply. Web searches and connected tools can contact
+to OpenAI, Anthropic, DeepSeek, Kimi or GreenPT EU (GLM) by API. Online
+providers receive the context sent for each reply. Web searches and connected tools can contact
 their own services even with a local model.
 
 **Memory.** Kejtu saves chats and notes on your computer. Keyword search

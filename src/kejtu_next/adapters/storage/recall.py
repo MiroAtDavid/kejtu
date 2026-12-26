@@ -21,6 +21,7 @@ from ...core.reference import exact_page
 from ...core.note_fields import tag_key
 from ...core.preferences import applies, MAX_PREFERENCES, MAX_PREFERENCE_BYTES, STATED
 from .note_metadata import supported_observation
+from . import attachments
 from .history import encoded
 from .conversation_import import source_info
 
@@ -296,7 +297,8 @@ class RecallStore:
                 for row in rows:
                     source=self._source(snapshot,'message',row[0],ledger)
                     if source:
-                        previous.append(self._body(snapshot,source,ledger))
+                        spans, _, _ = self.store._history.spans(source['source_id'], source['artifact_kind'], ledger)
+                        previous.append('\n'.join(text for _, text in spans))
         return query_for(question,previous)
 
     def _source(self, snapshot, kind, ident, ledger):
@@ -382,12 +384,21 @@ class RecallStore:
                         source = None
                     mem.query(ledger,'DELETE FROM recall_segments WHERE kind=? AND source_id=?',tuple(item))
                     if source:
-                        body = self._body(snapshot,source,ledger)
-                        for offset,part in segments(body):
+                        if source['kind'] == 'message' and source['role'] == 'user':
+                            spans, images, _ = self.store._history.spans(source['source_id'],source['artifact_kind'],ledger)
+                            self.metrics['source_reads'] += 1
+                            if images:
+                                source['label'] = 'image'
+                            parts = attachments.passages(spans) if images else segments(spans[0][1])
+                        else:
+                            parts = segments(self._body(snapshot,source,ledger))
+                        for offset,part in parts:
                             mem.query(ledger,'''INSERT INTO recall_segments
                                 (kind,source_id,record_id,bank_id,conversation_id,source_hash,offset,body,role,created_at,label)
                                 VALUES(?,?,?,?,?,?,?,?,?,?,?)''', (source['kind'],source['source_id'],source['record_id'],
                                 source['bank_id'],source['conversation_id'],source['source_hash'],offset,part,source['role'],source['created_at'],source.get('label','')))
+                            if not part:
+                                mem.query(ledger,'DELETE FROM recall_pending WHERE segment_id=last_insert_rowid()')
                         self.metrics['segmented_sources'] += 1
                         if source['kind']=='operation':
                             mem.query(ledger,"DELETE FROM recall_pending WHERE segment_id IN (SELECT id FROM recall_segments WHERE kind='operation' AND source_id=?)",(source['source_id'],))
@@ -517,8 +528,10 @@ class RecallStore:
             eligible += ' AND '+membership+'(SELECT 1 FROM historical_notes h WHERE h.record_id=r.id)'
             memory_where += ' AND '+membership+'(SELECT 1 FROM historical_notes h WHERE h.record_id=s.record_id)'
         message_where = history_where + " AND s.kind='message'"
-        if scope=='conversations':
+        if scope in ('conversations','images'):
             history_where = message_where
+            if scope == 'images':
+                history_where += " AND s.role='user' AND s.source_id IN (SELECT artifact_id FROM message_images)"
         else:
             # Older archives can contain command segments before the first
             # idle sweep. Exclude them before ranking and result limits.
@@ -551,7 +564,7 @@ class RecallStore:
             where,params = memory_where,memory_params
             branches = [(vector_memory,vector_memory_params,False)]
             chronological = [(memory_where,tuple(memory_params))]
-        elif scope in ('conversations','tools'):
+        elif scope in ('conversations','images','tools'):
             where,params = history_where,history_params
             branches = [(history_where, tuple(history_params),True)]
             chronological = [(history_where,tuple(history_params))]
@@ -756,21 +769,30 @@ class RecallStore:
             if target['historical_note'] is not None:
                 item.update(record_kind='historical_note',historical_note=self.store.historical_notes.summary(snapshot,target['id'],ledger))
         else:
-            body = self._body(snapshot,source,ledger)
-            page = exact_page(source['source_id'],body,offset,128).envelope()
+            if row['kind']=='message' and (source['bytes'] > attachments.BODY_CHUNK_BYTES or row['label']=='image'):
+                self.metrics['source_reads'] += 1
+                body = None
+                page = self.store._history.preview(source['source_id'],source['artifact_kind'],
+                    source['source_hash'], offset, ledger)
+                if row['label']=='image' and 'image_ref' not in page:
+                    raise Failure('store_integrity', 'The attachment index is unavailable.')
+            else:
+                body = self._body(snapshot,source,ledger)
+                page = exact_page(source['source_id'],body,offset,128).envelope()
             item = dict(record_id=source['record_id'],revision_id=source['source_id'],
                 read_ref=mem._token(snapshot,key,['o' if row['kind']=='operation' else 'h',mode,source['conversation_id'],source['source_id'],snapshot.archive_epoch]),
                 sha256=source['source_hash'],total_bytes=source['bytes'],preview=page['content'],
                 preview_offset=offset,preview_end=page['end'],record_kind='tool_record' if row['kind']=='operation' else 'conversation_message',
                 conversation_id=source['conversation_id'],role=source['role'],created_at=source['created_at'],
                 **source_info(self.store,source['source_id'],ledger))
+            item.update({k: page[k] for k in ('image_ref','image_refs','image_count') if k in page})
             context=self.store._history.workspace_context(source['turn_id'],ledger) if source.get('turn_id') else {}
             if context: item['workspace']=context
             # Keep the original discovery page while selecting hits. If this
             # indexed segment is the whole message, retain its already-verified
             # original for optional expansion after selection. No new source IO,
             # ranking change, or extra context/window allowance is introduced.
-            if (complete_messages is not None and row['kind']=='message'
+            if (body is not None and complete_messages is not None and row['kind']=='message'
                     and offset==0 and source['bytes']==len(row['body'].encode())
                     and page['end']<source['bytes']):
                 complete_messages[(item['record_id'],item['revision_id'])] = dict(
@@ -1148,8 +1170,17 @@ class RecallStore:
         source=self._source(snapshot,'operation' if value[0]=='o' else 'message',value[3],ledger)
         if not source or source['conversation_id']!=value[2]:
             raise Failure('memory_unavailable','Conversation source is not granted or available.')
-        body=self._body(snapshot,source,ledger)
-        result=exact_page(source['source_id'],body,args['offset'],args['max_bytes']).envelope()
+        if 'image_index' in args:
+            if source['role'] != 'user' or snapshot.job_run_id or ledger.web_only or ledger.notebook_only:
+                raise Failure('memory_unavailable', 'Image inspection needs a granted chat attachment.')
+            return self.store._history.inspect_image(source, args['image_index'], ledger)
+        if source['kind']=='message':
+            self.metrics['source_reads'] += 1
+            result = self.store._history.page(source['source_id'], source['artifact_kind'], args['offset'],
+                                              args['max_bytes'], ledger, digest=source['source_hash'])
+        else:
+            body=self._body(snapshot,source,ledger)
+            result=exact_page(source['source_id'],body,args['offset'],args['max_bytes']).envelope()
         return dict(result,kind='tool_record' if value[0]=='o' else 'conversation_message',record_id=source['record_id'],revision_id=source['source_id'],
             conversation_id=source['conversation_id'],role=source['role'],created_at=source['created_at'],mode=value[1],
             **source_info(self.store,source['source_id'],ledger))

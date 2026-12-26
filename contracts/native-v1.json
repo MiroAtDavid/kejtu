@@ -1,5 +1,5 @@
 {
-  "protocol": "kejtu.native.v92",
+  "protocol": "kejtu.native.v94",
   "id_pattern": "^[0-9a-f]{32}$",
   "bounds": {
     "control_request_bytes": 1048576,
@@ -946,6 +946,7 @@
             {
               "type": "string",
               "enum": [
+                "minimal",
                 "low",
                 "medium",
                 "high",
@@ -1751,6 +1752,7 @@
       "enum": [
         "off",
         "on",
+        "minimal",
         "low",
         "medium",
         "high",
@@ -1763,7 +1765,7 @@
         "model": "label",
         "thinking_options": {
           "items": "thinking_option",
-          "max": 6
+          "max": 7
         },
         "context_window": "integer",
         "legacy": "bool"
@@ -1782,7 +1784,7 @@
         "keep_loaded": "bool",
         "thinking_options": {
           "items": "thinking_option",
-          "max": 6
+          "max": 7
         },
         "models": {
           "items": "model_option",
@@ -1797,6 +1799,7 @@
         "ollama",
         "deepseek",
         "kimi",
+        "greenpt",
         "openai",
         "anthropic",
         "chatgpt"
@@ -1807,6 +1810,7 @@
       "enum": [
         "deepseek",
         "kimi",
+        "greenpt",
         "openai",
         "anthropic"
       ]
@@ -1816,6 +1820,7 @@
         "ollama": "profile",
         "deepseek": "profile",
         "kimi": "profile",
+        "greenpt": "profile",
         "openai": "profile",
         "anthropic": "profile",
         "chatgpt": "profile"
@@ -1827,6 +1832,7 @@
         "ollama": "key_status",
         "deepseek": "key_status",
         "kimi": "key_status",
+        "greenpt": "key_status",
         "openai": "key_status",
         "anthropic": "key_status",
         "chatgpt": "key_status"
@@ -1840,6 +1846,7 @@
         "ollama",
         "deepseek",
         "kimi",
+        "greenpt",
         "openai",
         "anthropic",
         "chatgpt"
@@ -4762,7 +4769,7 @@
           "protocol": {
             "type": "string",
             "enum": [
-              "kejtu.native.v92"
+              "kejtu.native.v94"
             ]
           },
           "schema_sha256": "digest",
@@ -6994,6 +7001,51 @@
         ]
       },
       "result": "host_development_status"
+    },
+    "reply.image": {
+      "arguments": {
+        "fields": {
+          "conversation_id": "id",
+          "turn_id": "id",
+          "reference": {
+            "type": "string",
+            "max_bytes": 80
+          }
+        },
+        "optional": []
+      },
+      "result": {
+        "fields": {
+          "mime_type": {
+            "type": "string",
+            "enum": [
+              "image/png",
+              "image/jpeg"
+            ]
+          },
+          "width": {
+            "type": "integer",
+            "min": 1,
+            "max": 4096
+          },
+          "height": {
+            "type": "integer",
+            "min": 1,
+            "max": 4096
+          },
+          "bytes": {
+            "type": "integer",
+            "min": 1,
+            "max": 1400000
+          },
+          "sha256": "digest",
+          "data": {
+            "type": "string",
+            "max_bytes": 1866668
+          }
+        },
+        "optional": []
+      }
     }
   }
 }

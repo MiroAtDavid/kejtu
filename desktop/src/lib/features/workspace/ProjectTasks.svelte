@@ -28,7 +28,7 @@
   function moduleTitle(task: TaskRecord) {
     return modules.find((row) => row.id === moduleOf(task))?.title ?? "";
   }
-  // By module: the modules in page order, then tasks for the whole project.
+  // By module: the modules in page order, then tasks without a module.
   $: rank = (task: TaskRecord) => {
     const index = modules.findIndex((row) => row.id === moduleOf(task));
     return index < 0 ? modules.length : index;
@@ -113,7 +113,7 @@
       items={shown}
       grouped={order === "due"}
       groupBy={order === "module"
-        ? (task) => moduleTitle(task) || "Whole project"
+        ? (task) => moduleTitle(task) || "No module"
         : null}
       completion={false}
       {disabled}

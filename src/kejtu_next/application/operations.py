@@ -10,7 +10,7 @@ from dataclasses import replace
 from datetime import datetime, timezone
 from ..core.records import Failure, Message, message_record
 from ..core.providers import provider
-from ..core.vision import supported as supports_images
+from ..core.vision import MAX_IMAGES, VISUAL_TOOLS, supported as supports_images
 from ..core.context import RequestAccounting, byte_count, digest, message_ids
 from ..core.coding_context import compacted_assistant, retained_inputs
 from ..core.reference import arguments
@@ -82,6 +82,7 @@ class OperationLoop:
         ledger = self.ledger
         clock = asyncio.get_running_loop().time
         interest_reads = set()
+        gallery_bytes = gallery_count = 0
         while reply.tool_calls or reply.finish_reason == 'tool_calls':
             requesting_attempt = ledger.calls  # A context checkpoint may itself call a model.
             interest_results = []
@@ -443,7 +444,8 @@ class OperationLoop:
                 workspace_tool=call.name in ('university','media')
                 skilled = call.name in SKILL_TOOLS
                 connected = call.name in ('mcp_tools','mcp_call','mcp_read')
-                searching = call.name in ('search_history', 'search_memory', 'web_search') or connected or skilled or call.name in HOST_TOOLS
+                searching = (call.name in ('search_history', 'search_memory', 'web_search') or connected or skilled
+                             or call.name in HOST_TOOLS or call.name=='read_memory' and 'image_index' in (args or {}))
                 task = call.name == 'personal_tasks'
                 research = call.name == 'research_tasks'
                 reminder = call.name == 'reminders'
@@ -576,6 +578,20 @@ class OperationLoop:
                     finally:
                         if self.progress:
                             self.progress.activity(self.origin_id, 'preparing', operation='tool_result')
+                # Offer only the visual inputs of trusted foreground results.
+                # A reference never widens the existing result/context budget.
+                if (budget and not (ledger.notebook_only or ledger.web_only)
+                        and call.name in VISUAL_TOOLS and call.name != 'read_memory'
+                        and (result.get('domain'), result.get('encoding')) == VISUAL_TOOLS[call.name]
+                        and result.get('visual_inputs')):
+                    pictures = result['visual_inputs']
+                    size = sum(len(image['data']) for image in pictures)
+                    if gallery_count + len(pictures) <= MAX_IMAGES and gallery_bytes + size <= ledger.image_limit:
+                        offered = dict(result, image_refs=['visual:' + image['sha256'] for image in pictures])
+                        if budget.fits(offered):
+                            result = offered
+                            gallery_bytes += size
+                            gallery_count += len(pictures)
                 if remeasure or end_work_reason:
                     pass  # Complete no-effect feedback is admitted by the checkpoint gate above.
                 elif preflight_errors:
@@ -686,6 +702,10 @@ class OperationLoop:
                     finalizing = True
             request = ledger.next_history_request(messages, clock(), probe=checkpointed, final=finalizing)
             if native_assistant is not None:
+                if remeasure:
+                    # Preserve the encrypted state and exact unexecuted receipts.
+                    # A fresh call can then proceed against measured input.
+                    request = replace(request, compaction_remeasure=True)
                 # Private only. Link to the normal request accounting and actual
                 # usage by ordinal; measure the opaque state without parsing it.
                 record_diagnostic(self.store, self.origin_id, dict(kind='checkpoint_preflight',

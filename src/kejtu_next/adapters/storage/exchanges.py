@@ -9,6 +9,7 @@ import uuid
 from datetime import datetime, timezone
 
 from ...core.records import Failure
+from .attachments import history_text
 from .history import encoded
 from .memory import CHUNK_BYTES
 from .note_removal import NoteRemovalStore, TABLES, MAX_BYTES, MAX_ROWS, mentions
@@ -132,7 +133,7 @@ class ExchangeStore(NoteRemovalStore):
 
     def _unindex(self, tid):
         for source in self._query('SELECT * FROM history_sources WHERE turn_id=?', (tid,)).fetchall():
-            body = self.store._body(source['artifact_id'])
+            body = history_text(self.db, source['artifact_id'], self.store._body(source['artifact_id']))
             self._query("INSERT INTO history_fts(history_fts,rowid,scope,body) VALUES('delete',?,?,?)",
                         (source['id'], 'c' + source['conversation_id'], body))
         self._query('DELETE FROM history_sources WHERE turn_id=?', (tid,))

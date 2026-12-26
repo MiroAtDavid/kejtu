@@ -209,6 +209,8 @@
     padding: 0.45em 0.8em;
     border: 1px solid var(--ke-border);
     text-align: left;
+    /* Whole words set the column widths; a table that is too wide scrolls. */
+    overflow-wrap: normal;
   }
   .formatted :global(hr) {
     border: 0;

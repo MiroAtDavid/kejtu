@@ -15,6 +15,7 @@ import uuid
 
 from ...core.execution import HistoryPolicy
 from ...core.records import Failure
+from .attachments import history_text
 
 IMPORT_SCHEMA = '''
 CREATE TABLE conversation_imports(id TEXT PRIMARY KEY, source_sha256 TEXT NOT NULL,
@@ -208,7 +209,7 @@ def import_conversations(store, snapshot, *, source_id, profile, checkpoint=lamb
                         if flag or not m['body'].strip() or (m['role']=='assistant' and not complete):continue
                         rowid=store.db.execute('INSERT INTO history_sources(conversation_id,turn_id,sequence,artifact_id,role) VALUES(?,?,?,?,?)',
                             (cid,tid,sequence,aid,m['role'])).lastrowid
-                        store.db.execute('INSERT INTO history_fts(rowid,scope,body) VALUES(?,?,?)',(rowid,'c'+cid,m['body']))
+                        store.db.execute('INSERT INTO history_fts(rowid,scope,body) VALUES(?,?,?)',(rowid,'c'+cid,history_text(store.db,aid,m['body'])))
                         receipt['indexed_messages']+=1
                     actual['turns']+=1
                     checkpoint('exchange')

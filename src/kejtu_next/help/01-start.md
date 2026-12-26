@@ -8,7 +8,7 @@ before a model is connected.
 ## 1. Connect a model
 
 Open **Settings → Models** and pick a provider (ChatGPT plan, OpenAI, DeepSeek,
-Kimi, Anthropic or Local), its model and the thinking level under
+Kimi, GreenPT EU, Anthropic or Local), its model and the thinking level under
 **New conversations**. A pick is saved and used at once; there is nothing else
 to press. A provider that is not set up yet shows its sign-in or API key field
 right below and comes into use once that is done. With Local, the Ollama address
@@ -156,7 +156,13 @@ model profile can allow much less than 1.4 MB in total. Use smaller images or
 separate messages. Images are preserved exactly; Kejtu does not silently compress
 them. The selected model must support image input.
 
-Click an attached image or a local screenshot link in a reply to open
+Kejtu can show pictures in a finished reply. Try “Show the screenshot I sent
+with the meeting notes.” An earlier attachment stays with its original
+message. A picture from a tool, such as a screenshot of a document, is saved
+with the reply when Kejtu includes it. A link to a file still needs access
+to that file when you open it.
+
+Click a thumbnail or a local screenshot link in a reply to open
 **Images** beside chat. If Kejtu links three pictures in one answer, clicking
 the second opens picture 2 of 3. Use the side arrows or press the left and
 right keys while the picture has focus. Click the image counter in the tab bar

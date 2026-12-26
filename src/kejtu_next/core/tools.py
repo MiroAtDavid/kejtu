@@ -25,13 +25,13 @@ def result_receipt(result):
         return dict(record, result_sha256=hashlib.sha256(
             json.dumps(result, ensure_ascii=False, separators=(',', ':')).encode()).hexdigest())
     if result.get('domain') == 'workspace':
-        return dict({k:v for k,v in result.items() if k in ('domain','status','reason','kind','id','revision','origin','source')}, result_sha256=hashlib.sha256(json.dumps(result,ensure_ascii=False,separators=(',',':')).encode()).hexdigest())
+        return dict({k:v for k,v in result.items() if k in ('domain','status','reason','kind','id','revision','origin','source','image_refs')}, result_sha256=hashlib.sha256(json.dumps(result,ensure_ascii=False,separators=(',',':')).encode()).hexdigest())
     if result.get('domain') == 'mcp':
-        return dict({k:v for k,v in result.items() if k in ('domain','result_id','server','tool','connection_revision','schema_revision','sha256','status','offset','end','next_offset','total_bytes','reason')}, result_sha256=hashlib.sha256(json.dumps(result,ensure_ascii=False,separators=(',',':')).encode()).hexdigest())
+        return dict({k:v for k,v in result.items() if k in ('domain','result_id','server','tool','connection_revision','schema_revision','sha256','status','offset','end','next_offset','total_bytes','reason','image_refs')}, result_sha256=hashlib.sha256(json.dumps(result,ensure_ascii=False,separators=(',',':')).encode()).hexdigest())
     if result.get('domain') == 'web':
         result_hash = hashlib.sha256(json.dumps(result,ensure_ascii=False,separators=(',',':')).encode()).hexdigest()
         return dict({k:v for k,v in result.items() if k in ('domain','source_id','source_turn_id','source_run_id','provider','kind','sha256','status','source_status','offset','end','next_offset','total_bytes','total_results','reason')}, result_sha256=result_hash)
-    record = {k: v for k, v in result.items() if k not in ('content', 'results', 'cwd', 'git')}
+    record = {k: v for k, v in result.items() if k not in ('content', 'results', 'cwd', 'git', 'visual_inputs')}
     if result.get('domain') == 'people':
         from .people import read_identity
         record = {k:v for k,v in result.items() if k in ('domain','status','action','reason','person_id','target_id','assertion_id','revision','replayed')}
@@ -91,6 +91,8 @@ def schemas(*, history=False, reference=False, memory=False, notes=False, notes_
                  'required': ['artifact_id', 'offset', 'max_bytes'], 'additionalProperties': False}}}])
     if memory:
         result.extend(memory_schemas(hybrid=hybrid))
+        if hybrid and (notebook_only or web_only):
+            result[-1]['function']['parameters']['properties'].pop('image_index')
         if notebook_only:
             result[-2]['function']['parameters']['properties']['cursor']['description'] = (
                 'First page: use the empty string "". Later pages: copy next_cursor exactly from the previous result. '
@@ -106,6 +108,11 @@ def schemas(*, history=False, reference=False, memory=False, notes=False, notes_
             'search_memory': 'Search notes and granted past conversations by keywords and meaning when local embeddings are available. query:"" browses; scope:all/notebook/memories/conversations. current=heads,historical=old; cursor:returned/empty.',
             'read_memory': 'Note/source/provenance read_ref; UTF-8 offset:0/next_offset.',
         }
+        if hybrid and not (notebook_only or web_only):
+            descriptions['search_memory'] = ('Granted notes and chats. Keywords and meaning with local embeddings. '
+                'query:"" browses. scope:images by text/date. current=heads,historical=old. cursor:returned/empty.')
+            descriptions['read_memory'] = ('Note/source/provenance read_ref. UTF-8 offset:0/next_offset. '
+                'For pixels add image_index (zero-based) at offset 0.')
         if not hybrid:
             descriptions['search_memory']='Saved notes: literal phrase, not keywords; query:"" browses; shorten/browse before claiming absence. current=head,historical=old; cursor:returned/empty.'
         for schema in result:

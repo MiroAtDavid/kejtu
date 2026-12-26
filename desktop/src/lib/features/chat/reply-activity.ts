@@ -71,10 +71,15 @@ function isRunning(row: Operation, live: boolean) {
     (live && row.state === "started" && !row.command_status)
   );
 }
+// Archived workspace calls retain their original protocol name.
+export function activityToolName(name: string) {
+  return name === "university" ? "Projects" : name;
+}
+
 export function operationLabel(row: Operation, live: boolean) {
   if (row.name === "process")
     return row.number ? `Checked command ${row.number}` : "Command check";
-  if (row.name !== "exec") return readableName(row.name);
+  if (row.name !== "exec") return readableName(activityToolName(row.name));
   const name =
     row.command_hint ??
     { test: "tests", build: "build", git: "Git", other: "command" }[

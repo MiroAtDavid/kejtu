@@ -4,6 +4,16 @@
   let reminderLocked = false;
   import TaskDescription from "./TaskDescription.svelte";
   import TaskRows from "./TaskRows.svelte";
+  import TaskBoard from "./TaskBoard.svelte";
+  import TaskTimeline from "./TaskTimeline.svelte";
+  import {
+    TASK_LAYOUTS,
+    taskGroups,
+    timelineRange,
+    type Reserved,
+    type TaskLayout,
+  } from "./task-views";
+  import { readFinished, readReserved } from "./task-views-data";
   import { DESCRIPTION_BYTES } from "./task-description";
   import type {
     ProjectTaskOrigin,
@@ -58,6 +68,92 @@
     removedNext: number | null = null;
   // Which list is shown: open work, or the Completed / Removed views.
   let view: TaskGroup = "open";
+  // How the open and completed tasks are laid out. A convenience of this
+  // computer only; the list is the default.
+  const LAYOUT_KEY = "kejtu.tasks.view";
+  let layout: TaskLayout = "list";
+  try {
+    const kept = localStorage.getItem(LAYOUT_KEY);
+    layout = TASK_LAYOUTS.find((row) => row.value === kept)?.value ?? "list";
+  } catch {
+    // The list needs nothing remembered.
+  }
+  // Timeline and Board show a whole set instead of its first page: up to this
+  // many tasks at once, then "More tasks" as in the list.
+  const SPREAD = 200;
+  const SPREAD_PAGE = 50;
+  const PAGE = 12;
+  /** What stands around the tasks there: time reserved for them, how many of
+   *  each group are finished, and the day all of it was read. */
+  type Around = {
+    day: string;
+    reserved: Reserved[];
+    finished: Map<string, number> | null;
+    missing: boolean;
+    /** The groups the counts were read for. */
+    heads: string;
+  };
+  let around: Record<"open" | "done", Around | null> = {
+    open: null,
+    done: null,
+  };
+  // The layout on the page. It follows the choice once its tasks are here.
+  let shownLayout: TaskLayout = "list";
+  let timelineAt: number | null = null;
+  $: spreadRows = view === "open" ? items : view === "done" ? completed : [];
+  $: groups =
+    shownLayout === "list"
+      ? []
+      : taskGroups(
+          spreadRows,
+          projects,
+          sections,
+          applied.project,
+          applied.section,
+        ).map((group) =>
+          projects.length || applied.project ? group : { ...group, title: "" },
+        );
+  $: shownAround = view === "cancelled" ? null : around[view];
+  // Days and groups order the other two; the sort belongs to a list.
+  function orderNow() {
+    return layout !== "list" && view !== "cancelled"
+      ? ("due" as const)
+      : taskOrder;
+  }
+  /** Every group that may head these tasks: modules of one project, or
+   *  projects. */
+  function headsOf(
+    filters: typeof applied,
+    projectRows: typeof projects,
+    moduleRows: typeof sections,
+  ) {
+    if (filters.section) return [filters.section];
+    return (
+      filters.project
+        ? moduleRows.filter((row) => row.data.semester_id === filters.project)
+        : projectRows
+    ).map((row) => row.id);
+  }
+  // Projects may arrive, or gain a module, after the tasks were counted. Each
+  // new set is asked for once, so a failed read waits for the reader's refresh.
+  let headsAsked: string | null = null;
+  $: headsNow = headsOf(applied, projects, sections).join();
+  $: if (
+    ready &&
+    active &&
+    !busy &&
+    !opening &&
+    shownLayout !== "list" &&
+    around.open &&
+    around.open.heads !== headsNow &&
+    headsAsked !== headsNow
+  ) {
+    headsAsked = headsNow;
+    void run(() => list());
+  }
+  $: zone =
+    workspaceSnapshot?.settings?.availability?.timezone ??
+    Intl.DateTimeFormat().resolvedOptions().timeZone;
   $: projects = workspaceSnapshot?.semesters ?? [];
   $: backProject =
     selected && selected.id === projectTaskOrigin?.taskId
@@ -244,6 +340,7 @@
           ? completed.length
           : removed.length
         : 0;
+    const spread = kind === "done" && layout !== "list";
     const args: Change = {
       action: "list",
       outcome: kind,
@@ -251,7 +348,7 @@
       query: applied.query,
       ...(applied.urgency !== "all" ? { urgency: applied.urgency } : {}),
       ...(applied.order !== "due" ? { order: applied.order } : {}),
-      limit: 12,
+      limit: spread ? SPREAD_PAGE : PAGE,
       offset,
       ...(applied.project ? { project_id: applied.project } : {}),
       ...(applied.section ? { section_id: applied.section } : {}),
@@ -260,7 +357,8 @@
     if (!("items" in first)) throw new Error("Expected a task page.");
     let result = first;
     const rows = [...result.items];
-    while (rows.length < wanted && result.next_offset !== null) {
+    const extent = spread && !append ? Math.max(SPREAD, wanted) : wanted;
+    while (rows.length < extent && result.next_offset !== null) {
       const page = await request("tasks", {
         ...args,
         offset: result.next_offset,
@@ -270,12 +368,75 @@
       result = page;
     }
     if (kind === "done") {
-      completed = append ? [...completed, ...rows] : rows;
+      const all = append ? [...completed, ...rows] : rows;
+      if (spread)
+        around.done = await readAround(
+          all,
+          applied,
+          false,
+          result.next_offset === null,
+        );
+      completed = all;
       completedNext = result.next_offset;
     } else {
       removed = append ? [...removed, ...rows] : rows;
       removedNext = result.next_offset;
     }
+  }
+  /** Reads only. The tasks show without it, so a failure here is a note. */
+  async function readAround(
+    rows: TaskRecord[],
+    filters: typeof applied,
+    open: boolean,
+    whole: boolean,
+  ): Promise<Around> {
+    const heads = headsOf(filters, projects, sections);
+    const result: Around = {
+      heads: heads.join(),
+      day: localDay(),
+      reserved: [],
+      finished: null,
+      missing: false,
+    };
+    if (!rows.length) return result;
+    try {
+      const range = timelineRange(rows, result.day, zone);
+      result.reserved = await readReserved(
+        range.first,
+        // One reading of the Calendar reaches eleven weeks past today.
+        Math.max(range.last, range.first + 89),
+        zone,
+      );
+      // A count over tasks that are not all here would be wrong.
+      if (!whole) return result;
+      if (!open) return { ...result, finished: new Map() };
+      result.finished = await readFinished(
+        {
+          action: "list",
+          attention: filters.attention,
+          query: filters.query,
+          ...(filters.urgency !== "all" ? { urgency: filters.urgency } : {}),
+          ...(filters.project ? { project_id: filters.project } : {}),
+          ...(filters.section ? { section_id: filters.section } : {}),
+        },
+        heads,
+        filters.project ? "section_id" : "project_id",
+      );
+    } catch {
+      result.missing = true;
+    }
+    return result;
+  }
+  function chooseLayout(value: TaskLayout) {
+    if (value === layout || busy) return;
+    layout = value;
+    timelineAt = null;
+    try {
+      localStorage.setItem(LAYOUT_KEY, value);
+    } catch {
+      // Not remembered; the choice still applies now.
+    }
+    apply();
   }
   export let ownerBusy = false;
   export let navigationLocked = false;
@@ -312,7 +473,10 @@
   }
   function show(next: TaskGroup) {
     view = next;
-    if (next !== "open") void run(() => listGroup(next));
+    timelineAt = null;
+    // A list brings its own sort back; the other two are in day order.
+    if (orderNow() !== applied.order) apply();
+    else if (next !== "open") void run(() => listGroup(next));
   }
   // Chips and pickers apply at once; Find applies on Enter or its button.
   function apply() {
@@ -321,10 +485,12 @@
   function chooseProject(id: string) {
     projectFilter = id;
     sectionFilter = "";
+    timelineAt = null;
     apply();
   }
   $: if (ready && !busy && listVisit && listVisit !== appliedListVisit) {
     appliedListVisit = listVisit;
+    timelineAt = null;
     // An explicit list visit keeps the saved draft, never hides recovery.
     if (!pending) closeEditor();
   }
@@ -411,7 +577,8 @@
     projectFilter !== applied.project ||
     sectionFilter !== applied.section ||
     urgencyFilter !== applied.urgency ||
-    taskOrder !== applied.order;
+    ((layout === "list" || view === "cancelled") &&
+      taskOrder !== applied.order);
   function dateLabel(value: string) {
     if (value === localDay()) return "Today";
     const date = new Date(value + "T12:00:00");
@@ -487,7 +654,7 @@
           project: projectFilter,
           section: sectionFilter,
           urgency: urgencyFilter,
-          order: taskOrder,
+          order: orderNow(),
         };
     const sameFilters =
       filters.query === applied.query &&
@@ -501,6 +668,7 @@
     // A refresh of the same filters retains the already-loaded extent, so
     // coming back from a later-page task finds its row where it was.
     const wanted = !append && sameFilters ? items.length : 0;
+    const spread = layout !== "list";
     const args: Change = {
       action: "list",
       outcome: filters.outcome,
@@ -512,13 +680,14 @@
       ...(filters.project ? { project_id: filters.project } : {}),
       ...(filters.section ? { section_id: filters.section } : {}),
       offset: append ? (next ?? 0) : 0,
-      limit: 12,
+      limit: spread ? SPREAD_PAGE : PAGE,
     };
     const first = await request("tasks", args);
     if (!("items" in first)) throw new Error("Expected a task page.");
     let result = first;
     const rows = [...result.items];
-    while (rows.length < wanted && result.next_offset !== null) {
+    const extent = spread && !append ? Math.max(SPREAD, wanted) : wanted;
+    while (rows.length < extent && result.next_offset !== null) {
       const page = await request("tasks", {
         ...args,
         offset: result.next_offset,
@@ -527,7 +696,16 @@
       rows.push(...page.items);
       result = page;
     }
-    items = append ? [...items, ...rows] : rows;
+    const shown = layout;
+    const all = append ? [...items, ...rows] : rows;
+    if (spread)
+      around.open = await readAround(
+        all,
+        filters,
+        true,
+        result.next_offset === null,
+      );
+    items = all;
     next = result.next_offset;
     total = result.total;
     openTotal = result.open_total;
@@ -535,7 +713,8 @@
     listed = true;
     if (!append && view !== "open") await listGroup(view, false, sameFilters);
     // The filter highlight moves at once; the rows only fade when the results arrive.
-    if (!append) resultScope = `${filters.project}:${filters.section}`;
+    shownLayout = shown;
+    if (!append) resultScope = `${filters.project}:${filters.section}:${shown}`;
   }
   async function run(work: () => Promise<void>) {
     if (reminderLocked) return;
@@ -1062,7 +1241,7 @@
                 options={[
                   {
                     value: "",
-                    label: projectId ? "Whole project" : "No module",
+                    label: "No module",
                   },
                   ...sections
                     .filter((row) => (row.data.semester_id ?? "") === projectId)
@@ -1161,6 +1340,17 @@
           on:click={() => show("cancelled")}>Removed</button
         >
       </div>
+      {#if view !== "cancelled"}<div
+          class="view-switch"
+          role="group"
+          aria-label="Task view"
+        >
+          {#each TASK_LAYOUTS as row (row.value)}<button
+              aria-pressed={layout === row.value}
+              disabled={taskBlocked || !!pending}
+              on:click={() => chooseLayout(row.value)}>{row.label}</button
+            >{/each}
+        </div>{/if}
       <form class="cp-find" role="search" on:submit|preventDefault={apply}>
         <button
           class="cp-icon"
@@ -1226,23 +1416,23 @@
         }}
         disabled={taskBlocked || !!pending}
       />
-      <ChoicePicker
-        chip
-        arrow={false}
-        hideLabel
-        id="task-order"
-        label="Sort by"
-        value={taskOrder}
-        options={[
-          { value: "due", label: "Due date first" },
-          { value: "urgency", label: "Highest urgency" },
-        ]}
-        onChange={(value) => {
-          taskOrder = value as NonNullable<Change["order"]>;
-          apply();
-        }}
-        disabled={taskBlocked || !!pending}
-      />
+      {#if layout === "list" || view === "cancelled"}<ChoicePicker
+          chip
+          arrow={false}
+          hideLabel
+          id="task-order"
+          label="Sort by"
+          value={taskOrder}
+          options={[
+            { value: "due", label: "Due date first" },
+            { value: "urgency", label: "Highest urgency" },
+          ]}
+          onChange={(value) => {
+            taskOrder = value as NonNullable<Change["order"]>;
+            apply();
+          }}
+          disabled={taskBlocked || !!pending}
+        />{/if}
     </div>
     {#if sectionFilter}<p class="cp-hint scope">
         Module: {sections.find((row) => row.id === sectionFilter)?.data.title ||
@@ -1260,7 +1450,49 @@
       class="task-lists"
       use:detailPageFade={active && ready && !opening ? resultScope : null}
     >
-      {#if view === "open"}
+      {#if shownLayout !== "list" && view !== "cancelled" && spreadRows.length}
+        {#if projects.length || applied.project}<p class="cp-hint grouping">
+            {#if applied.project}Project: <strong
+                >{projects.find((row) => row.id === applied.project)?.data
+                  .title ?? "Selected project"}</strong
+              >{:else}All projects{/if} · Grouped by
+            <strong>{applied.project ? "module" : "project"}</strong>
+          </p>{/if}
+        {#if shownLayout === "timeline"}<TaskTimeline
+            {groups}
+            reserved={shownAround?.reserved ?? []}
+            finished={shownAround?.finished ?? null}
+            today={shownAround?.day ?? localDay()}
+            {zone}
+            disabled={taskBlocked || !!pending}
+            completionDisabled={dirty}
+            onOpen={requestOpen}
+            onComplete={(task, done) => run(() => complete(task, done))}
+            bind:position={timelineAt}
+          />{:else}<TaskBoard
+            {groups}
+            reserved={shownAround?.reserved ?? []}
+            finished={shownAround?.finished ?? null}
+            today={shownAround?.day ?? localDay()}
+            disabled={taskBlocked || !!pending}
+            completionDisabled={dirty}
+            onOpen={requestOpen}
+            onComplete={(task, done) => run(() => complete(task, done))}
+          />{/if}
+        {#if shownAround?.missing}<p class="cp-hint around" role="status">
+            Reserved time and finished tasks could not be read. Refresh to try
+            again.
+          </p>{/if}
+        {#if (view === "open" ? next : completedNext) !== null}<button
+            class="more"
+            disabled={taskBlocked || !!pending || filtersChanged}
+            on:click={() =>
+              run(() =>
+                view === "open" ? list(true) : listGroup("done", true),
+              )}
+            >{view === "open" ? "More tasks" : "More completed tasks"}</button
+          >{/if}
+      {:else if view === "open"}
         <TaskRows
           {items}
           grouped={applied.order === "due"}
@@ -1333,6 +1565,39 @@
   }
   .task-lists {
     margin-top: 18px;
+  }
+  .view-switch {
+    display: inline-flex;
+    border: 1px solid var(--ke-border);
+    border-radius: var(--ke-radius-sm);
+    overflow: hidden;
+  }
+  .view-switch button {
+    min-height: 30px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+  .view-switch button:hover:not(:disabled) {
+    background: var(--ke-soft-fill);
+  }
+  .view-switch button[aria-pressed="true"] {
+    background: var(--ke-surface-inset);
+    color: var(--ke-text-primary);
+    font-weight: 600;
+  }
+  .view-switch button:focus-visible {
+    outline-offset: -2px;
+  }
+  .grouping {
+    margin-bottom: 14px;
+  }
+  .grouping strong {
+    color: var(--ke-text-primary);
+    font-weight: 500;
+  }
+  .around {
+    margin-top: 14px;
   }
   .more {
     margin-top: 12px;

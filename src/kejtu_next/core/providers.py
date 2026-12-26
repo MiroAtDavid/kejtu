@@ -21,6 +21,7 @@ class ThinkingPolicy:
 LOCAL = ThinkingPolicy('ollama', (False, True, 'low', 'medium', 'high'), False)
 DEEPSEEK = ThinkingPolicy('deepseek', (False, True, 'low', 'medium', 'high', 'max'), 'medium')
 EFFORT = ThinkingPolicy('effort', ('low', 'high', 'max'), 'high')
+GREENPT_GLM = ThinkingPolicy('effort', (False, 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'), 'medium')
 ALWAYS = ThinkingPolicy('always', (True,), True)
 PRESERVED = ThinkingPolicy('preserved', (True, False), True)
 KIMI_K3 = ('kimi-k3.1-pro', 'kimi-k3.1-pro-highspeed', 'kimi-k3')
@@ -30,14 +31,14 @@ ANTHROPIC = ThinkingPolicy('anthropic', ('low', 'medium', 'high', 'xhigh', 'max'
 OPENAI_LUNA = ThinkingPolicy('responses', (False, 'low', 'medium', 'high', 'xhigh', 'max'), 'medium')
 RESPONSES_MODELS = (
     ('gpt-6.3-astra', OPENAI), ('gpt-6.2-sol', OPENAI), ('gpt-6.2-astra', OPENAI),
-    ('gpt-6.1-sol', OPENAI), ('gpt-6-astra', OPENAI), ('gpt-6-luna', OPENAI_LUNA),
+    ('gpt-6.1-sol', OPENAI), ('gpt-6.1-terra', OPENAI),
+    ('gpt-6-astra', OPENAI), ('gpt-6-luna', OPENAI_LUNA),
 )
 
 
 @dataclass(frozen=True)
 class ResponsesCompaction:
     """Explicit connection and model opt-in. Sharing an adapter is insufficient."""
-    target: int
     models: frozenset[str]
     state_bytes: int
 
@@ -134,12 +135,16 @@ PROVIDERS = MappingProxyType({p.id: p for p in (
              'kimi-k3.1-pro', 65536, 16384, EFFORT,
              models=tuple((name, EFFORT) for name in KIMI_K3) + KIMI_K2,
              preserve_reasoning=True, rejects_context_overflow=True, uses_cache_scope=True),
+    Provider('greenpt', 'GreenPT EU', 'https://api.eu.greenpt.ai/v1', 'chat_completions',
+             'glm-5.3-flash', 65536, 16384, GREENPT_GLM,
+             models=(('glm-5.3-flash', GREENPT_GLM), ('glm-5.3', GREENPT_GLM)),
+             preserve_reasoning=True, rejects_context_overflow=True),
     Provider('openai', 'OpenAI', 'https://api.openai.com/v1', 'responses',
              'gpt-6.1-sol', 65536, 16384, OPENAI,
              models=RESPONSES_MODELS,
              preserve_reasoning=True, rejects_context_overflow=True,
              reasoning_state_format='openai_responses_v1',
-             compaction=ResponsesCompaction(128000, OPENAI_COMPACTING_MODELS, OPENAI_CHECKPOINT_BYTES)),
+             compaction=ResponsesCompaction(OPENAI_COMPACTING_MODELS, OPENAI_CHECKPOINT_BYTES)),
     Provider('anthropic', 'Anthropic', 'https://api.anthropic.com/v1', 'anthropic',
              'claude-opus-5-5', 65536, 16384, ANTHROPIC,
              models=tuple((name, ANTHROPIC) for name in (
@@ -151,7 +156,7 @@ PROVIDERS = MappingProxyType({p.id: p for p in (
              models=RESPONSES_MODELS,
              preserve_reasoning=True, rejects_context_overflow=True,
              reasoning_state_format='chatgpt_responses_v1', subscription=True, uses_cache_scope=True,
-             compaction=ResponsesCompaction(240000, OPENAI_COMPACTING_MODELS, OPENAI_CHECKPOINT_BYTES)),
+             compaction=ResponsesCompaction(OPENAI_COMPACTING_MODELS, OPENAI_CHECKPOINT_BYTES)),
 )})
 
 

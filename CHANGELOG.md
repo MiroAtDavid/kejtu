@@ -1,5 +1,15 @@
 # Kejtu changelog
 
+## 0.1.10
+
+- **Tasks** can be shown as a **List**, a **Timeline** or a **Board**, and Kejtu remembers your choice. Timeline hangs each task on its due date with the time reserved in Calendar. Board gives each project or module a column.
+- Kejtu can show pictures in a finished reply, such as a screenshot you sent earlier. To find a picture, mention the conversation, the date or words you sent with it.
+- **GreenPT EU** is a new provider in **Settings → Models**, with GLM 5.3 Flash and GLM 5.3 through its EU-only endpoint. **GPT-6.1 Terra** can be chosen for OpenAI and the ChatGPT plan.
+- Tables in replies, research findings and documents keep words whole. A table that is too wide scrolls sideways.
+- With the **Development** skill, GPT-6.3 Astra, GPT-6.2 Astra and GPT-6.2 Sol use more of the saved context window before older steps are compacted.
+- **Help → Coding and Bash** walks through building a small page beside chat, then fixing and testing a bug.
+- The first start after the update moves your archive to format 46 and saves a backup of it first. Kejtu 0.1.9 and older cannot open the updated archive.
+
 ## 0.1.9
 
 - **Browser** beside chat shows the page itself: scroll, select and copy, find with Ctrl+F and zoom. One toolbar row holds Back, Forward, Reload and an address field that names the site. Words typed there are searched with DuckDuckGo. A switch button reopens the page in Chromium.

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   export let src = "";
+  export let caption = "";
   export let index = 0;
   export let compact = false;
   export let current = false;
@@ -35,7 +36,8 @@
       {src}
       draggable="false"
       loading="lazy"
-      alt={compact ? `Attached image ${index + 1}` : `Image ${index + 1}`}
+      alt={caption ||
+        (compact ? `Attached image ${index + 1}` : `Image ${index + 1}`)}
     />
   {:else}<span class="placeholder"
       >{error

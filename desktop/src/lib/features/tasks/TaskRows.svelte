@@ -2,6 +2,7 @@
   import type { Snippet } from "svelte";
   import type { TaskRecord } from "$lib/api/wire.generated";
   import { descriptionPreview } from "./task-description";
+  import { dueLabel } from "./task-views";
   export let items: TaskRecord[] = [];
   export let disabled = false;
   export let completionDisabled = false;
@@ -25,16 +26,6 @@
     const d = new Date();
     d.setDate(d.getDate() + 7);
     return stamp(d);
-  }
-  function dateLabel(value: string) {
-    if (value === today()) return "Today";
-    return new Intl.DateTimeFormat(undefined, {
-      month: "short",
-      day: "numeric",
-      ...(value.slice(0, 4) !== String(new Date().getFullYear())
-        ? { year: "numeric" as const }
-        : {}),
-    }).format(new Date(value + "T12:00:00"));
   }
   // Carried-forward work stays on today's plate; undated work waits in Later.
   const labels = ["Today", "This week", "Later"];
@@ -105,8 +96,8 @@
           {#if place}<span class="place">{place}</span>{/if}
           <span class="date" class:earlier
             >{#if task.due}<time datetime={task.due}
-                >{earlier ? "From " : ""}{dateLabel(task.due)}</time
-              >{:else}Anytime{/if}</span
+                >{dueLabel(task, today())}</time
+              >{:else}{dueLabel(task, today())}{/if}</span
           >
         </button>
         {#if action}{@render action(task)}{/if}

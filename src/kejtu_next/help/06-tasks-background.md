@@ -28,6 +28,21 @@ unless you explicitly choose a new placement. Due dates help planning; they do n
 create reminders, run work or complete tasks. Local controls remain available
 when conversational access is off.
 
+**List**, **Timeline** and **Board** show the same tasks in three ways, open or
+completed. Kejtu remembers your choice on this computer. With one project
+chosen, Timeline and Board group its tasks by module; with all projects, by
+project. The line above the tasks says which. Tasks without either stand last,
+under **No module** or **No project**.
+
+**Timeline** hangs each task on its due date. The bars under the dates show the
+time reserved in Calendar for these tasks, and the time beside a name is its
+reserved start. An open task from an earlier day stays at today. One without a due
+date stands on its next reserved day or, marked **Anytime**, at today. Turn the
+mouse wheel over the dates, drag them, or swipe sideways to move through time;
+**Today** brings you back. Two or more empty weeks between tasks fold into one
+field, which opens when you click it. Completed tasks stand on the day they were
+last changed, the newest first. **Board** gives each group a column of cards.
+
 Task urgency is Low, Medium or High. New and older unlabelled tasks start at Medium.
 Choose urgency in the task editor; use the task list filters or Highest urgency
 sort to focus the list. Urgency is independent of the due date and completion.

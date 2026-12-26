@@ -55,7 +55,7 @@ TABLES = (
     'notebook_care_state','notebook_care_items','notebook_care_groups','notebook_care_retired','notebook_care_undo',
     'historical_note_imports', 'historical_notes', 'historical_note_revisions',
     'execution_settings', 'turn_execution', 'state_metadata', 'conversations', 'artifacts', 'artifact_payloads', 'artifact_chunks',
-    'native_mutations', 'turns', 'model_attempts', 'reference_reads', 'provider_states',
+    'message_images', 'reply_images', 'native_mutations', 'turns', 'model_attempts', 'reference_reads', 'provider_states',
     'history_units', 'history_sources', 'history_admissions', 'history_operations',
     'memory_banks', 'memory_grants', 'memory_payloads', 'memory_chunks', 'memory_records',
     'memory_revisions', 'memory_supersessions', 'memory_sources', 'memory_edges',

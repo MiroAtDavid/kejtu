@@ -129,6 +129,9 @@ class Request:
     coding_compaction: bool = False
     # Local routing scope only. Never serialize this conversation ID to a worker or provider.
     cache_scope: str | None = field(default=None, repr=False, compare=False)
+    # Private, request-local inputs to the Responses compaction policy.
+    compaction_growth: int = 0
+    compaction_remeasure: bool = False
 
 
 @dataclass(frozen=True)

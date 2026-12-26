@@ -90,6 +90,8 @@
     text-align: start;
     padding: 0.3em 0.65em;
     border-bottom: 1px solid var(--ke-border);
+    /* Whole words set the column widths; a table that is too wide scrolls. */
+    overflow-wrap: normal;
   }
   .research-prose > :global(:last-child) {
     margin-bottom: 0;

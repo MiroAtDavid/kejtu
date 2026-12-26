@@ -32,8 +32,8 @@ def printed_tool_call(text):
     return False
 
 
-FILE_LINK_GUIDE = ('Link local files as [name](</actual/absolute path>). Give one link per page. '
-                   'Standalone HTML runs offline beside chat without Bash or a server.')
+FILE_LINK_GUIDE = ('Local files use [name](</absolute path>), one link per page. HTML runs offline beside chat without Bash or a server. '
+                   'Use ![caption](ref) with image_ref, an image_refs entry or attachment:current:0 (zero-based).')
 BROWSER_LINK_GUIDE = ('Only when an app needs a server, link its verified localhost URL. '
                       'For web pages use [page title](https://example.org/path) with the actual URL outside code. '
                       'The user clicks the globe beside a link to open it in Browser. Public pages require Web access. '
@@ -41,10 +41,10 @@ BROWSER_LINK_GUIDE = ('Only when an app needs a server, link its verified localh
                       'Show Kejtu adds a screenshot to their draft.')
 
 GUIDE = FILE_LINK_GUIDE + r'''
-For server apps link only the verified running address. The user clicks to open.
-Reply display supports Markdown, LaTeX math (\(...\), \[...\]), fenced mermaid
-diagrams and fenced kejtu-chart JSON. They render on completion without tools.
-Put display math on its own line. Explain useful diagrams in nearby prose. Mermaid
+Link only verified running servers. Click to open.
+Markdown, LaTeX (\(...\), \[...\]), fenced mermaid and fenced kejtu-chart JSON
+render at completion without tools. Put display math on its own line.
+Explain useful diagrams nearby. Kejtu themes Mermaid
 flow/sequence/state/class/ER diagrams, timelines, pie charts, mind maps, Gantt,
 quadrant charts, Venn, treemaps and tree views use the app's theme. Use `mindmap` with an
 indented hierarchy; `gantt` with `dateFormat YYYY-MM-DD` and explicit task dates

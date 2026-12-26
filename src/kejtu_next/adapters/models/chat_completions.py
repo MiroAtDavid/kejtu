@@ -137,7 +137,7 @@ def thinking_parameters(profile):
             result['reasoning_effort'] = 'high' if level is True or level == 'medium' else level
         return result
     if policy.dialect == 'effort':
-        return {'reasoning_effort': level}
+        return {'reasoning_effort': 'none' if level is False else level}
     if policy.dialect == 'always':
         return {}
     if policy.dialect == 'preserved':

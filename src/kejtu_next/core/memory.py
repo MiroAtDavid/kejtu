@@ -74,7 +74,7 @@ def memory_arguments(call: ToolCall, *, defaults=False, hybrid=False) -> dict:
                 raise MemoryArgumentFailure('mode')
             if not isinstance(value['cursor'], str) or len(value['cursor']) > 512:
                 raise MemoryArgumentFailure('cursor')
-            if value.get('scope','all') not in ('all','notebook','memories','conversations','tools','tags','tag_cleanup'):
+            if value.get('scope','all') not in ('all','notebook','memories','conversations','images','tools','tags','tag_cleanup'):
                 raise MemoryArgumentFailure('search_fields')
             if 'collection' in value and (value.get('scope') not in ('notebook','memories')
                     or value['collection'] not in ('all','current','historical')):
@@ -119,7 +119,10 @@ def memory_arguments(call: ToolCall, *, defaults=False, hybrid=False) -> dict:
                     except ValueError:
                         raise MemoryArgumentFailure('search_fields') from None
         elif call.name == 'read_memory':
-            if set(value) != {'read_ref', 'offset', 'max_bytes'}:
+            if 'image_index' in value and (not hybrid or type(value['image_index']) is not int
+                    or not 0 <= value['image_index'] < 32 or value.get('offset') != 0):
+                raise MemoryArgumentFailure('read_fields')
+            if set(value) - {'image_index'} != {'read_ref', 'offset', 'max_bytes'}:
                 raise MemoryArgumentFailure('read_fields')
             if (not isinstance(value['read_ref'], str)
                     # Syntax only: storage owns canonical decoding, types and
@@ -147,7 +150,7 @@ def memory_schemas(*, hybrid=False) -> list[dict]:
          'description': 'Search granted notes and conversation originals by keywords and meaning when local embeddings are available; empty query browses. current resolves claims; historical finds old revisions. Previews only; use returned cursor unchanged.',
          'parameters': {'type': 'object', 'properties': {
              'query': {'type': 'string'}, 'mode': {'type': 'string', 'enum': ['current', 'historical']},
-             'cursor': {'type': 'string'}, 'scope':{'type':'string','enum':['all','notebook','memories','conversations','tools','tags','tag_cleanup']},
+             'cursor': {'type': 'string'}, 'scope':{'type':'string','enum':['all','notebook','memories','conversations','images','tools','tags','tag_cleanup']},
              'collection':{'type':'string','enum':['all','current','historical'],
                            'description':'Notebook/memories only: current excludes the imported historical collection. Empty current-mode notebook query pages the complete eligible inventory.'},
              'project_id':{'type':'string','description':'Retained origin; omit both context IDs for all granted memory.'},
@@ -166,6 +169,9 @@ def memory_schemas(*, hybrid=False) -> list[dict]:
              'max_bytes': {'type': 'integer', 'minimum': 1}},
              'required': ['read_ref', 'offset', 'max_bytes'], 'additionalProperties': False}}},
     ]
+    if hybrid:
+        result[1]['function']['parameters']['properties']['image_index'] = {
+            'type':'integer', 'minimum':0, 'maximum':31}
     if not hybrid:
         function=result[0]['function']
         function['description']='Literal memory search; empty query browses. current resolves claims, historical finds old revisions. Previews only. Use returned cursor unchanged, or empty.'

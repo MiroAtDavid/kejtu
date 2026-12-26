@@ -114,6 +114,10 @@ class Assembly:
 
 
 def chat_completion_stream(response, packet, progress):
+    greenpt = packet['profile']['provider'] == 'greenpt'
+    full_glm = greenpt and packet['profile']['model'] == 'glm-5.3'
+    assistant_seen = False
+    padding_seen = False
     assembly = Assembly(packet['response_bytes'], progress,
                         thinking_updates=packet['profile']['provider'] == 'kimi')
     calls = {}
@@ -123,23 +127,19 @@ def chat_completion_stream(response, packet, progress):
     try:
         for raw in sse(response, packet['response_bytes']):
             if raw == '[DONE]':
-                if finish is None:
-                    raise invalid()
-                if set(calls) != set(range(len(calls))):
-                    raise invalid()
-                message = {'role': 'assistant', 'content': ''.join(assembly.text),
-                           'reasoning_content': ''.join(assembly.reasoning)}
-                if calls:
-                    message['tool_calls'] = [calls[index] for index in sorted(calls)]
-                return assembly.encoded({'object': 'chat.completion', 'choices': [
-                    {'index': 0, 'finish_reason': finish, 'message': message}], 'usage': usage})
+                break
             event = json.loads(raw)
-            if not isinstance(event, dict) or event.get('object') != 'chat.completion.chunk':
+            if (not isinstance(event, dict) or event.get('object') != 'chat.completion.chunk'
+                    or event.get('error') is not None):
                 raise invalid()
             ident = event.get('id')
-            if not isinstance(ident, str) or not ident or identity is not None and ident != identity:
-                raise invalid()
-            identity = ident
+            # GreenPT may omit the ID on empty accounting/impact chunks.
+            # Every choice, including the finish, must still name one stream.
+            metadata = greenpt and event.get('choices') == []
+            if not metadata or ident is not None:
+                if not isinstance(ident, str) or not ident or identity is not None and ident != identity:
+                    raise invalid()
+                identity = ident
             if event.get('usage') is not None:
                 if usage is not None or not isinstance(event['usage'], dict):
                     raise invalid()
@@ -147,6 +147,8 @@ def chat_completion_stream(response, packet, progress):
             choices = event.get('choices')
             if not isinstance(choices, list) or len(choices) > 1:
                 raise invalid()
+            if metadata and event.get('usage') is None:
+                continue
             if not choices:
                 if finish is None or event.get('usage') is None:
                     raise invalid()
@@ -155,10 +157,24 @@ def chat_completion_stream(response, packet, progress):
             if not isinstance(choice, dict) or type(choice.get('index')) is not int or choice['index'] != 0:
                 raise invalid()
             delta = choice.get('delta')
-            if not isinstance(delta, dict) or finish is not None:
+            if not isinstance(delta, dict):
                 raise invalid()
-            if delta.get('role', 'assistant') != 'assistant' or delta.get('function_call') or delta.get('refusal'):
+            if finish is not None:
+                # Full GLM sends one all-null choice before usage. Never accept
+                # another finish, data, or tool fragments beyond the boundary.
+                if (full_glm and not padding_seen and choice.get('finish_reason') is None
+                        and delta == dict(role=None, content=None, reasoning_content=None, tool_calls=None)):
+                    padding_seen = True
+                    continue
                 raise invalid()
+            # Full GLM serializes an unchanged role as null after its opener.
+            role = delta.get('role', 'assistant')
+            if role != 'assistant' and not (full_glm and role is None and assistant_seen):
+                raise invalid()
+            if delta.get('function_call') or delta.get('refusal'):
+                raise invalid()
+            if delta.get('role') == 'assistant':
+                assistant_seen = True
             tool_chunks = delta.get('tool_calls') or []
             if not isinstance(tool_chunks, list):
                 raise invalid()
@@ -190,9 +206,21 @@ def chat_completion_stream(response, packet, progress):
                 if not isinstance(finish, str):
                     raise invalid()
                 progress(ModelProgress('phase', 'finishing'))
+        else:
+            # GreenPT documents clean EOF after finish_reason. Other suppliers
+            # must still send [DONE]. Neither ending can complete a partial call.
+            if not greenpt:
+                raise invalid()
     except (ValueError, TypeError, UnicodeError, KeyError):
         raise invalid() from None
-    raise invalid()
+    if finish is None or set(calls) != set(range(len(calls))):
+        raise invalid()
+    message = {'role': 'assistant', 'content': ''.join(assembly.text),
+               'reasoning_content': ''.join(assembly.reasoning)}
+    if calls:
+        message['tool_calls'] = [calls[index] for index in sorted(calls)]
+    return assembly.encoded({'object': 'chat.completion', 'choices': [
+        {'index': 0, 'finish_reason': finish, 'message': message}], 'usage': usage})
 
 
 def ollama_stream(response, packet, progress):

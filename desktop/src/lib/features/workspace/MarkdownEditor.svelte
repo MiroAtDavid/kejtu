@@ -1410,6 +1410,8 @@
     padding: 7px 10px;
     border-bottom: 1px solid var(--ke-border);
     text-align: left;
+    /* Whole words set the column widths; a table that is too wide scrolls. */
+    overflow-wrap: normal;
   }
   .preview :global(pre) {
     overflow: auto;

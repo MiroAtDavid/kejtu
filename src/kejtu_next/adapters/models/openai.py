@@ -356,8 +356,10 @@ def exchange(packet, *, opener=None, progress=None):
                    store=False, truncation='disabled', reasoning=dict(
                        effort='none' if profile.thinking_level is False else profile.thinking_level,
                        context='current_turn'))
-    if packet.get('coding_compaction'):
-        threshold = coding_compaction_threshold(profile)
+    # A new checkpoint can still carry substantial pinned evidence. Allow
+    # one measurement without immediately requesting another compaction.
+    if packet.get('coding_compaction') and not packet.get('compaction_remeasure'):
+        threshold = coding_compaction_threshold(profile, packet.get('compaction_growth', 0))
         if threshold is not None:
             payload['context_management'] = [dict(type='compaction', compact_threshold=threshold)]
     if subscription:

@@ -47,6 +47,17 @@ reading the list when the reply finished, it stays in place until you
 close it. **Context details** in the menu shows the separate record of
 model requests and context use.
 
+For **GreenPT EU**, choose **glm-5.3-flash** or **glm-5.3** in **Settings →
+Models**. A GreenPT API credits key works with both models. A Pro Max plan
+key covers Flash only. Kejtu checks the key’s model list without generating
+a reply. Start a new conversation after switching. Existing chats keep
+their saved profiles.
+
+Both options use text and permitted tools. GreenPT receives the context
+included in each request, which can include earlier messages, notes and
+tool results. Key checks and chat use GreenPT’s EU-only endpoint at
+`https://api.eu.greenpt.ai/v1`.
+
 For **Kimi**, the model capacity in Settings shows the provider’s advertised
 window. Your saved context window controls how much Kejtu can use. K3 models
 accept PNG and JPEG images. K2 models are labelled **Legacy** and may be

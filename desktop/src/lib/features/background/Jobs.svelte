@@ -3,7 +3,11 @@
   import { onMount } from "svelte";
   import { request } from "$lib/api/client";
   import { JobJournal, identity } from "./journal";
-  import { PROVIDERS, JOB_LIMIT_BOUNDS } from "$lib/api/wire.generated";
+  import {
+    PROVIDERS,
+    PROVIDER_LABELS,
+    JOB_LIMIT_BOUNDS,
+  } from "$lib/api/wire.generated";
   import type {
     Conversation,
     JobDefinition,
@@ -1025,9 +1029,7 @@
                   >{#each PROVIDERS as provider}<option value={provider}
                       >{provider === "ollama"
                         ? "Local (Ollama)"
-                        : provider === "deepseek"
-                          ? "DeepSeek"
-                          : "Kimi"}</option
+                        : PROVIDER_LABELS[provider]}</option
                     >{/each}</select
                 >
                 <p class="help">
@@ -1096,13 +1098,15 @@
                             ? true
                             : e.currentTarget.value === "false"
                               ? false
-                              : (e.currentTarget.value as
-                                  "low" | "medium" | "high" | "max")),
+                              : (e.currentTarget
+                                  .value as Profile["thinking_level"])),
                     )}
                 >
-                  <option value="false">Off</option><option value="true"
-                    >On</option
-                  >{#each ["low", "medium", "high", "max"] as effort}<option
+                  <option value="false">Off</option>
+                  {#if editor.profile.provider !== "greenpt"}<option
+                      value="true">On</option
+                    >{/if}
+                  {#each editor.profile.provider === "greenpt" ? ["minimal", "low", "medium", "high", "xhigh", "max"] : ["low", "medium", "high", "max"] as effort}<option
                       value={effort}>{effort}</option
                     >{/each}
                 </select>

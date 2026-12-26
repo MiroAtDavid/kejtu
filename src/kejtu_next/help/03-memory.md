@@ -8,6 +8,14 @@ all saved messages are not automatically included in every reply. Search results
 and automatic recall may contain only a selection. Kejtu should read relevant
 originals before making specific claims about what was said.
 
+To find a picture, mention the conversation, date or words you sent with it.
+Search uses the text around the attachment. It cannot search for objects or
+words visible only inside a picture. Kejtu can show a saved attachment without
+sending it back to the model. To inspect its contents, a model with image
+input needs to receive the picture. An online model receives it over the
+network. If access to the original message is removed, an earlier reply
+may no longer be able to display that attachment.
+
 The notebook holds separately authored, versioned notes. Kejtu may save useful
 continuity when note writing is allowed; a note is not necessarily a verbatim
 message or an independently verified fact. Open **Settings → This conversation** to inspect current notes, revisions and available origins. The message

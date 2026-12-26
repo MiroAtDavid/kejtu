@@ -11,11 +11,13 @@ from .providers import provider
 from .records import Failure
 
 
-def compaction_limits(profile):
+def compaction_limits(profile, expected_step_growth=0):
     policy = provider(profile.provider).compaction_for(profile.model)
     if policy:
-        # Leave room for a tool result to cross the boundary before admission.
-        threshold = min(policy.target, input_window(profile) * 4 // 5)
+        # input_window already protects generation, safety and framing. Both
+        # buffers cover the same crossing step, so use the larger one once.
+        usable = input_window(profile)
+        threshold = min(usable * 18 // 19, usable - expected_step_growth)
         if threshold >= 1000:
             return threshold, policy.state_bytes
     return None, 0

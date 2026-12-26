@@ -17,7 +17,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use crate::{backend_process::OwnedChild, private_file, transport, wire};
 
 static REQUEST_COUNTER: AtomicU64 = AtomicU64::new(1);
-const STORE_SCHEMA_VERSION: u32 = 45;
+const STORE_SCHEMA_VERSION: u32 = 46;
 
 /// Window title for the development runtime. Owned by the frontend route
 /// (`routes/+page.svelte`); the renderer receipt must echo it exactly.
