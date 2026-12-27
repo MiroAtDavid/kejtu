@@ -76,6 +76,8 @@ async def request_bytes(request: Request, module: str, provider: str, *, spawn, 
                 packet['mcp'] = True
             if request.skills:
                 packet['skills'] = True
+            if request.pictures:
+                packet['pictures'] = True
             if request.host_development:
                 packet['host_development'] = True
             if request.workspace:

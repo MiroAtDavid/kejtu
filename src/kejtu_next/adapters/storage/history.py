@@ -132,11 +132,11 @@ class HistoryStore:
         else:
             cost += message_cost(failure_marker(turn))
         self.db.execute('UPDATE history_units SET cost=? WHERE turn_id=?', (cost, turn['id']))
-        # The archive trigger queues every tool. Remove private diagnostics
+        # The archive trigger queues every tool. Remove private diagnostics and picture lookups
         # in the same commit, before any indexing worker can see them.
         self.db.execute("""DELETE FROM recall_dirty WHERE kind='operation' AND source_id IN
             (SELECT turn_id||':'||ordinal FROM history_operations
-             WHERE turn_id=? AND name IN ('exec','process'))""", (turn['id'],))
+             WHERE turn_id=? AND name IN ('exec','process','list_pictures','read_picture'))""", (turn['id'],))
         sources = [] if turn['reason'] in WORKER_REPORT_REASONS else [(turn['user_id'], 'user')]
         if turn['status'] == 'completed':
             sources.append((turn['answer_id'], 'assistant'))
@@ -500,7 +500,7 @@ class HistoryStore:
                     # not persist another copy in native delivery receipts.
                     arguments = encoded({'operation_key': operation_key(snapshot.turn_id, args),
                                          'intent_sha256': intent_digest(args)})
-                elif call.name in ('people','university','media','exec','process','read_source','edit_source','patch_source','get_media'):
+                elif call.name in ('people','university','media','create_picture','list_pictures','read_picture','exec','process','read_source','edit_source','patch_source','get_media'):
                     arguments = encoded({'arguments_sha256': hashlib.sha256(call.arguments.encode()).hexdigest()})
                 elif call.name == 'background_interests':
                     from ...core.interests import tool_arguments, control_key

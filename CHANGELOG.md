@@ -1,5 +1,56 @@
 # Kejtu changelog
 
+## 0.1.11
+
+### Make and edit pictures
+
+> Make a poster for opening night. Dark blue background, one lit frame on the wall, no text.
+
+Ask for a picture in chat and it appears below the reply. Your usual chat model writes the instructions and a separate image model makes the picture. Choose that one under **Settings → Models → Image generation**: OpenRouter, OpenAI or Google Gemini, each with its own API key.
+
+- Click a picture to see it large, save it or open **Gallery**.
+- With a picture open, choose **+ → Discuss this image** to ask about it or **+ → Edit this image** to make a new version. The original stays as it was.
+- You can also ask about earlier pictures in the same chat, such as “Was the first poster blue?” With a chat model that can see images, Kejtu looks at that version again.
+- **+ → Gallery** opens beside the chat and keeps your pictures by day, with their versions and instructions. You can search it and make pictures there directly.
+
+Image generation is off until you set it up. After that, new pictures you ask for start without another question. Edits you ask for in chat wait until you click **Generate**. Your image provider may charge for each picture. The ChatGPT plan does not cover them.
+
+### Bash in a chat
+
+> Run the tests in ~/projects/reading-list and fix what fails.
+
+Press **>_** under Send and choose **Allow host commands**. In that chat Kejtu can now run Bash commands, read and edit source files and check its own work. Press **>_** again to end it.
+
+- It is off in every chat until you turn it on, and restarting Kejtu ends it. Commands run as you, with your files and network, so use it for work you trust.
+- The **Development** skill now uses it. **Help → Coding and Bash** has the details.
+- The two sandboxed terminals stay on the Shelf, switched off. If you already use one, it keeps working.
+
+### OpenRouter
+
+Pick **OpenRouter** in **Settings → Models**, enter your API key and choose from its text models that can use tools. It starts with a free model. Kejtu tells OpenRouter which app is sending the request, so Kejtu can appear in its public app rankings.
+
+### Google Workspace
+
+Open **Shelf → Browse → Google Workspace** to let Kejtu read Calendar, Gmail, Drive, Docs, Sheets, Slides, Chat, Tasks and Contacts. Each service starts off and you connect only the ones you want. Kejtu cannot change anything in them.
+
+You need a Google desktop client of your own, which you create once with your Google account. **Help → Web, files, connections and skills** shows the steps.
+
+### 28 more services on the Shelf
+
+- **With your account:** Fastmail, Superhuman Mail, Cal.com, TickTick, Airtable, Atlassian, monday.com, ClickUp, Typeform, Otter.ai, Fireflies.ai, Raindrop.io, Readwise, Consensus, Scite, Lucid, Descript, Mapbox, Travel Code, Stripe and Vercel. Each entry says what the service requires.
+- **Without an account:** search flights, hotels, tours, car hire and products with Kiwi.com, Ryanair, Wego, trivago, Viator, CarJet and Shop.
+
+### Smaller changes
+
+- **Settings → Models** lists each provider once, from A to Z. OpenAI shows your ChatGPT plan and your API key as two rows, and each keeps its own model and thinking level.
+- Research keeps running when you change your tasks in the meantime.
+- A Shelf connection now always closes when its permission ends just as a reply or research finishes.
+- **Attach images** is now under **+** in the message box.
+
+### Before you update
+
+The first time you open Kejtu after updating the Linux app, it backs up your archive, then upgrades it to format 47. **Kejtu 0.1.10 and earlier cannot open the upgraded archive.** [Keep the backup in case you need to go back.](docs/install.md#updates-and-backups)
+
 ## 0.1.10
 
 ### Three ways to see your tasks

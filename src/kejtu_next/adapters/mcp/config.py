@@ -7,6 +7,7 @@ import shutil
 import tempfile
 from urllib.parse import urlsplit
 
+from ...core import google_workspace
 from ...core.mcp import NAME, TOOL, MAX_TOOLS, encode, parse
 from ...core.records import Failure
 from ..package_launch import PLACES, input_fields
@@ -252,7 +253,7 @@ class Connections:
                     or value['version'] not in (1,2) or type(value['revision']) is not int or value['revision'] < 0):
                 raise ValueError('Invalid connection settings version.')
             if value['version']==2:validate_files(value['files'])
-            if not isinstance(value['servers'], dict) or len(value['servers']) > 16:
+            if not isinstance(value['servers'], dict) or not google_workspace.within_capacity(value['servers']):
                 raise ValueError('Invalid connection list.')
             for name, row in value['servers'].items():
                 if name==FILES_SERVER:raise ValueError('The built-in Files connection is managed by shared settings.')
@@ -345,6 +346,7 @@ class Connections:
             storage = 'settings' if any(literal.values()) else 'keyring' if secrets or row.get('oauth') else 'none'
             fixed = set(program_reads(row)) if program_reads is not None else set()
             rows.append(dict(id=name, description=row['description'], enabled=row['enabled'], transport=row['transport'],
+                **google_workspace.status(value['servers'], row),
                 address=address, allowed_tools=row['allowed_tools'], repeatable_tools=row['repeatable_tools'],
                 requires_web=row['requires_web'], network=row.get('network', True), available=available(row),
                 read_paths=[p for p in row.get('read_paths', []) if p not in fixed], write_paths=row.get('write_paths', []),

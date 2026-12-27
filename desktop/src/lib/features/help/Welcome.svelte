@@ -47,11 +47,8 @@
   let folderUnknown = false;
   let createdHere = false;
 
-  // The tools that come with Kejtu, offered once on their own step. Quick
-  // Terminal (Linux) is offered unticked; Terminal Use needs system Node.js and
-  // stays in the Shelf.
-  const linux =
-    typeof navigator !== "undefined" && /Linux/i.test(navigator.userAgent);
+  // The tools that come with Kejtu, offered once on their own step. The two
+  // Linux terminals stay switched off in the Shelf: Host commands covers Bash.
   const windows =
     typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent);
   const TOOLS: IncludedTool[] = [
@@ -59,7 +56,6 @@
     "pdfcraft",
     "gridcraft",
     "wordcraft",
-    ...(linux ? (["quick-terminal"] as const) : []),
   ];
   let tools: McpStatus | null = null;
   let toolsRead = 0;
@@ -72,7 +68,6 @@
     pdfcraft: true,
     gridcraft: true,
     wordcraft: true,
-    "quick-terminal": false,
   };
 
   const message = (caught: unknown) =>
@@ -222,7 +217,6 @@
     pdfcraft: `Reads and edits PDFs in ${where}`,
     gridcraft: `Reads and edits spreadsheets in ${where}`,
     wordcraft: `Reads and edits Word files in ${where}`,
-    "quick-terminal": "Runs commands on this computer",
   } as Record<string, string>;
   $: toolRows = TOOLS.map((name) => ({
     name,

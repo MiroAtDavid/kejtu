@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "fastmail": {
+      "type": "http",
+      "url": "https://api.fastmail.com/mcp",
+      "description": "Search your Fastmail messages, contacts and calendars."
+    }
+  }
+}

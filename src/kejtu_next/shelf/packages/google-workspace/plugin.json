@@ -1,0 +1,7 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "kejtu-google-workspace",
+  "version": "1.0.0",
+  "description": "Connect Google Workspace services individually for read-only access.",
+  "license": "MIT"
+}

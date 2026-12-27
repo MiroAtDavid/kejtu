@@ -132,6 +132,7 @@ class Request:
     # Private, request-local inputs to the Responses compaction policy.
     compaction_growth: int = 0
     compaction_remeasure: bool = False
+    pictures: bool = False
 
 
 @dataclass(frozen=True)

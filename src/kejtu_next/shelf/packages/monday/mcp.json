@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "monday": {
+      "type": "http",
+      "url": "https://mcp.monday.com/mcp",
+      "description": "Work with boards and projects in monday.com."
+    }
+  }
+}

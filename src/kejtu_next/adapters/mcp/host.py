@@ -13,6 +13,7 @@ from .data import PackageData
 from .secrets import credential_fields, credential_refs, credential_value
 from .trees import PackageTrees, relative_command
 from .layout import private_data
+from ...core import google_workspace
 from ...core.mcp import TOOL, MAX_TOOLS, INSPECTION_SCHEMA_BYTES, digest
 from ...core.reference import exact_page
 from ...core.records import Failure
@@ -399,8 +400,8 @@ class McpHost:
             # Its saved keys would be left in the keyring. Replacing a keyed connection
             # goes through the import entry, which deletes them once it is replaced.
             raise Failure('mcp_credentials', 'This connection has saved keys. Replace or remove it in Shelf → Installed → Connections first.')
-        if name not in value['servers'] and len(value['servers']) >= 16:
-            raise Failure('mcp_configuration', 'At most 16 connections can be configured.')
+        if not google_workspace.within_capacity({**value['servers'], name: row}):
+            raise Failure('mcp_configuration', 'At most 16 connections plus the nine Google Workspace services can be configured.')
         if name in value['servers'] and 'files' in value:
             value['files']['servers'] = [n for n in value['files']['servers'] if n != name]
         value['servers'][name] = row
@@ -518,13 +519,14 @@ class McpHost:
                 # usable if the current connection fails.
                 self.inspections.pop(name, None)
                 self.catalogues.pop(name, None)
+                google_workspace.require_account(row)
                 client = self.connection(name, row)
                 try:
                     data = await client.request({'action':'tools'}, deadline=asyncio.get_running_loop().time()+30, check=check)
                 finally:
                     await client.close()
                 check()
-                tools = data['tools']
+                tools = google_workspace.permitted(row, data['tools'])
                 self.inspections[name] = (identity, {t['name'] for t in tools})
                 # Every settings page belongs to this exact discovery. A large
                 # catalogue must not launch a new process for every 16 tools.
@@ -596,8 +598,8 @@ class McpHost:
                 self.files.validate_connection_paths(row['read_paths'],row['write_paths'])
         if 'files' in value and any(row.get('write_paths') for row in additions.values()):
             raise Failure('files_managed','Choose writable shared folders in Settings → Files; connection imports may specify read-only tool dependencies.')
-        if len({**value['servers'], **additions}) > 16:
-            raise Failure('mcp_configuration', 'At most 16 connections can be configured.')
+        if not google_workspace.within_capacity({**value['servers'], **additions}):
+            raise Failure('mcp_configuration', 'At most 16 connections plus the nine Google Workspace services can be configured.')
         return additions, value
 
     def import_config(self, text, revision, *, references=None, keys_handled=False):
@@ -805,6 +807,10 @@ class McpHost:
             # went missing since then is refused here, before anything is saved.
             if args['enabled'] and not available(row):
                 raise Failure('mcp_unavailable', 'This connection’s program is missing. Reinstall it before turning it on; nothing was saved.')
+            google_workspace.require_account(row)
+            workspace = google_workspace.service(row)
+            if workspace and not set(names) <= set(workspace.tools):
+                raise Failure('mcp_permissions', 'Only the reviewed read-only Google tools are available.')
             inspection = self.inspections.get(args['server'])
             if (inspection is None or inspection[0] != digest(self.settings()['servers'][args['server']])
                     or not set(names) <= inspection[1]):

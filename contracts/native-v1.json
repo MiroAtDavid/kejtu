@@ -1,5 +1,5 @@
 {
-  "protocol": "kejtu.native.v94",
+  "protocol": "kejtu.native.v98",
   "id_pattern": "^[0-9a-f]{32}$",
   "bounds": {
     "control_request_bytes": 1048576,
@@ -978,11 +978,13 @@
         "notes_write": "bool",
         "streaming": "bool",
         "host_development": "bool",
-        "sidebar_browser": "bool"
+        "sidebar_browser": "bool",
+        "pictures": "bool"
       },
       "optional": [
         "host_development",
-        "sidebar_browser"
+        "sidebar_browser",
+        "pictures"
       ]
     },
     "bounds": {
@@ -1049,14 +1051,16 @@
         "imported": "bool",
         "partial_recall_excluded": "bool",
         "context_usage": "?context_usage",
-        "has_activity": "bool"
+        "has_activity": "bool",
+        "picture_id": "id"
       },
       "optional": [
         "recall_excluded",
         "imported",
         "partial_recall_excluded",
         "context_usage",
-        "has_activity"
+        "has_activity",
+        "picture_id"
       ]
     },
     "conversation": {
@@ -1800,6 +1804,7 @@
         "deepseek",
         "kimi",
         "greenpt",
+        "openrouter",
         "openai",
         "anthropic",
         "chatgpt"
@@ -1811,6 +1816,7 @@
         "deepseek",
         "kimi",
         "greenpt",
+        "openrouter",
         "openai",
         "anthropic"
       ]
@@ -1821,6 +1827,7 @@
         "deepseek": "profile",
         "kimi": "profile",
         "greenpt": "profile",
+        "openrouter": "profile",
         "openai": "profile",
         "anthropic": "profile",
         "chatgpt": "profile"
@@ -1833,6 +1840,7 @@
         "deepseek": "key_status",
         "kimi": "key_status",
         "greenpt": "key_status",
+        "openrouter": "key_status",
         "openai": "key_status",
         "anthropic": "key_status",
         "chatgpt": "key_status"
@@ -1847,6 +1855,7 @@
         "deepseek",
         "kimi",
         "greenpt",
+        "openrouter",
         "openai",
         "anthropic",
         "chatgpt"
@@ -2003,12 +2012,28 @@
           "items": "mcp_input",
           "max": 16
         },
-        "inputs_ready": "bool"
+        "inputs_ready": "bool",
+        "workspace": {
+          "fields": {
+            "title": {
+              "type": "string",
+              "max_bytes": 32
+            },
+            "access": {
+              "type": "string",
+              "max_bytes": 256
+            },
+            "registered": "bool",
+            "connected": "bool"
+          },
+          "optional": []
+        }
       },
       "optional": [
         "installation_id",
         "inputs",
-        "inputs_ready"
+        "inputs_ready",
+        "workspace"
       ]
     },
     "mcp_status": {
@@ -2016,7 +2041,7 @@
         "revision": "integer",
         "servers": {
           "items": "mcp_server",
-          "max": 16
+          "max": 25
         }
       },
       "optional": []
@@ -3932,6 +3957,119 @@
         "activity",
         "last_output_ms"
       ]
+    },
+    "picture_provider": {
+      "type": "string",
+      "enum": [
+        "openrouter",
+        "openai",
+        "google"
+      ]
+    },
+    "picture_mode": {
+      "type": "string",
+      "enum": [
+        "off",
+        "review",
+        "automatic"
+      ]
+    },
+    "picture_model": {
+      "type": "string",
+      "max_bytes": 160
+    },
+    "picture_settings": {
+      "fields": {
+        "revision": "integer",
+        "mode": "picture_mode",
+        "provider": "picture_provider",
+        "model": "picture_model",
+        "connected": {
+          "items": "picture_provider",
+          "max": 3
+        }
+      },
+      "optional": []
+    },
+    "picture_prompt": {
+      "type": "string",
+      "max_bytes": 8192
+    },
+    "picture_cost": {
+      "type": "number",
+      "min": 0,
+      "max": 1000000
+    },
+    "picture_mime": {
+      "type": "string",
+      "enum": [
+        "image/png",
+        "image/jpeg"
+      ]
+    },
+    "picture": {
+      "fields": {
+        "id": "id",
+        "turn_id": "?id",
+        "conversation_id": "?id",
+        "project_id": "?id",
+        "parent_id": "?id",
+        "prompt": "picture_prompt",
+        "provider": "picture_provider",
+        "model": "picture_model",
+        "created_at": "label",
+        "status": {
+          "type": "string",
+          "enum": [
+            "draft",
+            "running",
+            "ready",
+            "failed",
+            "interrupted"
+          ]
+        },
+        "error": "?label",
+        "cost": "?picture_cost",
+        "mime": "?picture_mime",
+        "width": "?integer",
+        "height": "?integer",
+        "bytes": "?integer",
+        "sha256": "?digest"
+      },
+      "optional": []
+    },
+    "chat_picture": {
+      "one_of": [
+        {
+          "fields": {
+            "action": {
+              "type": "string",
+              "enum": [
+                "create"
+              ]
+            }
+          },
+          "optional": []
+        },
+        {
+          "fields": {
+            "action": {
+              "type": "string",
+              "enum": [
+                "discuss",
+                "edit"
+              ]
+            },
+            "identity": "id",
+            "sha256": "digest",
+            "preview": {
+              "type": "string",
+              "max_bytes": 1866692
+            }
+          },
+          "optional": []
+        }
+      ]
     }
   },
   "operations": {
@@ -4769,7 +4907,7 @@
           "protocol": {
             "type": "string",
             "enum": [
-              "kejtu.native.v94"
+              "kejtu.native.v98"
             ]
           },
           "schema_sha256": "digest",
@@ -4874,10 +5012,12 @@
           "conversation_id": "id",
           "expected_previous_turn_id": "?id",
           "text": "text",
-          "skill": "?skill_selection"
+          "skill": "?skill_selection",
+          "picture": "chat_picture"
         },
         "optional": [
-          "skill"
+          "skill",
+          "picture"
         ]
       },
       "result": {
@@ -5222,7 +5362,7 @@
               "type": "string",
               "max_bytes": 1024
             },
-            "max": 50
+            "max": 1024
           },
           "model_available": "bool",
           "has_more": "bool",
@@ -6869,6 +7009,30 @@
               }
             },
             "optional": []
+          },
+          {
+            "fields": {
+              "server": {
+                "type": "string",
+                "max_bytes": 64
+              },
+              "action": {
+                "type": "string",
+                "enum": [
+                  "start_google"
+                ]
+              },
+              "expected_revision": "integer",
+              "client_id": {
+                "type": "string",
+                "max_bytes": 256
+              },
+              "client_secret": {
+                "type": "string",
+                "max_bytes": 256
+              }
+            },
+            "optional": []
           }
         ]
       },
@@ -7043,6 +7207,166 @@
             "type": "string",
             "max_bytes": 1866668
           }
+        },
+        "optional": []
+      }
+    },
+    "pictures.settings": {
+      "arguments": {
+        "fields": {},
+        "optional": []
+      },
+      "result": "picture_settings"
+    },
+    "pictures.configure": {
+      "arguments": {
+        "fields": {
+          "revision": "integer",
+          "mode": "picture_mode",
+          "provider": "picture_provider",
+          "model": "picture_model"
+        },
+        "optional": []
+      },
+      "result": "picture_settings"
+    },
+    "pictures.key": {
+      "arguments": {
+        "one_of": [
+          {
+            "fields": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "save"
+                ]
+              },
+              "api_key": {
+                "type": "string",
+                "max_bytes": 4096
+              }
+            },
+            "optional": []
+          },
+          {
+            "fields": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "remove",
+                  "reload"
+                ]
+              }
+            },
+            "optional": []
+          }
+        ]
+      },
+      "result": "picture_settings"
+    },
+    "pictures.create": {
+      "arguments": {
+        "fields": {
+          "mutation_key": "id",
+          "prompt": "picture_prompt",
+          "parent_id": "id",
+          "revision": "integer"
+        },
+        "optional": [
+          "parent_id"
+        ]
+      },
+      "result": "picture"
+    },
+    "pictures.approve": {
+      "arguments": {
+        "fields": {
+          "identity": "id",
+          "prompt": "picture_prompt",
+          "revision": "integer"
+        },
+        "optional": []
+      },
+      "result": "picture"
+    },
+    "pictures.list": {
+      "arguments": {
+        "fields": {
+          "before": "id",
+          "turn_id": "id",
+          "query": {
+            "type": "string",
+            "max_bytes": 512
+          }
+        },
+        "optional": [
+          "before",
+          "turn_id",
+          "query"
+        ]
+      },
+      "result": {
+        "fields": {
+          "items": {
+            "items": "picture",
+            "max": 12
+          },
+          "before": "?id"
+        },
+        "optional": []
+      }
+    },
+    "pictures.get": {
+      "arguments": {
+        "fields": {
+          "identity": "id"
+        },
+        "optional": []
+      },
+      "result": "picture"
+    },
+    "pictures.read": {
+      "arguments": {
+        "fields": {
+          "identity": "id",
+          "offset": {
+            "type": "integer",
+            "min": 0,
+            "max": 25165823
+          }
+        },
+        "optional": []
+      },
+      "result": {
+        "fields": {
+          "data": {
+            "type": "string",
+            "max_bytes": 1048576
+          },
+          "next_offset": "integer"
+        },
+        "optional": []
+      }
+    },
+    "pictures.stop": {
+      "arguments": {
+        "fields": {
+          "identity": "id"
+        },
+        "optional": []
+      },
+      "result": "picture"
+    },
+    "pictures.delete": {
+      "arguments": {
+        "fields": {
+          "identity": "id"
+        },
+        "optional": []
+      },
+      "result": {
+        "fields": {
+          "deleted": "bool"
         },
         "optional": []
       }

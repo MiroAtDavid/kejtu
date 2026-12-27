@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "superhuman-mail": {
+      "type": "http",
+      "url": "https://mcp.mail.superhuman.com/mcp",
+      "description": "Find messages and check your calendar in Superhuman Mail."
+    }
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "carjet": {
+      "type": "http",
+      "url": "https://www.carjet.com/dot/mcp",
+      "description": "Compare car hire prices for a place and dates."
+    }
+  }
+}

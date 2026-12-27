@@ -1,4 +1,4 @@
-"""Verify pinned upstream and bundled package bytes before passing them to the bundle reader.
+"""Verify pinned upstream and shipped package bytes before passing them to the bundle reader.
 
 The bootstrap supplies the existing public HTTPS adapter. This reader never owns
 network policy, credentials, package execution or durable installation effects.
@@ -11,8 +11,10 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import quote
 
-from ...core.shelf_catalogue import digest, validate, read, selected, public, MAX_FILES
+from ...core.shelf_catalogue import digest, validate, read, selected, public, MAX_FILES, PACKAGES
 from .bundles import read_files
+
+SHELF = Path(__file__).resolve().parents[2] / 'shelf'
 
 
 def bundled_file(root, name, limit):
@@ -47,23 +49,41 @@ def bundled_file(root, name, limit):
         os.close(directory)
 
 
+def is_pinned(item, body):
+    blob = hashlib.sha1(b'blob ' + str(len(body)).encode() + b'\0' + body).hexdigest()
+    return (len(body) == item['bytes'] and hashlib.sha256(body).hexdigest() == item['sha256']
+            and blob == item['git_blob'])
+
+
+def shipped_copy(entry, item):
+    """The app's own copy of one of Kejtu's packages, or None when it is another version."""
+    if entry['repository'] != PACKAGES:
+        return None
+    path = SHELF / item['path']
+    try:
+        body = bundled_file(path.parent, path.name, item['bytes'])
+    except (OSError, ValueError):
+        return None
+    return body if is_pinned(item, body) else None
+
+
 def download(entry, check=lambda: None, *, get):
-    """Download original bytes, verify both recorded SHA256 and Git blob identity."""
+    """Read or download original bytes, verify both recorded SHA256 and Git blob identity."""
     validate(entry)
     deadline = time.monotonic() + 150
     bundled = "bundled" in entry
     if bundled:
-        root = Path(__file__).resolve().parents[2] / "shelf" / entry["bundled"]
+        root = SHELF / entry["bundled"]
     base = entry['repository'].removeprefix('https://github.com/')
 
     def one(item):
         if time.monotonic() > deadline:
             raise ValueError('The package download exceeded its time allowance.')
         url = f'https://raw.githubusercontent.com/{base}/{entry["commit"]}/' + quote(item['path'], safe='/')
-        body = bundled_file(root, item["path"], item["bytes"]) if bundled else get(url, item['bytes'], check=lambda: None, deadline=deadline)
-        blob = hashlib.sha1(b'blob ' + str(len(body)).encode() + b'\0' + body).hexdigest()
-        if (len(body) != item['bytes'] or hashlib.sha256(body).hexdigest() != item['sha256']
-                or blob != item['git_blob']):
+        body = bundled_file(root, item["path"], item["bytes"]) if bundled else shipped_copy(entry, item)
+        if body is None:
+            body = get(url, item['bytes'], check=lambda: None, deadline=deadline)
+        if not is_pinned(item, body):
             raise ValueError('The download does not match the selected upstream package; nothing was installed.')
         return item['path'], body
 

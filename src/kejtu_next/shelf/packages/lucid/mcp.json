@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "lucid": {
+      "type": "http",
+      "url": "https://mcp.lucid.app/mcp/readonly",
+      "description": "Search and view your Lucid diagrams."
+    }
+  }
+}

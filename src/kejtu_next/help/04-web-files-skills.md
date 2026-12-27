@@ -168,8 +168,7 @@ The built-in **kejtu-app-help** skill reads this guide without installing anythi
 Kejtu also includes three skill packages. **Projects** helps organize work and find linked
 files and conversations. **Learning & study** helps with tutoring, study
 planning and course research. **Development** guides code review, changes and
-testing. See **Help → Coding and Bash** for when it needs Terminal Use and how
-to work with Host commands in a configured development build.
+testing. See **Help → Coding and Bash** for how to turn on Host commands for it.
 The packages update with Kejtu. In Shelf you can disable a package or individual
 skills and keep your projects, conversations and files. Tool permissions still apply.
 Installed scripts are preserved as files; the skill library does not execute them.
@@ -178,7 +177,7 @@ Complete main instructions must fit the current context or refuse explicitly.
 ## Shelf
 
 **Shelf** in the main sidebar opens **Browse**, the catalogue of optional packages.
-The 11 starter listings are available offline. With Web access enabled, choose
+The starter listings are available offline. With Web access enabled, choose
 **Refresh** in Browse to download the signed list from Kejtu's public catalogue.
 Opening Shelf, searching and paging all use the list on your computer. Each click
 sends the same request to GitHub. It carries no account, search, installation
@@ -203,10 +202,16 @@ folders. **Preview package** shows its skills, connections and unsupported parts
 
 You can find these optional packages by name in **Browse**.
 
+- **Google Workspace** adds nine read-only services. Each starts off. See Google Workspace setup below.
 - **Context7** looks up current documentation for programming libraries. Public lookups use Context7’s online service and work without signing in.
 - **Anti-AI Writing** helps you review or rewrite formulaic passages in English and Spanish.
 - **Obsidian Markdown** helps you write notes with wikilinks, properties and callouts. To save a note into your vault, grant write access to its folder.
 - **JSON Canvas** helps you create a `.canvas` diagram of connected notes or ideas. Open the file in Obsidian or another JSON Canvas viewer.
+
+Browse also lists online services:
+
+- **With your own account:** mail and calendars (Fastmail, Superhuman Mail, Cal.com), work (Airtable, Atlassian, monday.com, ClickUp, TickTick, Typeform, Otter.ai, Fireflies.ai), research (Readwise, Consensus, Scite, Raindrop.io), design (Lucid, Descript), travel (Mapbox, Travel Code), Stripe and Vercel. Each entry says what the service requires. Some workspaces need an admin to approve Kejtu first.
+- **Without an account:** search flights, hotels, tours, car hire and products with Kiwi.com, Wego, Ryanair, trivago, Viator, CarJet and Shop. Each starts with its search tool. Open its connection to allow other tools.
 
 **Install & enable** sets up the included skills and tools. Account sign-in, when
 needed, stays in Shelf. Open an installed package to see its individual skills
@@ -224,6 +229,21 @@ Open the existing item to make that choice; no login or ownership transfers.
 Use the installed package's **Look for an update** action when you intend an update.
 Updating or removing a package uses its recorded parts
 and preserves connections independently replaced by the user.
+
+### Google Workspace setup
+
+1. Choose **Shelf → Browse → Google Workspace → Install**. Under **Choose services**, select **Set up** beside the first service you want.
+2. Choose **Open Google setup**. Sign in with your Google account and create or select a personal Google Cloud project. Name the Desktop app, keep **Use this client for an AI-powered agent** checked, review the terms and continue. A managed account may require help from its administrator.
+3. Choose **Load desktop JSON** for the downloaded client file or enter its client ID and secret here. Keep the file private and out of shared folders and chat. Use **Connect and enable** and approve that service in Google's browser window.
+4. For another service, use **Set up** and approve its access. Kejtu reuses your desktop client while a Google service remains connected. To change clients, disconnect every Google service first.
+
+In **Shelf → Installed → Google Workspace**, use **Tools** to limit reads, the switch to pause them or **Manage → Disconnect account** to forget a login. You can also revoke access in your Google account. Turning off Web access prevents tool use. The connection is for chat and permitted background work. It does not import events into Kejtu’s calendar.
+
+Gmail reads messages and threads. Drive can read file contents, including Google documents, spreadsheets and presentations even when their separate tools are off. Docs, Sheets and Slides can also read items by ID. Chat reads conversations and messages, Tasks reads lists and tasks, and Contacts searches personal contacts. Google grants Calendar event access across calendars. Kejtu only lists the primary calendar, up to seven days per request.
+
+Results may reach your selected model and stay in the local conversation archive. Kejtu checks for suspicious instructions and credentials locally. This can miss attacks or block legitimate content. Some Google results may be omitted or blocked when additional approval is required. An empty search may be incomplete.
+
+### Restoring packages
 
 After restoring a backup, connections stay off. **Shelf** lists programs to
 reinstall and connections needing a fresh sign-in or keys. Account passwords,
@@ -250,9 +270,9 @@ that a particular document operation has succeeded.
 
 ### Terminal Use and Quick Terminal on Linux
 
-These are Shelf connections. The optional **Host commands** switch in a
-development build is separate and runs directly as your desktop user. Ending
-one kind of access leaves the others unchanged.
+For Bash in a chat, use **Host commands** (**Help → Coding and Bash**). It runs
+directly as your desktop user. These two Shelf connections run in a sandbox
+instead. Ending one kind of access leaves the others unchanged.
 
 Open **Shelf → Installed → Connections**, open the terminal you want and turn it
 on. Both are included and start off. On an existing installation, a missing

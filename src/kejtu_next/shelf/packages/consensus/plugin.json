@@ -1,0 +1,7 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "kejtu-consensus",
+  "version": "1.0.0",
+  "description": "Search research papers by question or topic.",
+  "license": "MIT"
+}

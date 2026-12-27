@@ -82,6 +82,37 @@ pub async fn save_pdf_copy(
     save_copy(app, name, decode(&data)?, "pdf", initial).await
 }
 
+pub(crate) fn decode_picture(data: &str) -> Result<(Vec<u8>, &'static str), String> {
+    const MAX: usize = 24 * 1024 * 1024;
+    if data.len() > MAX.div_ceil(3) * 4 {
+        return Err("The picture exceeds 24 MB.".into());
+    }
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(data)
+        .map_err(|_| "Invalid picture data.")?;
+    let extension =
+        if bytes.starts_with(b"\x89PNG\r\n\x1a\n") && bytes.ends_with(b"IEND\xaeB\x60\x82") {
+            "png"
+        } else if bytes.starts_with(b"\xff\xd8\xff") && bytes.ends_with(b"\xff\xd9") {
+            "jpg"
+        } else {
+            return Err("Select a PNG or JPEG picture.".into());
+        };
+    Ok((bytes, extension))
+}
+
+#[tauri::command]
+pub async fn save_picture_copy(
+    app: tauri::AppHandle,
+    name: String,
+    data: String,
+) -> Result<Option<String>, String> {
+    let (bytes, extension) = decode_picture(&data)?;
+    save_copy(app, name, bytes, extension, None).await
+}
+
+
+
 fn decode_docx(data: &str) -> Result<Vec<u8>, String> {
     if data.len() > LIMIT.div_ceil(3) * 4 {
         return Err("DOCX copies must be at most 32 MB.".into());
@@ -158,6 +189,7 @@ fn save_dialog(
     let dialog = gtk::FileChooserNative::new(
         Some(match extension {
             "pdf" => "Save a PDF copy",
+            "png" | "jpg" => "Save original picture",
             "md" => "Save a Markdown copy",
             _ => "Save a DOCX copy",
         }),
@@ -185,6 +217,8 @@ fn save_dialog(
     let filter = gtk::FileFilter::new();
     filter.set_name(Some(match extension {
         "pdf" => "PDF document",
+        "png" => "PNG picture",
+        "jpg" => "JPEG picture",
         "md" => "Markdown document",
         _ => "Word document",
     }));

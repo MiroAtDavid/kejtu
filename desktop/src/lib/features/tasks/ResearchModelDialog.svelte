@@ -2,7 +2,9 @@
   import { onMount } from "svelte";
   import { NativeFailure, request } from "$lib/api/client";
   import type { ModelSettings, Provider } from "$lib/api/wire.generated";
+  import ProviderWays from "../settings/ProviderWays.svelte";
   import ShelfDialog from "../settings/ShelfDialog.svelte";
+  import { entries, entryOf, plainWays } from "../settings/model-choice";
 
   export let onClose: () => void;
   const id = crypto.randomUUID();
@@ -13,6 +15,11 @@
   let error = "";
   let inventory: string[] | null = null;
   $: descriptor = settings?.providers.find((item) => item.id === provider);
+  $: providers = entries(settings?.providers ?? []);
+  $: entry = provider
+    ? providers.find((item) => item.id === entryOf(provider as Provider))
+    : undefined;
+  $: ways = plainWays(entry);
   $: known = descriptor?.models.map((item) => item.model) ?? [];
   $: options = inventory ?? known;
 
@@ -21,6 +28,12 @@
     model = value && settings ? settings.profiles[value].model : "";
     inventory = null;
     error = "";
+  }
+  function selectEntry(value: string) {
+    // A plan comes before a key, which is billed per use.
+    selectProvider(
+      providers.find((item) => item.id === value)?.ways[0].id ?? "",
+    );
   }
   async function load() {
     settings = await request("models.read", {});
@@ -81,19 +94,29 @@
       <label for={id + "-source"}>Model source</label>
       <select
         id={id + "-source"}
-        value={provider}
+        value={provider && entryOf(provider)}
         disabled={busy}
-        on:change={(event) =>
-          selectProvider(event.currentTarget.value as Provider | "")}
+        on:change={(event) => selectEntry(event.currentTarget.value)}
       >
         <option value="">Use current model</option>
         <optgroup label="Choose a research model">
-          {#each settings.providers as item}<option value={item.id}
+          {#each providers as item (item.id)}<option value={item.id}
               >{item.label}</option
             >{/each}
         </optgroup>
       </select>
     </div>
+    {#if entry && ways.length}
+      <div class="field">
+        <ProviderWays
+          label={entry.label}
+          {ways}
+          selected={provider}
+          disabled={busy}
+          onPick={selectProvider}
+        />
+      </div>
+    {/if}
     {#if provider}
       <div class="field">
         <label for={id + "-model"}>Model</label>

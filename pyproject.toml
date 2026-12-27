@@ -11,7 +11,7 @@ requires-python = ">=3.14"
 # The core uses only the standard library. Application clock context uses tzlocal.
 # Web extraction is an optional extra;
 # importing adapters never launches a browser or makes a network request.
-dependencies = ["tzlocal==5.4.4", "PyJWT[crypto]==2.15.1", "cryptography==50.0.2"]
+dependencies = ["tzlocal==5.4.4", "PyJWT[crypto]==2.15.1", "cryptography==50.0.2", "Pillow==13.0.0"]
 # Single version owner: `kejtu_next.__version__`. Packaging references it instead
 # of defining a second independent version.
 dynamic = ["version"]
@@ -29,7 +29,7 @@ package-dir = { "" = "src" }
 where = ["src"]
 
 [tool.setuptools.package-data]
-kejtu_next = ["adapters/web/*.cjs", "help/*.md", "starter_skills/*/SKILL.md", "shelf/*.json", "shelf/*/SKILL.md", "shelf/*/LICENSE", "shelf/*/PROVENANCE.md", "included_packages/*/plugin.json", "included_packages/*/skills/*/SKILL.md"]
+kejtu_next = ["adapters/web/*.cjs", "help/*.md", "starter_skills/*/SKILL.md", "shelf/*.json", "shelf/*/SKILL.md", "shelf/*/LICENSE", "shelf/*/PROVENANCE.md", "shelf/packages/*/*.json", "shelf/packages/*/README.md", "included_packages/*/plugin.json", "included_packages/*/skills/*/SKILL.md"]
 
 [tool.setuptools.dynamic]
 version = { attr = "kejtu_next.__version__" }

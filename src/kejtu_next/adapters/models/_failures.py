@@ -14,7 +14,7 @@ from ...core.checkpoints import SizeFailure
 _DETAILS = {
     'provider_limit': 'The model exceeded the saved output limit for this call. Check Settings → Models → Advanced.',
     'provider_usage_missing': '{provider} finished without reporting an output token count. Kejtu could not check the per-call limit and stopped before running any tools from this response.',
-    'chatgpt_usage_limit': 'The ChatGPT usage limit for this plan or app was reached. Check Manage ChatGPT usage in Settings → Models.',
+    'chatgpt_usage_limit': 'The ChatGPT usage limit for this plan or app was reached. In Settings → Models, choose Manage beside ChatGPT plan, then Usage.',
     'chatgpt_ineligible': 'This ChatGPT account or workspace is ineligible for plan access.',
     'chatgpt_usage_unavailable': 'ChatGPT could not check plan usage. Try again later.',
     'chatgpt_account_unavailable': 'ChatGPT could not retrieve the account information. Try again later.',
@@ -25,6 +25,8 @@ _DETAILS = {
     'chatgpt_authorization': 'ChatGPT rejected the saved authorization. Reconnect in Settings → Models.',
     'chatgpt_request': 'ChatGPT rejected this request without giving Kejtu a more specific reason.',
     'provider_context_limit': '{provider} reports that this request exceeds the model’s context window. Shorten the input or choose a larger supported window.',
+    'openrouter_picture': 'OpenRouter sent an image in a chat reply. Kejtu could not save it. Choose a chat model and set the image model under Settings → Models → Image generation. Check provider activity before trying again.',
+    'openrouter_route': 'OpenRouter found no matching endpoint. Check the model slug, tool support, thinking level and your OpenRouter privacy settings.',
     'provider_auth': '{provider} rejected the credentials. Check the connection in Settings → Models.',
     'provider_balance': '{provider} reports insufficient credit or billing quota. Check the provider account.',
     'provider_rate_limit': '{provider} is limiting requests. Wait before continuing.',

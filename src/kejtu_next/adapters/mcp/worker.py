@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 import sys
 
+from ...core import google_workspace
 from ...core.mcp import MAX_TOOLS, digest
 from ...core.records import Failure
 
@@ -259,11 +260,12 @@ async def main():
             if not line:
                 break
             dispatched = False
+            approval = False
             try:
                 if len(line) > 65_536:
                     raise ValueError('MCP request exceeded its allowance.')
                 request = json.loads(line)
-                tools = await catalogue(client)
+                tools = google_workspace.permitted(row, await catalogue(client))
                 if request['action'] == 'tools':
                     result = {'tools': tools}
                 elif request['action'] == 'call':
@@ -281,12 +283,14 @@ async def main():
                                 self_contained(item)
                     self_contained(tool)
                     validate_arguments(tool['inputSchema'], request['arguments'])
+                    google_workspace.check_call(row, request['tool'], request['arguments'])
                     # Drive exactly one call. Input-required responses cannot
                     # cause hidden retries, model requests, logins or consent.
                     dispatched = True
                     response = await client.session.call_tool(request['tool'], request['arguments'],
                         read_timeout_seconds=request['timeout'], meta=request.get('meta'), allow_input_required=True)
                     if not isinstance(response, CallToolResult):
+                        approval = True
                         raise ValueError('The server requested additional input; no automatic continuation was executed. Check the service before retrying.')
                     result = {'result': dump(response)}
                 else:
@@ -296,10 +300,11 @@ async def main():
                     raise ValueError('MCP response exceeded 2 MB. Completion may have occurred; inspect the service before retrying.')
             except Exception as exc:
                 message = str(exc)[:1000]
+                approval = approval or 'MissingRequiredClientCapability' in message
                 for value in (*row.get('headers', {}).values(), *row.get('env', {}).values()):
                     if value:
                         message = message.replace(value, '[credential]')
-                encoded = json.dumps({'ok': False, 'not_executed': not dispatched,
+                encoded = json.dumps({'ok': False, 'not_executed': not dispatched, 'approval_required': approval,
                     'error': type(exc).__name__ + ': ' + message})
             print(encoded, flush=True)
 

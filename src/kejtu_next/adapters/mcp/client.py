@@ -8,6 +8,7 @@ import tempfile
 import sys
 import threading
 
+from ...core import google_workspace
 from ...core.mcp import MAX_RESULT, encode, parse
 from ...core.records import Failure
 
@@ -52,6 +53,9 @@ class Connection:
             raise Failure('mcp_not_executed', 'Local connected tools are not available in this Windows test build yet. No tool was started.')
         listing = payload.get('action') == 'tools'
         check()
+        google_workspace.require_account(self.row)
+        if payload.get('action') == 'call' and google_workspace.service(self.row):
+            google_workspace.check_call(self.row, payload['tool'], payload['arguments'])
         try:
             async with asyncio.timeout_at(deadline):
                 token = None
@@ -135,6 +139,8 @@ class Connection:
                         await self.close()
                     if listing:
                         raise Failure('mcp_request_failed', DISCOVERY_FAILED)
+                    if value.get('approval_required') and google_workspace.service(self.row):
+                        raise Failure('mcp_not_executed', 'Google needs an interactive approval for this request. Kejtu stopped without approving or retrying it. Use Google directly.')
                     if value.get('not_executed'):
                         raise Failure('mcp_not_executed', 'No tool action ran. Discover its current schema with mcp_tools and correct the arguments before trying again.')
                     # Server exceptions can echo arbitrary private input. Keep

@@ -16,6 +16,11 @@ from .interests import tool_schema as interest_schema
 
 def result_receipt(result):
     """Exact-result identity without duplicating owned bodies in operation audit."""
+    if result.get('domain') == 'picture':
+        # The catalogue and previews belong only to the current request.
+        record = {k: v for k, v in result.items() if k in ('domain', 'status', 'picture_id', 'reason')}
+        record['result_sha256'] = hashlib.sha256(json.dumps(result, ensure_ascii=False, separators=(',', ':')).encode()).hexdigest()
+        return record
     if result.get('domain') == 'host':
         # A resolved host folder and branch are live tool context. Keep the
         # digest over the full response without logging those private names.
@@ -57,7 +62,7 @@ def result_receipt(result):
     return record
 
 
-def schemas(*, history=False, reference=False, memory=False, notes=False, notes_write=False, hybrid=False, tasks=False, notebook_only=False, web_only=False, reminders=False, people=False, people_write=False, web=False, web_provider='searxng', mcp=False, skills=False, workspace=False, host_development=False) -> list[dict]:
+def schemas(*, history=False, reference=False, memory=False, notes=False, notes_write=False, hybrid=False, tasks=False, notebook_only=False, web_only=False, reminders=False, people=False, people_write=False, web=False, web_provider='searxng', mcp=False, skills=False, workspace=False, host_development=False, pictures=False) -> list[dict]:
     if type(notebook_only) is not bool or notebook_only and (not history or not memory or reference or tasks or people or web or mcp or skills):
         raise ValueError('Private-review tools require memory, without task or attachment authority.')
     if memory and not history:
@@ -155,6 +160,11 @@ def schemas(*, history=False, reference=False, memory=False, notes=False, notes_
         if not history: raise ValueError('Skills require the shared execution grant')
         from .skills import schemas as skill_schemas
         result.extend(skill_schemas())
+    if pictures:
+        if not history or notebook_only or web_only:
+            raise ValueError('Picture creation requires a foreground conversation.')
+        from .pictures import LIST, READ, SCHEMA
+        result.extend((SCHEMA, LIST, READ))
     if host_development:
         if not history or notebook_only or web_only:
             raise ValueError('Host commands require an explicit foreground session.')

@@ -121,6 +121,9 @@ def archive():
 def idle():
     if (STATE/'pending-intent.json').exists():raise RuntimeError('An unresolved native operation must finish first.')
     with closing(archive()) as db:
+        if db.execute('PRAGMA user_version').fetchone()[0] >= 47 and db.execute(
+                "SELECT 1 FROM pictures WHERE status='running'").fetchone():
+            raise RuntimeError('Kejtu is making a picture. Wait for it to finish or stop it in Gallery.')
         for sql in ("SELECT 1 FROM turns WHERE status='running'",
                     "SELECT 1 FROM background_runs WHERE status IN ('running','cancel_requested')",
                     "SELECT 1 FROM conversation_titles WHERE status='running'"):
@@ -609,6 +612,8 @@ def status():
             value.update(schema=db.execute('PRAGMA user_version').fetchone()[0],
                 running_replies=db.execute("SELECT count(*) FROM turns WHERE status='running'").fetchone()[0],
                 running_jobs=db.execute("SELECT count(*) FROM background_runs WHERE status IN ('running','cancel_requested')").fetchone()[0])
+            if value['schema'] >= 47:
+                value['running_pictures'] = db.execute("SELECT count(*) FROM pictures WHERE status='running'").fetchone()[0]
     return value
 
 

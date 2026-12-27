@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "ryanair": {
+      "type": "http",
+      "url": "https://services-api.ryanair.com/mcp-server/mcp",
+      "description": "Look up the airports and routes Ryanair serves."
+    }
+  }
+}

@@ -6,29 +6,41 @@
     ModelSettings,
     Profile,
     Provider,
+    ProviderDescriptor,
   } from "$lib/api/wire.generated";
   import ChatGPTConnection from "./ChatGPTConnection.svelte";
+  import PictureOptions from "../pictures/PictureSettings.svelte";
   import ProviderKey from "./ProviderKey.svelte";
+  import ProviderWays, { type Way } from "./ProviderWays.svelte";
   import { CREDENTIAL_PROVIDERS } from "$lib/api/wire.generated";
   import {
+    entries,
+    entryOf,
+    isPlan,
     isReady,
     level,
     missing,
     modelOptions,
-    ordered,
+    planState,
+    startWith,
     thinkingFor,
     unlevel,
     type Connected,
+    type Entry,
     type ModelList,
   } from "./model-choice";
 
   export let ownerBusy = false;
   export let busy = false;
+  export let pictureBusy = false;
+  export let offerPictures = false;
+  export let showPictures = 0;
   export let onChanged: () => Promise<void> = async () => {};
   let saved: ModelSettings | null = null;
   // The fields below the pick edit copies; a field is saved when it changes.
   let drafts: Record<Provider, Profile> | null = null;
-  // The provider the page shows. It is the one in use, except while one was
+  // The connection the page shows: a provider's plan or its key. Only the list
+  // of providers puts both under one name. It is the one in use, except while one was
   // picked that is not set up yet: that one is shown, with what it needs,
   // and comes into use once it has it.
   let shown: Provider | "" = "";
@@ -48,16 +60,25 @@
   let chatgptConnected: Connected = null;
   // The local sign-in state could not be read; the sign-in panel reports why.
   let chatgptUnread = false;
+  // The account the plan runs on, as its row says it.
+  let chatgptAccount = "";
   // Something happened that can make the shown provider usable: "look" also
   // reads its model list, "adopt" only takes it into use.
   let arrived: "" | "adopt" | "look" = "";
-  // Where the shown provider's sign-in or key is: in view while it is still
-  // needed, under Advanced once it is set up. Decided when the provider comes
-  // into view and kept, so nothing moves while someone signs in.
-  let placedFor: Provider | "" = "";
-  let accessFirst = false;
-  $: disabled = busy || ownerBusy;
-  $: providers = saved ? ordered(saved.providers) : [];
+  // The row whose sign-in or key is open. It opens by itself for what is still
+  // needed, once per provider that comes into view, and then stays as it is,
+  // so nothing moves while someone signs in.
+  let open: Provider | "" = "";
+  let openedFor: Provider | "" = "";
+  $: disabled = busy || ownerBusy || pictureBusy;
+  $: providers = saved ? entries(saved.providers) : [];
+  $: entry = providers.find((item) =>
+    item.ways.some((way) => way.id === shown),
+  );
+  $: ways =
+    saved && entry
+      ? rows(entry, saved, chatgptConnected, chatgptAccount, chatgptUnread)
+      : [];
   $: descriptor = saved?.providers.find((item) => item.id === shown);
   $: current = saved && shown ? saved.profiles[shown] : null;
   $: capacity = descriptor?.models.find(
@@ -66,9 +87,7 @@
   $: inUse = !!saved && shown === saved.active;
   $: ready =
     !!saved && !!descriptor && isReady(descriptor, saved, chatgptConnected);
-  $: inUseLabel = saved?.providers.find(
-    (item) => item.id === saved?.active,
-  )?.label;
+  $: inUseLabel = inUseName(providers, saved?.active);
   $: options =
     descriptor && current
       ? modelOptions(descriptor, current, lists[descriptor.id])
@@ -79,21 +98,81 @@
   // Known from saved state alone, so the page says it without asking anyone.
   $: unset =
     saved && descriptor ? missing(descriptor, saved, chatgptConnected) : "";
-  $: if (saved && descriptor && placedFor !== descriptor.id) {
+  $: if (saved && descriptor && openedFor !== descriptor.id) {
     const known =
       descriptor.id === "chatgpt"
         ? chatgptConnected !== null || chatgptUnread
         : saved.key_statuses[descriptor.id] !== "loading";
     if (known) {
-      placedFor = descriptor.id;
-      accessFirst = !isReady(descriptor, saved, chatgptConnected);
+      const same = openedFor && entryOf(openedFor) === entryOf(descriptor.id);
+      openedFor = descriptor.id;
+      if (!isReady(descriptor, saved, chatgptConnected)) openWay(descriptor.id);
+      else if (!same) openWay("");
     }
   }
-  $: placed = !!descriptor && placedFor === descriptor.id;
   $: if (arrived && !disabled) {
     const check = arrived === "look";
     arrived = "";
     queueMicrotask(() => void arrive(check));
+  }
+
+  function inUseName(list: Entry<ProviderDescriptor>[], active?: Provider) {
+    const entry = list.find((item) =>
+      item.ways.some((way) => way.id === active),
+    );
+    if (!entry || entry.ways.length < 2) return entry?.label;
+    return active && isPlan(active)
+      ? "your ChatGPT plan"
+      : `the ${entry.label} API key`;
+  }
+  /** How the provider in view can be used, and what each way has or needs. */
+  function rows(
+    entry: Entry<ProviderDescriptor>,
+    saved: ModelSettings,
+    connected: Connected,
+    account: string,
+    unread: boolean,
+  ): Way[] {
+    return entry.ways
+      .filter((item) => isPlan(item.id) || item.credential_required)
+      .map((item) => {
+        if (isPlan(item.id))
+          return {
+            id: item.id,
+            name: item.label,
+            state:
+              connected === null
+                ? unread
+                  ? "Sign-in could not be read"
+                  : ""
+                : account || planState(undefined),
+            action: connected === false ? "Sign in" : "Manage",
+            needed: connected === false,
+          };
+        const status = saved.key_statuses[item.id] ?? "missing";
+        const paid = entry.ways.length > 1 ? ", billed per use" : "";
+        return {
+          id: item.id,
+          name: "API key",
+          state:
+            status === "saved"
+              ? "Saved" + paid
+              : status === "session"
+                ? "For this session" + paid
+                : status === "loading"
+                  ? "Reading the desktop keyring…"
+                  : status === "unavailable"
+                    ? "Keyring could not be read"
+                    : "No key yet",
+          action: status === "missing" ? "Add key" : "Manage",
+          needed: status === "missing",
+        };
+      });
+  }
+  /** Open one row, or none. An unfinished key never outlives its field. */
+  function openWay(id: Provider | "") {
+    if (id !== open) key = "";
+    open = id;
   }
 
   function show() {
@@ -101,7 +180,7 @@
     if (!shown || !saved.profiles[shown]) shown = saved.active;
     const profile = saved.profiles[shown];
     picked = {
-      provider: shown,
+      provider: entryOf(shown),
       model: profile.model,
       thinking: level(profile.thinking_level),
     };
@@ -226,7 +305,12 @@
   }
   // Each handler takes what was picked from the control itself, so it does
   // not depend on the order in which the binding and the handler run.
-  async function pickProvider(value: string) {
+  async function pickEntry(value: string) {
+    const picked = providers.find((item) => item.id === value);
+    if (!saved || !picked || picked === entry) return;
+    await pickProvider(startWith(picked, saved, chatgptConnected).id);
+  }
+  async function pickProvider(value: Provider) {
     const provider = saved?.providers.find((item) => item.id === value);
     if (!saved || !provider || provider.id === shown) return;
     const id = provider.id;
@@ -238,7 +322,8 @@
       shown = id;
       show();
       // A keyring that could not be read is read again for the one picked.
-      if (saved.key_statuses[id] === "unavailable") void changeKey("reload");
+      if (saved.key_statuses[id] === "unavailable")
+        void changeKey("reload", id);
       return;
     }
     shown = id;
@@ -311,8 +396,11 @@
     const renamed = profile.model !== before.model;
     if ((await apply(profile, used())) && renamed) void look(id);
   }
-  async function changeKey(action: "save" | "remove" | "reload") {
-    const provider = CREDENTIAL_PROVIDERS.find((item) => item === shown);
+  async function changeKey(
+    action: "save" | "remove" | "reload",
+    id: Provider | "" = shown,
+  ) {
+    const provider = CREDENTIAL_PROVIDERS.find((item) => item === id);
     if (!provider) return;
     await run(async () => {
       const value =
@@ -328,12 +416,14 @@
       asked.delete(provider);
       if (troubleFor === provider) trouble = "";
       // A new key is checked at once; a provider that was waiting for its
-      // key comes into use.
+      // key comes into use. A key for the other row changes neither.
+      if (provider !== shown) return;
       if (action === "save") arrived = "look";
       else if (action === "reload") arrived = arrived || "adopt";
     }, action === "reload");
   }
-  function connected(value: boolean) {
+  function connected(value: boolean, account: string) {
+    chatgptAccount = account;
     // The plan was picked before its sign-in was known or done.
     if (value && chatgptConnected !== true && shown === "chatgpt" && !inUse)
       arrived = arrived || "adopt";
@@ -345,13 +435,15 @@
     lists = rest;
     asked.delete("chatgpt");
     if (troubleFor === "chatgpt") trouble = "";
-    arrived = "look";
+    if (shown === "chatgpt") arrived = "look";
   }
   function keyNote(id: Provider) {
+    if (id === "openrouter")
+      return "Use an OpenRouter API key from openrouter.ai/keys. The key check reads your model list without generating a reply.";
     if (id === "greenpt")
       return "Use a GreenPT key for the EU endpoint. A Pro Max plan key covers GLM 5.3 Flash. An API credits key can use both GLM models.";
     return id === "openai"
-      ? "Use an OpenAI API key. Usage is billed to your API account."
+      ? "Usage is billed to your OpenAI API account, not to your ChatGPT plan."
       : id === "anthropic"
         ? "Use an Anthropic API key scoped to one workspace. Usage is billed to your API account, separately from a Claude subscription."
         : "";
@@ -364,10 +456,13 @@
         return;
       try {
         const state = await request("models.chatgpt.read", {});
-        if (mounted && chatgptConnected === null)
-          chatgptConnected =
-            state.accounts.find((account) => account.id === state.active)
-              ?.status === "connected";
+        if (mounted && chatgptConnected === null) {
+          const account = state.accounts.find(
+            (account) => account.id === state.active,
+          );
+          // The plan may have been picked before this answer came.
+          connected(account?.status === "connected", planState(account));
+        }
       } catch {
         chatgptUnread = true;
       }
@@ -426,7 +521,7 @@
           name="provider"
           use:choiceSelect={picked.provider}
           bind:value={picked.provider}
-          on:change={(event) => pickProvider(event.currentTarget.value)}
+          on:change={(event) => pickEntry(event.currentTarget.value)}
         >
           {#each providers as item (item.id)}<option value={item.id}
               >{item.label}</option
@@ -436,6 +531,7 @@
       <label use:fieldUse={wantList}
         >Model<select
           name="model"
+          data-searchable={shown === "openrouter" ? "" : undefined}
           use:choiceSelect={picked.model}
           bind:value={picked.model}
           on:change={(event) => pickModel(event.currentTarget.value)}
@@ -455,12 +551,22 @@
             on:change={(event) => pickThinking(event.currentTarget.value)}
           >
             {#each thinkingOptions as option (option)}<option value={option}
-                >{option.charAt(0).toUpperCase() + option.slice(1)}</option
+                >{shown === "openrouter" && option === "on"
+                  ? "Model default"
+                  : option.charAt(0).toUpperCase() + option.slice(1)}</option
               >{/each}
           </select></label
         >
       {/if}
     </fieldset>
+    {#if shown === "openrouter"}
+      <p class="muted line">
+        Search for a text model with tools, or enter its exact slug under
+        Advanced. Models marked <code>:free</code> can have rate limits. Other models
+        can use your credits. OpenRouter and its selected provider receive the context
+        of each request.
+      </p>
+    {/if}
     {#if !inUse && !ready}
       <p class="muted line">
         {unset || `${descriptor.label} is not ready yet.`}
@@ -497,26 +603,40 @@
         >
       </p>
     {/if}
-    {#if placed && accessFirst}
+    {#if entry && ways.length}
       <div class="access">
-        {#if descriptor.id === "chatgpt"}
-          <ChatGPTConnection
-            bind:busy
+        {#key entry.id}
+          <ProviderWays
+            label={entry.label}
+            {ways}
             {disabled}
-            onStatus={connected}
-            onConnected={async () => signedIn()}
-          />
-        {:else if descriptor.credential_required}
-          <ProviderKey
-            label={descriptor.label}
-            status={keyStatus}
-            note={keyNote(descriptor.id)}
-            {disabled}
-            bind:key
-            onSave={() => changeKey("save")}
-            onRemove={() => changeKey("remove")}
-          />
-        {/if}
+            {open}
+            selected={shown}
+            onPick={pickProvider}
+            onOpen={openWay}
+            let:way
+          >
+            {#if isPlan(way.id)}
+              <ChatGPTConnection
+                bind:busy
+                {disabled}
+                onStatus={connected}
+                onConnected={async () => signedIn()}
+              />
+            {:else}
+              <ProviderKey
+                inRow
+                label={entry.label}
+                status={saved.key_statuses[way.id] ?? "missing"}
+                note={keyNote(way.id)}
+                {disabled}
+                bind:key
+                onSave={() => changeKey("save", way.id)}
+                onRemove={() => changeKey("remove", way.id)}
+              />
+            {/if}
+          </ProviderWays>
+        {/key}
       </div>
     {/if}
     <fieldset {disabled} class="basic">
@@ -556,6 +676,15 @@
           /> Keep model loaded</label
         >{/if}
     </fieldset>
+  {/if}
+  {#if offerPictures}
+    <PictureOptions
+      {showPictures}
+      bind:busy={pictureBusy}
+      disabled={ownerBusy || busy}
+      models={saved}
+      receive={(value) => receive(value, false)}
+    />
   {/if}
   <details class="advanced">
     <summary>Advanced</summary>
@@ -610,32 +739,16 @@
             /></label
           >
           <p class="muted">
-            For a model the list above does not offer. Type its exact name.
+            {#if shown === "openrouter"}
+              Use a named model such as nvidia/nemotron-3.5-lightning:free.
+              Check its context and output limits before starting a new
+              conversation.
+            {:else}
+              For a model the list above does not offer. Type its exact name.
+            {/if}
           </p>
         {/if}
       </fieldset>
-      {#if placed && !accessFirst}
-        <div class="access">
-          {#if descriptor.id === "chatgpt"}
-            <ChatGPTConnection
-              bind:busy
-              {disabled}
-              onStatus={connected}
-              onConnected={async () => signedIn()}
-            />
-          {:else if descriptor.credential_required}
-            <ProviderKey
-              label={descriptor.label}
-              status={keyStatus}
-              note={keyNote(descriptor.id)}
-              {disabled}
-              bind:key
-              onSave={() => changeKey("save")}
-              onRemove={() => changeKey("remove")}
-            />
-          {/if}
-        </div>
-      {/if}
     {/if}
     <div class="limits"><slot name="limits" /></div>
   </details>
@@ -704,9 +817,11 @@
     background: none;
     text-decoration-color: currentColor;
   }
-  .basic,
-  .access {
+  .basic {
     margin-top: 24px;
+  }
+  .access {
+    margin-top: 20px;
   }
   /* Advanced follows the last basic field closely: it continues the list. */
   .models-panel fieldset.basic {
@@ -714,16 +829,6 @@
   }
   .models-panel .basic > label:last-child {
     margin-bottom: 8px;
-  }
-  /* The sign-in panel frames itself for a page of its own. Here it is one
-     block among others, with one rule above it like the key block. */
-  .models-panel .access > :global(.connection) {
-    margin: 0;
-    padding: 24px 0 0;
-    border-bottom: 0;
-  }
-  .models-panel .access > :global(.connection > h3:first-child) {
-    margin-top: 0;
   }
   .fields {
     display: grid;

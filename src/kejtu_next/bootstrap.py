@@ -17,7 +17,8 @@ from .adapters.models.ollama import Ollama
 from .adapters.storage.sqlite import SqliteStore
 from .adapters.safe_files import open_regular
 from .adapters.storage.model_settings import SavedModels
-from .adapters.models.credentials import DesktopKeyring
+from .adapters.models.credentials import DesktopKeyring, SecretItem
+from .adapters.models.pictures import generate, GOOGLE
 from .adapters.models.session import ModelSession
 from .application.turn import TurnService
 from .core.providers import provider
@@ -214,7 +215,9 @@ def native_main(argv=None) -> int:
                 raise Failure('native_profile', 'This provider does not accept a startup key.')
             # Startup does not depend on a console or a credential. Restoring
             # the desktop keyring happens after the native handshake is ready.
-            model, provider_mode = ModelSession(DesktopKeyring(), key=key, key_provider=profile.provider), profile.provider
+            model = ModelSession(DesktopKeyring(), key=key, key_provider=profile.provider,
+                                 openrouter_key=os.environ.pop('OPENROUTER_API_KEY', None))
+            provider_mode = profile.provider
             del key
         else:
             if args.deepseek_key_stdin or args.model_key_stdin:
@@ -266,6 +269,8 @@ def native_main(argv=None) -> int:
                                         on_demand_guides=os.environ.get('KEJTU_NATIVE_ON_DEMAND_GUIDES') == '1',
                                         hybrid_memory=True,
                                         task_tools=True, saved_models=saved_models, mcp_host=mcp_host,
+                                        picture_backend=(generate, DesktopKeyring(spec=SecretItem(
+                                            'google-images', GOOGLE, 'Google Gemini image API key'))) if saved_models else None,
                                         skill_importer=PackageImporter(),
                                         shelf_catalogue=ShelfCatalogue(args.state_dir / 'shelf-catalogue.json',
                                             fetch_catalogue, lambda entry: matches(entry, 'shelf_catalogue_entry')),
@@ -277,6 +282,7 @@ def native_main(argv=None) -> int:
             from .adapters.host_development import HostDevelopment
             from .adapters.mcp.code_files import CodingFiles
             application.host_development = HostDevelopment(args.host_development_root, args.state_dir, source_files=CodingFiles)
+            application.service.host_commands = True
         if args.development_fake and os.name == 'posix' and os.environ.get('KEJTU_DEVELOPMENT_WORKER_DEMO') == '1':
             from .adapters.coding_demo import for_store
             application.service.worker_demo = for_store(store, args.state_dir)
@@ -317,6 +323,8 @@ def provider_key(provider_id):
     """Explicit CLI-only hidden entry; the desktop uses its provider keyring."""
     if provider_id == 'deepseek':
         return deepseek_key()
+    if provider_id == 'openrouter' and os.environ.get('OPENROUTER_API_KEY'):
+        return validate_key(os.environ.pop('OPENROUTER_API_KEY'))
     if not sys.stdin.isatty():
         raise Failure('credential_required', 'A terminal is required for hidden API key entry.')
     try:

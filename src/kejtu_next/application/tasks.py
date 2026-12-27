@@ -7,15 +7,17 @@ from ..ports.tasks import TasksPort
 
 
 class TaskSession:
-    def __init__(self, port: TasksPort, conversation_id, turn_id, ledger):
+    def __init__(self, port: TasksPort, conversation_id, turn_id, ledger, *, defer_snapshot=False):
         if port is None:
             raise Failure('tasks_unavailable', 'The granted task adapter is unavailable.')
         self.port, self.conversation_id, self.turn_id, self.ledger = port, conversation_id, turn_id, ledger
-        self.revision = port.epoch()
+        # A research assignment may never consult personal tasks. Its job
+        # guard checks access independently, even before the first task read.
+        self.revision = None if defer_snapshot else port.epoch()
         self.reads = set()
 
     def check(self):
-        if self.port.epoch() != self.revision:
+        if self.revision is not None and self.port.epoch() != self.revision:
             raise Failure('task_state_changed', 'Tasks changed outside this turn; retained actions remain saved. Read current state in a new turn.')
 
     def observe(self, args, result):
@@ -34,6 +36,8 @@ class TaskSession:
         return self.port.history_actions(turn_id,self.ledger)
 
     def operation(self, args, maximum, budget):
+        if self.revision is None:
+            self.revision = self.port.epoch()
         self.check()
         digest = hashlib.sha256(json.dumps(args, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
         try:

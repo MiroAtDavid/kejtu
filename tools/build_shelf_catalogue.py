@@ -4,21 +4,25 @@
 No package code runs. Every selected package must pass the existing reader and
 have recorded licence evidence. Failure leaves the last catalogue untouched.
 Use --refresh to resolve newer commits explicitly, then review the resulting diff.
+Kejtu's own connection packages can be read from a local clone with --packages, so
+their commit can be prepared and tested before it is pushed.
 """
 import argparse
 import hashlib
 import json
 from pathlib import Path
 import re
+import subprocess
 import sys
 import time
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'src'))
 from kejtu_next.adapters.skills.bundles import read_files
-from kejtu_next.adapters.skills.catalogue import digest, validate, MAX_FILES, bundled_file
+from kejtu_next.adapters.skills.catalogue import digest, validate, MAX_FILES, PACKAGES, bundled_file
 from kejtu_next.adapters.web.skill_github import fetch
+from kejtu_next.core.shelf_catalogue import MAX_ENTRIES
 from kejtu_next.core.skills import MAX_FILE, MAX_PACKAGE, path as relative
 from kejtu_next.interfaces.native_wire import matches
 
@@ -103,16 +107,50 @@ def build(source, get=fetch, *, refresh=False):
     return validate(entry)
 
 
+def from_clone(clone, get=fetch):
+    """Answer for Kejtu's own packages from a local clone; everything else stays public.
+
+    The commit must hold exactly the copy shipped with the app: the same bytes are
+    installed from either place, and the pins describe both.
+    """
+    base = PACKAGES.removeprefix('https://github.com/')
+    tree = f'https://api.github.com/repos/{base}/git/trees/'
+    raw = f'https://raw.githubusercontent.com/{base}/'
+
+    def git(*args):
+        return subprocess.run(['git', '-C', str(clone), *args], check=True, capture_output=True).stdout
+
+    def read(url, limit, **options):
+        if url.startswith(tree):
+            commit = re.fullmatch(r'([a-f0-9]{40})\?recursive=1', url.removeprefix(tree))[1]
+            rows = [line.split(b'\t', 1) for line in git('ls-tree', '-r', '-l', '-z', commit).split(b'\0') if line]
+            return json.dumps(dict(truncated=False, tree=[
+                dict(zip(('mode', 'type', 'sha', 'size'), (*parts[:3], int(parts[3]) if parts[3].isdigit() else None)),
+                     path=name.decode()) for parts, name in ((meta.decode().split(), name) for meta, name in rows)])).encode()
+        if url.startswith(raw):
+            commit, name = url.removeprefix(raw).split('/', 1)
+            body = git('cat-file', 'blob', f'{commit}:{unquote(name)}')
+            shipped = ROOT / 'src/kejtu_next/shelf' / unquote(name)
+            if len(body) > limit or bundled_file(shipped.parent, shipped.name, MAX_FILE) != body:
+                raise ValueError('The clone and the shipped copy differ: ' + unquote(name))
+            return body
+        return get(url, limit, **options)
+    return read
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--sources', type=Path, default=ROOT/'catalogue/sources.json')
     parser.add_argument('--output', type=Path, default=ROOT/'src/kejtu_next/shelf/catalogue.json')
     parser.add_argument('--refresh', action='store_true')
+    parser.add_argument('--packages', type=Path, help="Local clone holding the commit of Kejtu's own packages.")
     args = parser.parse_args()
+    get = from_clone(args.packages) if args.packages else fetch
+    feed = json.loads(args.sources.read_text())
     entries, failures = [], []
-    for source in json.loads(args.sources.read_text())['entries']:
+    for source in feed['entries']:
         try:
-            entry = build(source, refresh=args.refresh)
+            entry = build(source, get, refresh=args.refresh)
             entries.append(entry)
             print(f'{entry["id"]}: {len(entry["package"]["components"])} parts, {entry["bytes"]} bytes')
         except Exception as error:
@@ -120,10 +158,10 @@ def main():
     if failures:
         print(json.dumps(dict(failures=failures), indent=2), file=sys.stderr)
         return 1
-    if not 1 <= len(entries) <= 20 or len({e['id'] for e in entries}) != len(entries):
-        raise ValueError('The starter shelf requires 1–20 distinct packages.')
+    if not 1 <= len(entries) <= MAX_ENTRIES or len({e['id'] for e in entries}) != len(entries):
+        raise ValueError(f'The starter shelf requires 1–{MAX_ENTRIES} distinct packages.')
     revision = hashlib.sha256(''.join(e['digest'] for e in entries).encode()).hexdigest()
-    value = dict(schema=1, revision=revision, entries=entries)
+    value = dict(schema=1, revision=revision, after_sequence=feed['after_sequence'], entries=entries)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     staging = args.output.with_suffix('.tmp')
     staging.write_text(json.dumps(value, ensure_ascii=False, indent=2)+'\n')

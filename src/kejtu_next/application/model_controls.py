@@ -34,6 +34,9 @@ class ModelControls:
             await self.app.titles.cancel()
             # A key/profile change never changes an admitted foreground or
             # scheduled operation midway through its work.
+            if (getattr(self.app, 'pictures', None) and self.app.pictures.busy and operation=='models.key'
+                    and args['provider']==self.app.pictures.store.settings()['provider']):
+                raise Failure('busy', 'Wait for picture generation before changing that API key.')
             if self.app.tasks or self.app.store.active_turn_id() is not None or self.app.background.active is not None:
                 raise Failure('busy', 'Wait for current work to finish before changing model settings.')
             if operation == 'models.save':

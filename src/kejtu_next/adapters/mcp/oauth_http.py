@@ -5,13 +5,53 @@ registration. Redirects, ambient proxies and cookies are never used. The user
 starts authorization explicitly in Connections, never from a model/tool result.
 """
 import json
+import re
 import time
 from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlencode, urlsplit, urlunsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
+from ...core.google_workspace import SERVICES
 from ...core.records import Failure
 from .secrets import credential_value
+
+# Kejtu's public client description. Its address is the client identity at services
+# that read it, so those need no registration. The published file must list exactly
+# these return addresses: some services compare the whole address, port included.
+CLIENT_DOCUMENT = 'https://kejtu.com/oauth/client.json'
+RETURN_PATH = '/auth/callback'
+RETURN_PORTS = (28471, 28472, 28473)
+# In use on the Shelf through registration before Kejtu had a client document. They
+# offer both; each moves only after a real account has signed in the other way.
+KEEP_REGISTRATION = frozenset(('https://mcp.notion.com', 'https://todoist.com',
+                               'https://mcp.linear.app', 'https://mcp.canva.com'))
+
+
+def client_document():
+    """What the website serves at CLIENT_DOCUMENT. Services fetch it; the app never does."""
+    site = 'https://kejtu.com'
+    return dict(client_id=CLIENT_DOCUMENT, client_name='Kejtu', client_uri=site + '/',
+        logo_uri=site + '/apple-touch-icon.png', policy_uri=site + '/privacy/', tos_uri=site + '/terms/',
+        redirect_uris=[f'http://127.0.0.1:{port}{RETURN_PATH}' for port in RETURN_PORTS],
+        grant_types=['authorization_code', 'refresh_token'], response_types=['code'],
+        application_type='native', token_endpoint_auth_method='none')
+
+
+def requested_scope(resource, provider):
+    """The access a service lists for its own connection, to be approved on its page.
+
+    Nothing listed means nothing named: the service then applies its default.
+    """
+    listed = resource.get('scopes_supported')
+    if not isinstance(listed, list) or not listed:
+        return None
+    offered = provider.get('scopes_supported')
+    if isinstance(offered, list) and 'offline_access' in offered:
+        listed = [*listed, 'offline_access']
+    scope = ' '.join(dict.fromkeys(listed))  # a value that is not text is refused here
+    if len(scope) > 4096 or any(not 32 <= ord(c) <= 126 or c in '"\\' for c in scope):
+        raise ValueError('Invalid access names')
+    return scope
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -56,6 +96,18 @@ def token_set(value, previous=None):
         raise Failure('mcp_sign_in', 'The service returned invalid sign-in credentials.') from None
 
 
+def google_client(client, secret):
+    if (not isinstance(client, str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,220}\.apps\.googleusercontent\.com', client)
+            or not isinstance(secret, str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,256}', secret)):
+        raise Failure('mcp_sign_in', 'Use the client ID and secret from a Google Desktop app with the AI agent option selected.')
+    return client, secret
+
+
+def google_metadata(server):
+    return dict(issuer='https://accounts.google.com', authorization_endpoint='https://accounts.google.com/o/oauth2/v2/auth',
+                token_endpoint='https://oauth2.googleapis.com/token', scope=SERVICES[server].scope)
+
+
 class OAuthHTTP:
     def __init__(self, *, loopback=False, opener=None):
         self.loopback = loopback
@@ -90,7 +142,7 @@ class OAuthHTTP:
         endpoint(server, loopback=self.loopback)
         url = urlsplit(server)
         origin = urlunsplit((url.scheme, url.netloc, '', '', ''))
-        issuer, resource = origin, server
+        issuer, resource, protected = origin, server, {}
         # RFC 9728 path-specific metadata, then the origin document. A legacy
         # server without either may expose authorization metadata at its origin.
         paths = list(dict.fromkeys(['/.well-known/oauth-protected-resource' + url.path.rstrip('/'),
@@ -119,9 +171,14 @@ class OAuthHTTP:
             raise Failure('mcp_sign_in', 'The service does not provide the required verified browser sign-in flow.')
         if 'none' not in metadata.get('token_endpoint_auth_methods_supported', ['client_secret_basic']):
             raise Failure('mcp_sign_in', 'This service requires an app registration with a secret, which this sign-in flow does not support yet.')
-        result = dict(issuer=issuer, resource=resource)
-        for name in ('authorization_endpoint', 'token_endpoint', 'registration_endpoint'):
+        # The provider's own spelling: its browser reply is compared with this exactly.
+        result = dict(issuer=metadata['issuer'], resource=resource)
+        registers = metadata['issuer'] in KEEP_REGISTRATION and metadata.get('registration_endpoint')
+        result['client_document'] = metadata.get('client_id_metadata_document_supported') is True and not registers
+        for name in ('authorization_endpoint', 'token_endpoint', *(() if result['client_document'] else ('registration_endpoint',))):
             result[name] = endpoint(metadata.get(name), loopback=self.loopback)
+        if result['client_document']:
+            result['scope'] = requested_scope(protected, metadata)
         reserved = {'response_type', 'client_id', 'redirect_uri', 'state', 'scope', 'resource',
                     'code_challenge', 'code_challenge_method'}
         if reserved & parse_qs(urlsplit(result['authorization_endpoint']).query).keys():
@@ -140,13 +197,34 @@ class OAuthHTTP:
             raise Failure('mcp_sign_in', 'The service returned an unsupported app registration.')
         return ident
 
+    def _google_token(self, record, grant, previous=None):
+        # Google uses its registered desktop client. No resource indicator,
+        # server-supplied token URL or combined grants from other services.
+        metadata = google_metadata(record['server'])
+        if metadata != record['metadata']:
+            raise Failure('mcp_sign_in', 'Google sign-in settings changed. Reconnect this service.')
+        client, secret = google_client(record['client'], record['google_secret'])
+        result = self.request(metadata['token_endpoint'], dict(grant, client_id=client, client_secret=secret), form=True)
+        scope = result.get('scope', metadata['scope'] if previous else None)
+        if not isinstance(scope, str) or set(scope.split()) != set(metadata['scope'].split()):
+            raise Failure('mcp_sign_in', 'Google did not confirm the requested read-only permissions. Check the selected account and reconnect.')
+        tokens = token_set(result, previous)
+        if tokens['refresh_at'] is None:
+            raise Failure('mcp_sign_in', 'Google did not confirm when this access expires. Reconnect this service.')
+        return tokens
+
     def exchange(self, record, code, verifier):
+        if 'google_secret' in record:
+            return self._google_token(record, dict(grant_type='authorization_code', code=code,
+                code_verifier=verifier, redirect_uri=record['redirect']))
         return token_set(self.request(record['metadata']['token_endpoint'], dict(
             grant_type='authorization_code', client_id=record['client'], code=code,
             code_verifier=verifier, redirect_uri=record['redirect'], resource=record['metadata']['resource']), form=True))
 
     def refresh(self, record):
         tokens = record['tokens']
+        if 'google_secret' in record:
+            return self._google_token(record, dict(grant_type='refresh_token', refresh_token=tokens['refresh_token']), tokens)
         return token_set(self.request(record['metadata']['token_endpoint'], dict(
             grant_type='refresh_token', client_id=record['client'], refresh_token=tokens['refresh_token'],
             resource=record['metadata']['resource']), form=True), tokens)

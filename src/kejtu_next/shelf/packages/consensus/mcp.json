@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "consensus": {
+      "type": "http",
+      "url": "https://mcp.consensus.app/mcp",
+      "description": "Search research papers by question or topic."
+    }
+  }
+}

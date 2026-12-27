@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "fireflies": {
+      "type": "http",
+      "url": "https://api.fireflies.ai/mcp",
+      "description": "Search meeting notes, transcripts and decisions in Fireflies.ai."
+    }
+  }
+}

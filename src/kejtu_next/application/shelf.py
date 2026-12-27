@@ -39,6 +39,7 @@ import time
 import uuid
 
 from ..core.included_packages import included_origin
+from ..core import google_workspace
 from ..core.mcp import NAME as CONNECTION_NAME
 from ..core.records import Failure
 from ..core.skills import content_fingerprint, name as skill_name, path as skill_path
@@ -47,7 +48,6 @@ _REPOSITORY = re.compile(r'https://github\.com/[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_
 _COMMIT = re.compile(r'[0-9a-f]{40}\Z')
 _CODE = re.compile(r'[a-z_]{1,64}\Z')
 MAX_COMPONENTS = 16
-MAX_CONNECTIONS = 16
 
 
 def _code(error):
@@ -825,9 +825,12 @@ class ShelfControls:
             # Each skill would be downloaded on its own. Several skills from one
             # repository need the single package download that arrives with 1d-3.
             raise Failure('shelf_unsupported', 'This version installs one skill per GitHub package; nothing was installed.')
-        added = [c for c in components if c['kind'] != 'skill' and not c['present']]
-        if added and len(self.mcp.connections.read()['servers']) + len(added) > MAX_CONNECTIONS:
-            raise Failure('mcp_configuration', 'At most 16 connections can be configured; nothing was installed.')
+        # Plan replacements too. Changing an endpoint can release a reserved
+        # Workspace slot while consuming an ordinary connection slot.
+        planned = {c['name']: dict(c['row'], installation=installation or 'new')
+                   for c in components if c['kind'] != 'skill'}
+        if planned and not google_workspace.within_capacity({**self.mcp.connections.read()['servers'], **planned}):
+            raise Failure('mcp_configuration', 'At most 16 connections plus the nine Google Workspace services can be configured.')
         downloads = [c for c in components if c['kind'] == 'program'
                      and self.store.shelf.owner('package_tree', c['tree']) is None]
         if downloads and not self.store.web.settings()['enabled']:

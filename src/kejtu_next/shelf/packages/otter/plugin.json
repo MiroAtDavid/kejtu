@@ -1,0 +1,7 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "kejtu-otter",
+  "version": "1.0.0",
+  "description": "Find meeting transcripts and notes in Otter.ai.",
+  "license": "MIT"
+}

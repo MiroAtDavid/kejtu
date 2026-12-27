@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "trivago": {
+      "type": "http",
+      "url": "https://mcp.trivago.com/mcp",
+      "description": "Compare hotel and holiday home prices."
+    }
+  }
+}

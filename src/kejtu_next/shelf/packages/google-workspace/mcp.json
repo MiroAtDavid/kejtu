@@ -1,0 +1,49 @@
+{
+  "mcpServers": {
+    "google-calendar": {
+      "type": "http",
+      "url": "https://calendarmcp.googleapis.com/mcp/v1self",
+      "description": "Calendar. Google grants event access across calendars. Kejtu lists your primary calendar, up to seven days at a time."
+    },
+    "google-gmail": {
+      "type": "http",
+      "url": "https://gmailmcp.googleapis.com/mcp/v1self",
+      "description": "Gmail. Search and read messages and threads in your mailbox."
+    },
+    "google-drive": {
+      "type": "http",
+      "url": "https://drivemcp.googleapis.com/mcp/v1self",
+      "description": "Drive. Search and read files accessible in Drive, including Docs, Sheets and Slides."
+    },
+    "google-docs": {
+      "type": "http",
+      "url": "https://docsmcp.googleapis.com/mcp/v1self",
+      "description": "Docs. Read Google documents by ID."
+    },
+    "google-sheets": {
+      "type": "http",
+      "url": "https://sheetsmcp.googleapis.com/mcp/v1self",
+      "description": "Sheets. Read spreadsheets and cell ranges by ID."
+    },
+    "google-slides": {
+      "type": "http",
+      "url": "https://slidesmcp.googleapis.com/mcp/v1self",
+      "description": "Slides. Read presentations and individual slides by ID."
+    },
+    "google-chat": {
+      "type": "http",
+      "url": "https://chatmcp.googleapis.com/mcp/v1self",
+      "description": "Chat. Find conversations and read messages in your spaces."
+    },
+    "google-tasks": {
+      "type": "http",
+      "url": "https://tasksmcp.googleapis.com/mcp/v1self",
+      "description": "Tasks. Read task lists and individual tasks."
+    },
+    "google-contacts": {
+      "type": "http",
+      "url": "https://people.googleapis.com/mcp/v1",
+      "description": "Contacts. Search your personal contacts."
+    }
+  }
+}

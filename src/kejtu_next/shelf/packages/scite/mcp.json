@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "scite": {
+      "type": "http",
+      "url": "https://api.scite.ai/mcp",
+      "description": "Check citations and find evidence for or against a claim."
+    }
+  }
+}

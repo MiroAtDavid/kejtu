@@ -1,0 +1,7 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "kejtu-ticktick",
+  "version": "1.0.0",
+  "description": "Find, create and organise tasks in TickTick.",
+  "license": "MIT"
+}

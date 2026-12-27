@@ -643,6 +643,12 @@ class HostDevelopment:
         self.sessions = {}
         self.revision = uuid4().hex
 
+    @property
+    def running(self):
+        """Whether any command is still running, including one that outlived its reply."""
+        return any(c.guard is not None and c.guard.poll() is None
+                   for session in self.sessions.values() for c in session.running.values())
+
     def enable(self, cid):
         if cid not in self.sessions:
             if self.sessions:

@@ -163,6 +163,20 @@ pub(crate) fn installed() -> Result<Option<Startup>, String> {
     Err("This Kejtu build is not for this system.".into())
 }
 
+/// Where Host commands start in the installed Linux app: the person's home folder.
+/// Without a usable one the app starts as usual and the switch is not offered.
+pub(crate) fn host_folder() -> Option<PathBuf> {
+    if !cfg!(target_os = "linux") || env!("KEJTU_PACKAGE_KIND") != "linux-installed" {
+        return None;
+    }
+    usable_folder(std::env::var_os("HOME"))
+}
+
+fn usable_folder(home: Option<std::ffi::OsString>) -> Option<PathBuf> {
+    home.map(PathBuf::from)
+        .filter(|path| path.is_absolute() && path.is_dir())
+}
+
 /// The same rule Tauri and desktop_paths.py use: an absolute `XDG_DATA_HOME`,
 /// otherwise ~/.local/share. Resolved once, so a distribution's linked /home
 /// is accepted while Kejtu's own folders below it must stay real directories.

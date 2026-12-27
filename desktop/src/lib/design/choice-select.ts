@@ -14,6 +14,7 @@ export type SelectPresentation = {
   }[];
   disabled: boolean;
   required: boolean;
+  searchable: boolean;
   description: string;
   validation: string;
 };
@@ -70,6 +71,7 @@ export function choiceSelect(node: HTMLSelectElement, _value: unknown) {
       }),
       disabled: node.matches(":disabled"),
       required: node.required,
+      searchable: node.hasAttribute("data-searchable"),
       description: node.getAttribute("aria-describedby") || "",
       validation,
     };
@@ -160,6 +162,7 @@ export function choiceSelect(node: HTMLSelectElement, _value: unknown) {
       "label",
       "aria-label",
       "aria-describedby",
+      "data-searchable",
     ],
   });
   // A fieldset's disabled state is inherited, not reflected in select.disabled.

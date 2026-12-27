@@ -13,6 +13,7 @@
   options={$state.options}
   disabled={$state.disabled}
   required={$state.required}
+  searchable={$state.searchable}
   hideLabel
   labelOnly
   describedBy={[

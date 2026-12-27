@@ -7,20 +7,27 @@ before a model is connected.
 
 ## 1. Connect a model
 
-Open **Settings → Models** and pick a provider (ChatGPT plan, OpenAI, DeepSeek,
-Kimi, GreenPT EU, Anthropic or Local), its model and the thinking level under
+Open **Settings → Models** and pick a provider (Anthropic, DeepSeek, GreenPT EU,
+Kimi, Local, OpenAI or OpenRouter), its model and the thinking level under
 **New conversations**. A pick is saved and used at once; there is nothing else
-to press. A provider that is not set up yet shows its sign-in or API key field
-right below and comes into use once that is done. With Local, the Ollama address
-below the fields determines where the model runs. For DeepSeek and Local,
+to press. The row below the provider says how Kejtu is connected to it.
+**Manage** opens it to replace or remove an API key. A provider that is not set
+up yet opens that row by itself and comes into use once the key or sign-in is
+there. With Local, the Ollama address
+below the fields determines where the model runs. For DeepSeek, OpenRouter and Local,
 **Advanced → Model name** takes a model the list does not offer; type its
 exact name. Use the context and reply limits supported by the model. You can
 read Help before connecting one.
 
 ### Use your ChatGPT subscription
 
-In Models, pick **ChatGPT plan** as the provider, choose **Continue with
-ChatGPT** and approve the connection in your browser. No Codex installation or
+OpenAI can be used in two ways, shown as two rows below the provider: your
+**ChatGPT plan** or an **API key**, which is billed per use. Click a row to use
+it for new conversations. Each keeps its own model, thinking level and context
+window.
+
+In Models, pick **OpenAI** as the provider and **ChatGPT plan** below it, choose
+**Continue with ChatGPT** and approve the connection in your browser. No Codex installation or
 API key is needed. Once the sign-in is verified the plan is used for new
 conversations; pick one of its models. Existing conversations retain their
 original provider. Kejtu continues to manage memory, skills and tools itself.
@@ -28,9 +35,9 @@ original provider. Kejtu continues to manage memory, skills and tools itself.
 Picking a provider or a model reads that provider's model list without
 generating an answer; Kejtu says so by the fields when the list cannot be read
 or the model is not in it. Send a short new conversation to verify inference.
-Once signed in, the account is under **Advanced**: **Manage ChatGPT usage** for
-account/app limits, sign-out and additional accounts. Requests never fall back
-to API billing.
+Once signed in, **Manage** in that row holds the account: **Usage** for
+account/app limits, sign-out and additional accounts. When both ways are set up,
+picking OpenAI starts with the plan. Requests never fall back to API billing.
 
 Under **Advanced**, **Output tokens per model call (includes thinking)**
 sets how much room Kejtu reserves each time it asks the model. ChatGPT can generate
@@ -52,9 +59,8 @@ On a fresh installation the welcome window has five steps.
   folder, or in the place you choose, with read & write access. It is the same as
   **Set up working folder** in **Settings → Files**. Other folders stay private
   until you share them there. **Not now** moves on without any file access.
-- **Tools for Kejtu?**: Browser, PDFs, Spreadsheets and Documents are ticked;
-  on Linux, Quick Terminal is offered unticked. **Turn on** sets up and switches
-  on the ticked tools, the same as **Set up** on their cards in **Shelf →
+- **Tools for Kejtu?**: Browser, PDFs, Spreadsheets and Documents are ticked.
+  **Turn on** sets up and switches on the ticked tools, the same as **Set up** on their cards in **Shelf →
   Installed**. The document tools work in your Kejtu folder, or in the folders you
   share in **Settings → Files**. Each tool keeps its own switch in the Shelf.
   **Not now** moves on without turning anything on.
@@ -146,7 +152,7 @@ shares folders, imports personal data or enables scheduled work.
 
 ## Images and skills in a message
 
-Choose **Attach images** below the message box to pick PNG or JPEG files. You can
+Choose **+ → Attach images** in the message box to pick PNG or JPEG files. You can
 also paste or drag images where your desktop supports it.
 Each image must be at most 1.4 MB and 4096 × 4096 pixels, with at most 32 per message.
 The **combined** images and text must also fit this conversation's saved model

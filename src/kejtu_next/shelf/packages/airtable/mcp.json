@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "airtable": {
+      "type": "http",
+      "url": "https://mcp.airtable.com/mcp",
+      "description": "Find and update records in your Airtable bases."
+    }
+  }
+}

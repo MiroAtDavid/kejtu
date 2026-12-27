@@ -535,6 +535,7 @@
     showOperations();
   }
   let showModels = 0;
+  let showPictures = 0;
   function openModels() {
     if (navigationLocked || loading) return;
     showModels += 1;
@@ -799,6 +800,60 @@
   let savePrompt = false;
   let capabilities = "";
   let offerHost = false;
+  import Gallery from "../pictures/Gallery.svelte";
+  import {
+    PICTURE_CHAT,
+    pictureChat,
+    pictureArgument,
+  } from "../pictures/chat-pictures";
+  import {
+    updated as pictureUpdate,
+    message as pictureError,
+  } from "../pictures/pictures";
+  import { materialPortal } from "../workspace/material-portal";
+  let offerPictures = false;
+  let galleryEntry: { id: string } | null = null;
+  let galleryDraft = false;
+  const pictures = pictureChat(
+    (id = "") => {
+      if (offerPictures && openChatPane({ kind: "pictures" }))
+        galleryEntry = { id };
+    },
+    () => {
+      showPictures++;
+      openModels();
+    },
+    () => void tick().then(() => transcript?.focusComposer()),
+  );
+  const {
+    dock: galleryDock,
+    available: pictureAvailable,
+    choice: pictureChoice,
+    viewer: pictureViewer,
+  } = pictures;
+  $: $pictureAvailable = offerPictures;
+  $: if ($pictureUpdate && !$pictureUpdate.picture) {
+    pictures.show($pictureUpdate.id, null);
+    if ($pictureViewer?.id === $pictureUpdate.id) $pictureViewer = null;
+    if (
+      $pictureChoice &&
+      $pictureChoice.action !== "create" &&
+      $pictureChoice.item.id === $pictureUpdate.id
+    )
+      $pictureChoice = null;
+  }
+  $: if ($pictureUpdate?.picture) pictures.finished($pictureUpdate.picture);
+  let requestedPicture = "";
+  $: if (requestedPicture) {
+    const row = turns.find((t) => t.id === requestedPicture);
+    if (row && row.status !== "running") {
+      if (row.status === "completed" && !row.picture_id)
+        notice ||=
+          "The chat model didn’t request a picture. You can enter instructions directly in + → Gallery.";
+      requestedPicture = "";
+    }
+  }
+  setContext(PICTURE_CHAT, pictures);
   let offerBrowser = false;
   let conversations: Conversation[] = [];
   let conversationCursor: string | null = null;
@@ -1104,10 +1159,11 @@
   $: inspection = inspectTurnId ? (inspections[inspectTurnId] ?? null) : null;
   $: activityContext = {
     conversation_id: selected || null,
-    draft: draft.length > 0 || $readerDrafts,
+    draft: draft.length > 0 || galleryDraft || $readerDrafts,
     dialog:
       imageViewerOpen ||
       operationsOpen ||
+      !!$pictureViewer ||
       workspacePage === "research" ||
       workspacePage === "shelf" ||
       workspacePage === "tasks" ||
@@ -1375,6 +1431,8 @@
     if (selected !== id) {
       fileVisit++;
       selectedSkill = null;
+      pictures.reset();
+      requestedPicture = "";
       // A line said about one conversation does not follow the reader into
       // another. A recovery says its line again once its conversation is open.
       notice = "";
@@ -1804,6 +1862,7 @@
           result.conversation_id === intent.conversation_id
         ) {
           if (draft === intent.text) draft = "";
+          pictures.accepted(intent.picture);
           intent = null;
         }
         if (
@@ -1884,6 +1943,8 @@
     clearTimeout(titleTimer);
     generation++;
     selected = "";
+    pictures.reset();
+    requestedPicture = "";
     releaseDocumentDiscussion();
     documentChatModule = "";
     openDocumentModule = "";
@@ -1933,11 +1994,46 @@
     sending = true;
     const beganDraft = !selected;
     const skill = fromDocument ? null : selectedSkill;
+    const selection = fromDocument ? null : $pictureChoice;
+    // Viewing a local original is not consent to share it: with nothing
+    // chosen the message goes without a picture. Avoid sending the chosen
+    // one while another version is on screen.
+    if (
+      !fromDocument &&
+      $pictureViewer &&
+      selection &&
+      selection.action !== "create" &&
+      selection.item.id !== $pictureViewer.id
+    ) {
+      notice =
+        "Your message has a different picture. Close the large one to send it, or clear the small one.";
+      sending = false;
+      return;
+    }
     const focusAfterSend =
       document.activeElement?.getAttribute("aria-label") === "Message";
     error = "";
     notice = "";
     try {
+      let picture: Arguments["turn.submit"]["picture"];
+      if (selection) {
+        // Preparing a visual copy has no external effect. A failure here
+        // must not enter the uncertain-submit recovery flow.
+        try {
+          picture = await pictureArgument(
+            selection,
+            submittedText,
+            selected ? conversationMessageBytes : launchMessageBytes,
+          );
+          if ($pictureChoice !== selection)
+            throw Error(
+              "The picture selection changed. Check the message before sending.",
+            );
+        } catch (reason) {
+          error = pictureError(reason);
+          return;
+        }
+      }
       if (!selected) {
         // A blank page is local UI state. Persist only for an explicit first send.
         createKey ??= identity();
@@ -1954,6 +2050,7 @@
       if (
         !intent ||
         intent.text !== submittedText ||
+        JSON.stringify(intent.picture) !== JSON.stringify(picture) ||
         intent.conversation_id !== selected ||
         JSON.stringify(intent.skill ?? null) !== JSON.stringify(skill)
       ) {
@@ -1962,11 +2059,16 @@
           conversation_id: selected,
           expected_previous_turn_id: turns.at(-1)?.id ?? null,
           text: submittedText,
+          ...(picture ? { picture } : {}),
           ...(skill ? { skill: { ...skill } } : {}),
         };
       }
       const submitted = intent;
       const accepted = await request("turn.submit", submitted);
+      if (!fromDocument) $pictureViewer = null;
+      if (submitted.picture && submitted.picture.action !== "discuss")
+        requestedPicture = accepted.turn_id;
+      pictures.accepted(submitted.picture);
       intent = null;
       // Acceptance owns the one-time draft clear, before slower transcript reads
       // or the reply. Never clear again on completion: even identical text typed
@@ -2086,6 +2188,7 @@
     launchProfile = hello.profile;
     launchMessageBytes = hello.maximum_message_bytes ?? null;
     offerHost = hello.capabilities.host_development === true;
+    offerPictures = hello.capabilities.pictures === true;
     offerBrowser = hello.capabilities.sidebar_browser === true;
     streamingEnabled = hello.capabilities.streaming === true;
     identityLine = `${hello.provider_mode} · ${hello.profile.model} · context ${hello.profile.context_limit} / reply ${hello.profile.generation_limit} · state ${hello.state_id} · schema ${hello.store_schema_version} · build ${hello.build_fingerprint.slice(0, 12)}`;
@@ -2114,6 +2217,7 @@
       launchProfile = hello.profile;
       launchMessageBytes = hello.maximum_message_bytes ?? null;
       offerHost = hello.capabilities.host_development === true;
+      offerPictures = hello.capabilities.pictures === true;
       offerBrowser = hello.capabilities.sidebar_browser === true;
       streamingEnabled = hello.capabilities.streaming === true;
       capabilities = `New conversations: History ${hello.capabilities.history ? "on" : "off"} · Memory ${hello.capabilities.memory ? "on" : "off"} · Note writes ${hello.capabilities.notes_write ? "on" : "off"}`;
@@ -2552,6 +2656,33 @@
       role="region"
       aria-label="Personal planning workspace"
     >
+      {#if galleryEntry}<div
+          class="picture-collection"
+          use:materialPortal={$galleryDock}
+          hidden={!$galleryDock}
+        >
+          <Gallery
+            entry={galleryEntry}
+            active={!operationsOpen &&
+              !!$galleryDock &&
+              workspacePage === "journal"}
+            bind:dirty={galleryDraft}
+            onSettings={pictures.settings}
+            onApproved={pictures.approved}
+            onDiscuss={(item) => {
+              if (item.conversation_id && item.conversation_id !== selected) {
+                notice = "Open the picture’s conversation to discuss it.";
+                return;
+              }
+              pictures.choose({ action: "discuss", item });
+            }}
+            conversation={selected}
+            onConversation={(id) => {
+              void openWorkspace("journal");
+              if (selected !== id) void openConversation(id);
+            }}
+          />
+        </div>{/if}
       {#if tasksVisited}<div
           class="main-task-page"
           hidden={workspacePage !== "tasks"}
@@ -2679,6 +2810,8 @@
       active={settingsOpen}
       {showHelp}
       {showModels}
+      {offerPictures}
+      {showPictures}
       canAskHelp={state === "ready" &&
         !!selected &&
         !ownerBusy &&
@@ -2911,6 +3044,17 @@
     box-shadow: var(--ke-shadow-panel);
     pointer-events: none;
     animation: ke-dialog-in var(--ke-motion-base) var(--ke-motion-ease);
+  }
+  .picture-collection {
+    padding: 16px;
+    min-width: 0;
+    /* The light around a picture ends with the panel, not with the words. */
+    box-sizing: border-box;
+    min-height: 100%;
+    overflow: clip;
+  }
+  .picture-collection[hidden] {
+    display: none;
   }
   .kept-chat[hidden],
   .workspace-surface[hidden] {

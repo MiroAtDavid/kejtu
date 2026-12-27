@@ -28,10 +28,9 @@ separately in Connections. Review the actual saved choices.
 ## Code and command output
 
 Sharing a folder with Files and allowing a Shelf terminal to use that folder
-are separate choices. On specially configured Linux development builds,
-**Host commands** gives one chat your desktop account’s file and network
-access. It can reach private files outside your shares. End it with the
-same switch under Send. See **Help → Coding and Bash**.
+are separate choices. **Host commands** on Linux gives one chat your desktop
+account’s file and network access after you confirm it. It can reach private
+files outside your shares. End it with the same switch under Send. See **Help → Coding and Bash**.
 
 Commands can print secrets. Review what a program may expose before asking
 Kejtu to run it. An online model can receive source, output and images.

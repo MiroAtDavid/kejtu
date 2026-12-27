@@ -3,10 +3,11 @@
   import { request } from "$lib/api/client";
   import { openWebLink } from "$lib/api/web-links";
   import type { ChatgptStatus, Arguments } from "$lib/api/wire.generated";
+  import { planState } from "./model-choice";
 
   export let disabled = false;
   export let onConnected: () => Promise<void> = async () => {};
-  export let onStatus: (connected: boolean) => void = () => {};
+  export let onStatus: (connected: boolean, account: string) => void = () => {};
   let state: ChatgptStatus | null = null;
   export let busy = false;
   let error = "";
@@ -17,7 +18,9 @@
     state && ["waiting", "exchanging", "ready"].includes(state.stage);
   // Reported once it has been read: before that it is not known, and "not
   // connected" would be a claim.
-  $: if (state) onStatus(active?.status === "connected");
+  $: if (state) onStatus(active?.status === "connected", planState(active));
+  // Signing in again is offered where it can help, not beside a working plan.
+  $: signIn = active?.status !== "connected" || !!state?.message;
 
   async function act(args: Arguments["models.chatgpt"], launch = false) {
     if (busy || disabled) return;
@@ -80,17 +83,19 @@
 </script>
 
 <section class="connection" aria-label="ChatGPT connection">
-  <h3>Use your ChatGPT plan</h3>
-  <p class="muted">
-    Connect in your browser. Kejtu keeps its own tools and memory; Codex is not
-    required.
-  </p>
+  {#if active?.status !== "connected"}
+    <p class="muted">
+      Connect in your browser. Kejtu keeps its own tools and memory; Codex is
+      not required.
+    </p>
+  {/if}
   {#if error}<p role="alert" class="error">{error}</p>{/if}
   {#if state?.message}<p role="status">{state.message}</p>{/if}
   {#if state?.accounts.length}
     <label
-      >ChatGPT account
+      >Account
       <select
+        aria-label="ChatGPT account"
         value={state.active ?? ""}
         disabled={disabled || busy || !!pending}
         on:change={(event) =>
@@ -110,8 +115,7 @@
   {/if}
   {#if active?.status === "connected"}
     <p class="muted">
-      Connected · Eligible requests use your ChatGPT plan. Account and app
-      limits apply.
+      Eligible requests use your ChatGPT plan. Account and app limits apply.
     </p>
   {/if}
   {#if pending}
@@ -136,16 +140,16 @@
     </div>
   {:else}
     <div class="actions">
-      <button
-        class="continue"
-        type="button"
-        disabled={busy || disabled}
-        on:click={() =>
-          act(
-            { action: "start", ...(active ? { account_id: active.id } : {}) },
-            true,
-          )}>Continue with ChatGPT</button
-      >
+      {#if signIn}<button
+          class="continue"
+          type="button"
+          disabled={busy || disabled}
+          on:click={() =>
+            act(
+              { action: "start", ...(active ? { account_id: active.id } : {}) },
+              true,
+            )}>Continue with ChatGPT</button
+        >{/if}
       {#if active}
         <button
           type="button"
@@ -158,15 +162,15 @@
             on:click={() => act({ action: "sign_out", account_id: active!.id })}
             >Sign out</button
           >{/if}
+        <button
+          type="button"
+          aria-label="ChatGPT usage ↗"
+          on:click={() => link("https://chatgpt.com/settings/usage")}
+          >Usage ↗</button
+        >
       {/if}
     </div>
   {/if}
-  <button
-    class="usage"
-    type="button"
-    on:click={() => link("https://chatgpt.com/settings/usage")}
-    >Manage ChatGPT usage ↗</button
-  >
   {#if state?.welcome}
     <div
       class="welcome"
@@ -189,25 +193,22 @@
 </section>
 
 <style>
-  .connection {
-    margin: 24px 0;
-    padding: 20px 0;
-    border-block: 1px solid var(--ke-border);
-  }
   h3 {
     font-size: var(--ke-text-base);
     font-weight: 500;
   }
-  .muted,
-  .usage {
+  .muted {
     color: var(--ke-text-secondary);
     font-size: var(--ke-text-sm);
   }
   label {
     display: grid;
-    gap: 8px;
-    margin: 16px 0;
+    gap: 6px;
+    margin: 0 0 12px;
     font-size: var(--ke-text-sm);
+  }
+  p {
+    margin: 0 0 12px;
   }
   select {
     width: 100%;
@@ -233,12 +234,6 @@
     padding: 10px 16px;
     border: 0;
     border-radius: var(--ke-radius-sm);
-  }
-  .usage {
-    margin-top: 16px;
-    border: 0;
-    padding: 0;
-    background: none;
   }
   .welcome {
     border: 1px solid var(--ke-border);

@@ -39,6 +39,7 @@ ALLOWED = frozenset({
     'background.detach', 'turn.status', 'turn.stream', 'turn.inspect', 'turns.page',
     'conversations.list', 'conversation.title', 'body.read', 'body.view', 'mutation.lookup',
     'turn.cancel', 'jobs.cancel_run',
+    'host.development',  # Read, watch or end a session; native.py refuses to start one.
 })
 REFUSAL = 'Kejtu is being updated. New work starts again after the update.'
 
@@ -329,12 +330,14 @@ class InstalledUpdate:
 
     def settled(self):
         app, media = self.app, self._media()
-        return ((media is None or media.settled) and self.working == 0 and not app.tasks and app.background.active is None and not app.background.preparing
+        return ((not getattr(app, "pictures", None) or not app.pictures.busy and not app.pictures.lock.locked())
+                and (media is None or media.settled) and self.working == 0 and not app.tasks and app.background.active is None and not app.background.preparing
                 and (app.titles.active is None or app.titles.active.done())
                 and (app.maintenance_active is None or app.maintenance_active.done())
                 and not app.skill_controls.lock.locked() and not app.shelf_controls.lock.locked()
                 and not (app.mcp_host is not None and app.mcp_host.lock.locked())
                 and not getattr(app.mcp_host, 'terminal_sessions', {})
+                and not (app.host_development is not None and app.host_development.running)
                 and not (app.model_controls is not None and app.model_controls.lock.locked())
                 and not app.research_changes.locked()
                 # Startup keyring restores are admitted work too (secret-tool runs for them).
@@ -364,6 +367,8 @@ class InstalledUpdate:
                 app._finish_unstarted_cancellation(turn_id)
         if app.mcp_host is not None:
             await app.mcp_host.close_terminals()
+        if app.host_development is not None:  # A command can outlive its reply; its guardian uses these files.
+            await app.host_development.close()
         await app.background.interrupt('job_cancelled')
         await app.titles.cancel()
         await app._stop_maintenance_batch()

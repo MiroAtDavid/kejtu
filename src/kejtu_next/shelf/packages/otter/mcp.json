@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "otter": {
+      "type": "http",
+      "url": "https://mcp.otter.ai/mcp",
+      "description": "Find meeting transcripts and notes in Otter.ai."
+    }
+  }
+}

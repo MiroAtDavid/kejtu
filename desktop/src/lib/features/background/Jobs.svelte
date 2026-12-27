@@ -1,5 +1,7 @@
 <script lang="ts">
   import { choiceSelect } from "$lib/design/choice-select";
+  import ProviderWays from "../settings/ProviderWays.svelte";
+  import { entries, entryOf, plainWays } from "../settings/model-choice";
   import { onMount } from "svelte";
   import { request } from "$lib/api/client";
   import { JobJournal, identity } from "./journal";
@@ -193,6 +195,26 @@
       JSON.stringify({ ...saved, confirmed: receipt }),
     );
     confirmed = receipt;
+  }
+  const JOB_PROVIDERS = entries(
+    PROVIDERS.map((id) => ({
+      id,
+      label: id === "ollama" ? "Local (Ollama)" : PROVIDER_LABELS[id],
+    })),
+  );
+  $: jobEntry = editor
+    ? JOB_PROVIDERS.find(
+        (item) => item.id === entryOf(editor!.profile.provider),
+      )
+    : undefined;
+  $: jobWays = plainWays(jobEntry);
+  function pickEntry(value: string) {
+    const entry = JOB_PROVIDERS.find((item) => item.id === value);
+    // A plan comes before a key, which is billed per use.
+    if (entry && entry !== jobEntry) pickWay(entry.ways[0].id);
+  }
+  function pickWay(id: Profile["provider"]) {
+    change(() => (editor!.profile.provider = id));
   }
   function change(action: () => void) {
     action();
@@ -1017,21 +1039,24 @@
               <div class="field">
                 <label for="job-provider">Provider</label>
                 <select
-                  use:choiceSelect={editor.profile.provider}
+                  use:choiceSelect={entryOf(editor.profile.provider)}
                   id="job-provider"
-                  value={editor.profile.provider}
-                  on:change={(e) =>
-                    change(
-                      () =>
-                        (editor!.profile.provider = e.currentTarget
-                          .value as Profile["provider"]),
-                    )}
-                  >{#each PROVIDERS as provider}<option value={provider}
-                      >{provider === "ollama"
-                        ? "Local (Ollama)"
-                        : PROVIDER_LABELS[provider]}</option
+                  value={entryOf(editor.profile.provider)}
+                  on:change={(e) => pickEntry(e.currentTarget.value)}
+                  >{#each JOB_PROVIDERS as entry (entry.id)}<option
+                      value={entry.id}>{entry.label}</option
                     >{/each}</select
                 >
+                {#if jobWays.length}
+                  <div class="ways">
+                    <ProviderWays
+                      label={jobEntry!.label}
+                      ways={jobWays}
+                      selected={editor.profile.provider}
+                      onPick={pickWay}
+                    />
+                  </div>
+                {/if}
                 <p class="help">
                   The provider must be available in this session. Remote
                   providers need their saved credentials.
@@ -1104,9 +1129,12 @@
                 >
                   <option value="false">Off</option>
                   {#if editor.profile.provider !== "greenpt"}<option
-                      value="true">On</option
+                      value="true"
+                      >{editor.profile.provider === "openrouter"
+                        ? "Model default"
+                        : "On"}</option
                     >{/if}
-                  {#each editor.profile.provider === "greenpt" ? ["minimal", "low", "medium", "high", "xhigh", "max"] : ["low", "medium", "high", "max"] as effort}<option
+                  {#each editor.profile.provider === "greenpt" ? ["minimal", "low", "medium", "high", "xhigh", "max"] : editor.profile.provider === "openrouter" ? ["minimal", "low", "medium", "high", "xhigh"] : ["low", "medium", "high", "max"] as effort}<option
                       value={effort}>{effort}</option
                     >{/each}
                 </select>
@@ -1462,6 +1490,9 @@
   .field {
     min-width: 0;
     margin-bottom: 1rem;
+  }
+  .ways {
+    margin: 0.8rem 0;
   }
   .field > label {
     display: block;

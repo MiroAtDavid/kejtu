@@ -1,4 +1,10 @@
-"""The signed Shelf list is a replaceable local file, shared by local reads only."""
+"""The signed Shelf list is a replaceable local file, shared by local reads only.
+
+The app also ships a list, prepared after one published sequence number. A saved list
+up to that number is older than the app: it is offered together with the shipped one,
+so an update adds its new entries without another download. A later published list is
+complete by itself, which is how an entry is withdrawn.
+"""
 import hashlib
 import json
 import re
@@ -57,11 +63,20 @@ def signed_list(raw, valid_entry, public_key=PUBLIC_KEY):
     return dict(sequence=data['sequence'], revision=hashlib.sha256(message).hexdigest(), entries=data['entries'])
 
 
+def together(published, shipped):
+    """Keep the published order, take the shipped version of an entry, append the new ones."""
+    newer = {e['id']: e for e in shipped['entries']}
+    entries = [newer.pop(e['id'], e) for e in published['entries']]
+    revision = hashlib.sha256((published['revision'] + shipped['revision']).encode()).hexdigest()
+    return dict(revision=revision, entries=[*entries, *newer.values()])
+
+
 class ShelfCatalogue:
     def __init__(self, path, fetch, valid_entry, *, public_key=PUBLIC_KEY):
         self.path, self.fetch, self.valid_entry = path, fetch, valid_entry
         self.public_key = public_key
-        self.current = None
+        self.published = None  # the saved signed list, exactly as verified
+        self.current = None    # what Browse offers
 
     def verify(self, raw):
         return signed_list(raw, self.valid_entry, self.public_key)
@@ -70,10 +85,18 @@ class ShelfCatalogue:
         if self.current is None:
             try:
                 with open_regular(self.path) as stream:
-                    self.current = self.verify(stream.read(MAX_LIST + 1))
+                    published = self.verify(stream.read(MAX_LIST + 1))
+                self.keep(published, self.offered(published))
             except (OSError, ValueError, TypeError, KeyError, RecursionError):
-                self.current = dict(sequence=0, **starter.public())
+                self.current = starter.public()
         return self.current
+
+    def offered(self, published):
+        shipped = starter.public()
+        return published if published['sequence'] > shipped['after_sequence'] else together(published, shipped)
+
+    def keep(self, published, offered):
+        self.published, self.current = published, offered
 
     def selected(self, identity, expected):
         entry = next((e for e in self.local()['entries'] if e['id'] == identity and e['digest'] == expected), None)
@@ -93,10 +116,12 @@ class ShelfCatalogue:
         return raw, self.verify(raw)
 
     def accept(self, raw, verified):
-        current = self.local()
-        if (verified['sequence'] < current['sequence']
-                or verified['sequence'] == current['sequence'] and verified['revision'] != current['revision']):
+        self.local()
+        saved = self.published or dict(sequence=0, revision=None)
+        if (verified['sequence'] < saved['sequence']
+                or verified['sequence'] == saved['sequence'] and verified['revision'] != saved['revision']):
             raise ValueError('The published Shelf catalogue is older or conflicts with the saved revision.')
-        if verified['revision'] != current['revision']:
-            atomic_write(self.path, raw, prefix='.shelf-list-', published=lambda: setattr(self, 'current', verified))
+        if verified['revision'] != saved['revision']:
+            offered = self.offered(verified)
+            atomic_write(self.path, raw, prefix='.shelf-list-', published=lambda: self.keep(verified, offered))
         return self.current

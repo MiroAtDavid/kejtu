@@ -43,6 +43,7 @@
   import PackageIcon from "./PackageIcon.svelte";
   import PackagePreview from "./PackagePreview.svelte";
   import RemoteSignIn from "./RemoteSignIn.svelte";
+  import GoogleWorkspace from "./GoogleWorkspace.svelte";
   import LocalAccountSetup from "./LocalAccountSetup.svelte";
   import { setupPackage, type SetupResult } from "./package-setup";
   import {
@@ -321,6 +322,7 @@
     }
   }
   $: current = shelf?.items.find((item) => item.id === selected) ?? null;
+  $: workspace = current?.origin.catalogue_id === "google-workspace";
   $: currentParts = current
     ? partsOf(current, connections?.servers ?? null, skills)
     : [];
@@ -658,6 +660,10 @@
     const item = shelf?.items.find((entry) => entry.id === id);
     if (!item)
       throw new Error("Read the installed package before finishing setup.");
+    if (item.origin.catalogue_id === "google-workspace") {
+      notice = "Installed. Choose which services to connect below.";
+      return;
+    }
     doing = "Setting up the package…";
     let result: SetupResult;
     try {
@@ -1001,7 +1007,7 @@
         <button class="cp-action" disabled={busy} on:click={turnOff}
           >Disable all</button
         >
-      {:else if currentParts.length && needsSetup && !unsettled(current)}
+      {:else if !workspace && currentParts.length && needsSetup && !unsettled(current)}
         <button
           class="cp-action primary"
           disabled={busy || ownerBusy}
@@ -1068,6 +1074,18 @@
             </ul>
           {/if}
         {/if}
+        {#if workspace && connections && !unsettled(current)}
+          {#key current.id}
+            <GoogleWorkspace
+              installation={current.id}
+              {connections}
+              disabled={ownerBusy || !active || listBusy}
+              bind:busy={partBusy}
+              onChanged={() => action(() => load())}
+              onOpen={onOpenConnections}
+            />
+          {/key}
+        {/if}
         {#if setupAccount?.installation === current.id}
           <!-- Account setup keeps the look it has in Shelf → Installed → Connections. -->
           <section class="settings-page" aria-label="Finish package setup">
@@ -1117,9 +1135,9 @@
             </div>
           {/if}
         {/each}
-        {#if currentParts.length}
+        {#if currentParts.length && (!workspace || currentState === "attention")}
           <div class="actions">
-            {#if hasEnabledParts && needsSetup && !unsettled(current)}
+            {#if !workspace && hasEnabledParts && needsSetup && !unsettled(current)}
               <button
                 class:cp-action={setupAccount?.installation !== current.id}
                 class:primary={setupAccount?.installation !== current.id}
@@ -1142,7 +1160,7 @@
             >
           </div>
         {/if}
-        {#if currentParts.length && advanced}
+        {#if currentParts.length && advanced && (!workspace || currentState === "attention")}
           <ul class="parts installed" aria-label="Its parts">
             {#each currentParts as part (part.kind + part.name)}
               {@const parent = ownerFor(

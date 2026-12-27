@@ -1,5 +1,6 @@
 {
   "schema": 1,
+  "after_sequence": 4,
   "entries": [
     {
       "id": "notion-codex",
@@ -180,6 +181,470 @@
       ],
       "bundled": "kejtu-project-risks",
       "upstream_path": "operations/skills/risk-assessment"
+    },
+    {
+      "id": "fastmail",
+      "title": "Fastmail",
+      "publisher": "Kejtu · Fastmail service",
+      "category": "Mail & calendar",
+      "summary": "Search your Fastmail messages, contacts and calendars.",
+      "requirements": "Browser sign-in to Fastmail. Its approval page lets you choose read-only access.",
+      "icon": "mail",
+      "repository": "https://github.com/MiroAtDavid/kejtu-packages",
+      "commit": "08d767ce062a0e637ab9d908242c78127adb8173",
+      "path": "packages/fastmail",
+      "license": "MIT",
+      "license_files": [
+        "packages/LICENSE"
+      ]
+    },
+    {
+      "id": "superhuman-mail",
+      "title": "Superhuman Mail",
+      "publisher": "Kejtu · Superhuman Mail service",
+      "category": "Mail & calendar",
+      "summary": "Find messages and check your calendar in Superhuman Mail.",
+      "requirements": "Browser sign-in to Superhuman Mail. Needs a Business plan or higher. A managed account may need approval.",
+      "icon": "mail",
+      "repository": "https://github.com/MiroAtDavid/kejtu-packages",
+      "commit": "08d767ce062a0e637ab9d908242c78127adb8173",
+      "path": "packages/superhuman-mail",
+      "license": "MIT",
+      "license_files": [
+        "packages/LICENSE"
+      ]
+    },
+    {
+      "id": "cal-com",
+      "title": "Cal.com",
+      "publisher": "Kejtu · Cal.com service",
+      "category": "Mail & calendar",
+      "summary": "Check availability and manage bookings in Cal.com.",
+      "requirements": "Browser sign-in to Cal.com. Its account and service limits apply.",
+      "icon": "calendar-days",
+      "repository": "https://github.com/MiroAtDavid/kejtu-packages",
+      "commit": "08d767ce062a0e637ab9d908242c78127adb8173",
+      "path": "packages/cal-com",
+      "license": "MIT",
+      "license_files": [
+        "packages/LICENSE"
+      ]
+    },
+    {
+      "id": "ticktick",
+      "title": "TickTick",
+      "publisher": "Kejtu · TickTick service",
+      "category": "Work & notes",
+      "summary": "Find, create and organise tasks in TickTick.",
+      "requirements": "Browser sign-in to TickTick. Its account and service limits apply.",
+      "icon": "list-checks",
+      "repository": "https://github.com/MiroAtDavid/kejtu-packages",
+      "commit": "08d767ce062a0e637ab9d908242c78127adb8173",
+      "path": "packages/ticktick",
+      "license": "MIT",
+      "license_files": [
+        "packages/LICENSE"
+      ]
+    },
+    {
+      "id": "airtable",
+      "title": "Airtable",
+      "publisher": "Kejtu · Airtable service",
+      "category": "Work & notes",
+      "summary": "Find and update records in your Airtable bases.",
+      "requirements": "Browser sign-in to Airtable. Access depends on the bases you approve and your role in them.",
+      "icon": "database",
+      "repository": "https://github.com/MiroAtDavid/kejtu-packages",
+      "commit": "08d767ce062a0e637ab9d908242c78127adb8173",
+      "path": "packages/airtable",
+      "license": "MIT",
+      "license_files": [
+        "packages/LICENSE"
+      ]
+    },
+    {
+      "id": "atlassian",
+      "title": "Atlassian",
+      "publisher": "Kejtu · Atlassian service",
+      "category": "Work & notes",
+      "summary": "Work with Jira issues and Confluence pages.",
+      "requirements": "Browser sign-in to Atlassian. Your site’s policy can restrict which apps connect.",
+      "icon": "layers",
+      "repository": "https://github.com/MiroAtDavid/kejtu-packages",
+      "commit": "08d767ce062a0e637ab9d908242c78127adb8173",
+      "path": "packages/atlassian",
+      "license": "MIT",
+      "license_files": [
+        "packages/LICENSE"
+      ]
+    },
+    {
+      "id": "monday",
+      "title": "monday.com",
+      "publisher": "Kejtu · monday.com service",
+      "category": "Work & notes",
+      "summary": "Work with boards and projects in monday.com.",
+      "requirements": "Browser sign-in to monday.com. An account admin may need to approve Kejtu first.",
+      "icon": "panels-top-left",
+      "repository": "https://github.com/MiroAtDavid/kejtu-packages",
+      "commit": "08d767ce062a0e637ab9d908242c78127adb8173",
+      "path": "packages/monday",
+      "license": "MIT",
+      "license_files": [
+        "packages/LICENSE"
+      ]
+    },
+    {
+      "id": "clickup",
+      "title": "ClickUp",
+      "publisher": "Kejtu · ClickUp service",
+      "category": "Work & notes",
+      "summary": "Find and manage tasks and documents in ClickUp.",
+      "requirements": "Browser sign-in to ClickUp. Its account and service limits apply.",
+      "icon": "list-checks",
+      "repository": "https://github.com/MiroAtDavid/kejtu-packages",
+      "commit": "08d767ce062a0e637ab9d908242c78127adb8173",
+      "path": "packages/clickup",
+      "license": "MIT",
+      "license_files": [
+        "packages/LICENSE"
+      ]
+    },
+    {
+      "id": "typeform",
+      "title": "Typeform",
+      "publisher": "Kejtu · Typeform service",
+      "category": "Work & notes",
+      "summary": "Create forms and read their responses in Typeform.",
+      "requirements": "Browser sign-in to Typeform. Accounts in its EU data centre use a separate address, added by hand in Connections.",
+      "icon": "messages-square",
+      "repository": "https://github.com/MiroAtDavid/kejtu-packages",
+      "commit": "08d767ce062a0e637ab9d908242c78127adb8173",
+      "path": "packages/typeform",
+      "license": "MIT",
+      "license_files": [
+        "packages/LICENSE"
+      ]
+    },
+    {
+      "id": "otter",
+      "title": "Otter.ai",
+      "publisher": "Kejtu · Otter.ai service",
+      "category": "Work & notes",
+      "summary": "Find meeting transcripts and notes in Otter.ai.",
+      "requirements": "Browser sign-in to Otter.ai. Its account and service limits apply.",
+      "icon": "mic",
+      "repository": "https://github.com/MiroAtDavid/kejtu-packages",
+      "commit": "08d767ce062a0e637ab9d908242c78127adb8173",
+      "path": "packages/otter",
+      "license": "MIT",
+      "license_files": [
+        "packages/LICENSE"
+      ]
+    },
+    {
+      "id": "fireflies",
+      "title": "Fireflies.ai",
+      "publisher": "Kejtu · Fireflies.ai service",
+      "category": "Work & notes",
+      "summary": "Search meeting notes, transcripts and decisions in Fireflies.ai.",
+      "requirements": "Browser sign-in to Fireflies.ai. Its account and service limits apply.",
+      "icon": "mic",
+      "repository": "https://github.com/MiroAtDavid/kejtu-packages",
+      "commit": "08d767ce062a0e637ab9d908242c78127adb8173",
+      "path": "packages/fireflies",
+      "license": "MIT",
+      "license_files": [
+        "packages/LICENSE"
+      ]
+    },
+    {
+      "id": "raindrop",
+      "title": "Raindrop.io",
+      "publisher": "Kejtu · Raindrop.io service",
+      "category": "Research & learning",
+      "summary": "Search and organise your Raindrop.io bookmarks.",
+      "requirements": "Browser sign-in to Raindrop.io. Needs a Pro plan. The service is in beta.",
+      "icon": "bookmark",
+      "repository": "https://github.com/MiroAtDavid/kejtu-packages",
+      "commit": "08d767ce062a0e637ab9d908242c78127adb8173",
+      "path": "packages/raindrop",
+      "license": "MIT",
+      "license_files": [
+        "packages/LICENSE"
+      ]
+    },
+    {
+      "id": "readwise",
+      "title": "Readwise & Reader",
+      "publisher": "Kejtu · Readwise service",
+      "category": "Research & learning",
+      "summary": "Bring your saved articles and highlights into research.",
+      "requirements": "Browser sign-in to Readwise. Its account and service limits apply.",
+      "icon": "book-open",
+      "repository": "https://github.com/MiroAtDavid/kejtu-packages",
+      "commit": "08d767ce062a0e637ab9d908242c78127adb8173",
+      "path": "packages/readwise",
+      "license": "MIT",
+      "license_files": [
+        "packages/LICENSE"
+      ]
+    },
+    {
+      "id": "consensus",
+      "title": "Consensus",
+      "publisher": "Kejtu · Consensus service",
+      "category": "Research & learning",
+      "summary": "Search research papers by question or topic.",
+      "requirements": "Browser sign-in to Consensus, with a guest option. Guest and free accounts have different limits.",
+      "icon": "newspaper",
+      "repository": "https://github.com/MiroAtDavid/kejtu-packages",
+      "commit": "08d767ce062a0e637ab9d908242c78127adb8173",
+      "path": "packages/consensus",
+      "license": "MIT",
+      "license_files": [
+        "packages/LICENSE"
+      ]
+    },
+    {
+      "id": "scite",
+      "title": "Scite",
+      "publisher": "Kejtu · Scite service",
+      "category": "Research & learning",
+      "summary": "Check citations and find evidence for or against a claim.",
+      "requirements": "Browser sign-in to Scite. Needs a paid plan or a trial.",
+      "icon": "newspaper",
+      "repository": "https://github.com/MiroAtDavid/kejtu-packages",
+      "commit": "08d767ce062a0e637ab9d908242c78127adb8173",
+      "path": "packages/scite",
+      "license": "MIT",
+      "license_files": [
+        "packages/LICENSE"
+      ]
+    },
+    {
+      "id": "lucid",
+      "title": "Lucid",
+      "publisher": "Kejtu · Lucid service",
+      "category": "Design & writing",
+      "summary": "Search and view your Lucid diagrams.",
+      "requirements": "Browser sign-in to Lucid. Uses the read-only address, so diagrams cannot be edited here.",
+      "icon": "route",
+      "repository": "https://github.com/MiroAtDavid/kejtu-packages",
+      "commit": "08d767ce062a0e637ab9d908242c78127adb8173",
+      "path": "packages/lucid",
+      "license": "MIT",
+      "license_files": [
+        "packages/LICENSE"
+      ]
+    },
+    {
+      "id": "descript",
+      "title": "Descript",
+      "publisher": "Kejtu · Descript service",
+      "category": "Design & writing",
+      "summary": "Work with transcripts and video projects in Descript.",
+      "requirements": "Browser sign-in to Descript. Its usage costs and account limits apply.",
+      "icon": "clapperboard",
+      "repository": "https://github.com/MiroAtDavid/kejtu-packages",
+      "commit": "08d767ce062a0e637ab9d908242c78127adb8173",
+      "path": "packages/descript",
+      "license": "MIT",
+      "license_files": [
+        "packages/LICENSE"
+      ]
+    },
+    {
+      "id": "mapbox",
+      "title": "Mapbox",
+      "publisher": "Kejtu · Mapbox service",
+      "category": "Travel & shopping",
+      "summary": "Find places, get directions and compare routes.",
+      "requirements": "Browser sign-in to Mapbox. Its usage terms and account limits apply.",
+      "icon": "map-pin",
+      "repository": "https://github.com/MiroAtDavid/kejtu-packages",
+      "commit": "08d767ce062a0e637ab9d908242c78127adb8173",
+      "path": "packages/mapbox",
+      "license": "MIT",
+      "license_files": [
+        "packages/LICENSE"
+      ]
+    },
+    {
+      "id": "travel-code",
+      "title": "Travel Code",
+      "publisher": "Kejtu · Travel Code service",
+      "category": "Travel & shopping",
+      "summary": "Search flights and hotels and manage business trips.",
+      "requirements": "Browser sign-in to Travel Code, a business travel platform. Your account’s role decides what you can book.",
+      "icon": "briefcase",
+      "repository": "https://github.com/MiroAtDavid/kejtu-packages",
+      "commit": "08d767ce062a0e637ab9d908242c78127adb8173",
+      "path": "packages/travel-code",
+      "license": "MIT",
+      "license_files": [
+        "packages/LICENSE"
+      ]
+    },
+    {
+      "id": "stripe",
+      "title": "Stripe",
+      "publisher": "Kejtu · Stripe service",
+      "category": "Work & notes",
+      "summary": "Look up customers, payments and invoices in Stripe.",
+      "requirements": "Browser sign-in to a Stripe merchant account. Its permissions decide what the tools can change.",
+      "icon": "credit-card",
+      "repository": "https://github.com/MiroAtDavid/kejtu-packages",
+      "commit": "08d767ce062a0e637ab9d908242c78127adb8173",
+      "path": "packages/stripe",
+      "license": "MIT",
+      "license_files": [
+        "packages/LICENSE"
+      ]
+    },
+    {
+      "id": "vercel",
+      "title": "Vercel",
+      "publisher": "Kejtu · Vercel service",
+      "category": "Work & notes",
+      "summary": "Check projects, deployments and logs in Vercel.",
+      "requirements": "Browser sign-in to Vercel. Its account and service limits apply.",
+      "icon": "rocket",
+      "repository": "https://github.com/MiroAtDavid/kejtu-packages",
+      "commit": "08d767ce062a0e637ab9d908242c78127adb8173",
+      "path": "packages/vercel",
+      "license": "MIT",
+      "license_files": [
+        "packages/LICENSE"
+      ]
+    },
+    {
+      "id": "kiwi",
+      "title": "Kiwi.com",
+      "publisher": "Kejtu · Kiwi.com service",
+      "category": "Travel & shopping",
+      "summary": "Search flights by route, date and price.",
+      "requirements": "Works without signing in. You book on Kiwi.com.",
+      "icon": "plane",
+      "repository": "https://github.com/MiroAtDavid/kejtu-packages",
+      "commit": "08d767ce062a0e637ab9d908242c78127adb8173",
+      "path": "packages/kiwi",
+      "license": "MIT",
+      "license_files": [
+        "packages/LICENSE"
+      ]
+    },
+    {
+      "id": "wego",
+      "title": "Wego",
+      "publisher": "Kejtu · Wego service",
+      "category": "Travel & shopping",
+      "summary": "Compare flights and hotels.",
+      "requirements": "Works without signing in. You book on Wego or with the travel provider.",
+      "icon": "plane",
+      "repository": "https://github.com/MiroAtDavid/kejtu-packages",
+      "commit": "08d767ce062a0e637ab9d908242c78127adb8173",
+      "path": "packages/wego",
+      "license": "MIT",
+      "license_files": [
+        "packages/LICENSE"
+      ]
+    },
+    {
+      "id": "ryanair",
+      "title": "Ryanair",
+      "publisher": "Kejtu · Ryanair service",
+      "category": "Travel & shopping",
+      "summary": "Look up the airports and routes Ryanair serves.",
+      "requirements": "Works without signing in. Fares and booking are on Ryanair’s website.",
+      "icon": "plane",
+      "repository": "https://github.com/MiroAtDavid/kejtu-packages",
+      "commit": "08d767ce062a0e637ab9d908242c78127adb8173",
+      "path": "packages/ryanair",
+      "license": "MIT",
+      "license_files": [
+        "packages/LICENSE"
+      ]
+    },
+    {
+      "id": "trivago",
+      "title": "trivago",
+      "publisher": "Kejtu · trivago service",
+      "category": "Travel & shopping",
+      "summary": "Compare hotel and holiday home prices.",
+      "requirements": "Works without signing in. You book with the provider trivago links to.",
+      "icon": "bed-double",
+      "repository": "https://github.com/MiroAtDavid/kejtu-packages",
+      "commit": "08d767ce062a0e637ab9d908242c78127adb8173",
+      "path": "packages/trivago",
+      "license": "MIT",
+      "license_files": [
+        "packages/LICENSE"
+      ]
+    },
+    {
+      "id": "viator",
+      "title": "Viator",
+      "publisher": "Kejtu · Viator service",
+      "category": "Travel & shopping",
+      "summary": "Find tours, activities and tickets.",
+      "requirements": "Works without signing in. You book on Viator.",
+      "icon": "ticket",
+      "repository": "https://github.com/MiroAtDavid/kejtu-packages",
+      "commit": "08d767ce062a0e637ab9d908242c78127adb8173",
+      "path": "packages/viator",
+      "license": "MIT",
+      "license_files": [
+        "packages/LICENSE"
+      ]
+    },
+    {
+      "id": "carjet",
+      "title": "CarJet",
+      "publisher": "Kejtu · CarJet service",
+      "category": "Travel & shopping",
+      "summary": "Compare car hire prices for a place and dates.",
+      "requirements": "Works without signing in. You book on CarJet.",
+      "icon": "car",
+      "repository": "https://github.com/MiroAtDavid/kejtu-packages",
+      "commit": "08d767ce062a0e637ab9d908242c78127adb8173",
+      "path": "packages/carjet",
+      "license": "MIT",
+      "license_files": [
+        "packages/LICENSE"
+      ]
+    },
+    {
+      "id": "shop",
+      "title": "Shop",
+      "publisher": "Kejtu · Shopify service",
+      "category": "Travel & shopping",
+      "summary": "Search products across online shops.",
+      "requirements": "Product search works without signing in. You buy on the shop’s own site.",
+      "icon": "shopping-bag",
+      "repository": "https://github.com/MiroAtDavid/kejtu-packages",
+      "commit": "08d767ce062a0e637ab9d908242c78127adb8173",
+      "path": "packages/shop",
+      "license": "MIT",
+      "license_files": [
+        "packages/LICENSE"
+      ]
+    },
+    {
+      "id": "google-workspace",
+      "title": "Google Workspace",
+      "publisher": "Kejtu · Google services",
+      "category": "Work & notes",
+      "summary": "Read Calendar, Gmail, Drive, Docs, Sheets, Slides, Chat, Tasks and Contacts. Choose each service separately.",
+      "requirements": "One Google desktop client for your own account. Approve only the services you want. Managed accounts may have restrictions.",
+      "icon": "layers",
+      "repository": "https://github.com/MiroAtDavid/kejtu-packages",
+      "commit": "794eba86d75eb0c255a6fee585450daaf7f8baa9",
+      "path": "packages/google-workspace",
+      "license": "MIT",
+      "license_files": [
+        "packages/LICENSE"
+      ]
     }
   ]
 }

@@ -1,0 +1,7 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "kejtu-shop",
+  "version": "1.0.0",
+  "description": "Search products across online shops.",
+  "license": "MIT"
+}

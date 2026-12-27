@@ -1,6 +1,7 @@
 {
   "schema": 1,
-  "revision": "d1f2283947eb497e496ff82d19562112624d25f7fc5c9610684ca58a3379f3ae",
+  "revision": "3043a59d8df14b03c2957078bd02dfad79f969881c268ea16ef896b2652db5d8",
+  "after_sequence": 4,
   "entries": [
     {
       "id": "notion-codex",
@@ -1748,6 +1749,1968 @@
       },
       "source_url": "https://github.com/anthropics/knowledge-work-plugins/tree/0c35ee357e67e634c5f63940294f05ad97225725/operations/skills/risk-assessment",
       "digest": "f67732ad83fc1b6d428de4b413fc30bc2df6c6155afec631b892b10d42a3d527"
+    },
+    {
+      "id": "fastmail",
+      "title": "Fastmail",
+      "publisher": "Kejtu · Fastmail service",
+      "category": "Mail & calendar",
+      "summary": "Search your Fastmail messages, contacts and calendars.",
+      "requirements": "Browser sign-in to Fastmail. Its approval page lets you choose read-only access.",
+      "icon": "mail",
+      "repository": "https://github.com/MiroAtDavid/kejtu-packages",
+      "commit": "08d767ce062a0e637ab9d908242c78127adb8173",
+      "path": "packages/fastmail",
+      "license": "MIT",
+      "license_files": [
+        "packages/LICENSE"
+      ],
+      "files": [
+        {
+          "path": "packages/LICENSE",
+          "bytes": 1075,
+          "sha256": "099fd686248deaf88862fbc8af65a178cbcbd022061c50ab7a8c3c94b70ced68",
+          "git_blob": "d851a9221aa4f4beb77a586306677e6474e4ef44",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/fastmail/README.md",
+          "bytes": 467,
+          "sha256": "9fa59220ebb511cabf89773a395ed31ccdcd3dcf56b3c7d84eb824b44b5e339a",
+          "git_blob": "62fc1dc6bf028d9673b24bc5b70cff19db7c73c1",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/fastmail/mcp.json",
+          "bytes": 195,
+          "sha256": "992a8b0bf9544c950ad9c19d30d147705bb129dd4e63f010c5d5ffb6b853649f",
+          "git_blob": "204960c2f98a20eb168f1fcc073ba74f1ad3fad9",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/fastmail/plugin.json",
+          "bytes": 223,
+          "sha256": "bb484caaea8e18d0403136fe4c4cc56fd339af7f31f75533ff8c55ffda678997",
+          "git_blob": "fc4bf3174f982e7ebd93e765b1963f21468f73c6",
+          "mode": "100644"
+        }
+      ],
+      "bytes": 1960,
+      "package": {
+        "format": "agent-plugins",
+        "name": "kejtu-fastmail",
+        "version": "1.0.0",
+        "description": "Search your Fastmail messages, contacts and calendars.",
+        "directory": "/catalogue/package",
+        "components": [
+          {
+            "kind": "connection",
+            "name": "fastmail",
+            "url": "https://api.fastmail.com/mcp",
+            "description": "Search your Fastmail messages, contacts and calendars."
+          }
+        ],
+        "unsupported": [],
+        "installable": true
+      },
+      "source_url": "https://github.com/MiroAtDavid/kejtu-packages/tree/08d767ce062a0e637ab9d908242c78127adb8173/packages/fastmail",
+      "digest": "bf7f54c894f38ccb0e45fa4676069951c53a983ae5e47344a913eb2ca1313fde"
+    },
+    {
+      "id": "superhuman-mail",
+      "title": "Superhuman Mail",
+      "publisher": "Kejtu · Superhuman Mail service",
+      "category": "Mail & calendar",
+      "summary": "Find messages and check your calendar in Superhuman Mail.",
+      "requirements": "Browser sign-in to Superhuman Mail. Needs a Business plan or higher. A managed account may need approval.",
+      "icon": "mail",
+      "repository": "https://github.com/MiroAtDavid/kejtu-packages",
+      "commit": "08d767ce062a0e637ab9d908242c78127adb8173",
+      "path": "packages/superhuman-mail",
+      "license": "MIT",
+      "license_files": [
+        "packages/LICENSE"
+      ],
+      "files": [
+        {
+          "path": "packages/LICENSE",
+          "bytes": 1075,
+          "sha256": "099fd686248deaf88862fbc8af65a178cbcbd022061c50ab7a8c3c94b70ced68",
+          "git_blob": "d851a9221aa4f4beb77a586306677e6474e4ef44",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/superhuman-mail/README.md",
+          "bytes": 511,
+          "sha256": "cb21b4eb4f88de7865fc13301ef4a72d9190f97b34155624e95ed9b977059895",
+          "git_blob": "57069210af59ed7e21ab30cfa27791b534e75969",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/superhuman-mail/mcp.json",
+          "bytes": 212,
+          "sha256": "6c35275d77475587d04adc8305f9658180320ba165ba3b6247810e73f0ee55e7",
+          "git_blob": "b0eef7b869e4946618692226dac7173e4071d13e",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/superhuman-mail/plugin.json",
+          "bytes": 233,
+          "sha256": "e5a35af6290d41727638c214ef78d58ebf053c4e2e87e777197e040254d7f0a8",
+          "git_blob": "46f7726e86a7774fc4355317b0aa0789f2821f1b",
+          "mode": "100644"
+        }
+      ],
+      "bytes": 2031,
+      "package": {
+        "format": "agent-plugins",
+        "name": "kejtu-superhuman-mail",
+        "version": "1.0.0",
+        "description": "Find messages and check your calendar in Superhuman Mail.",
+        "directory": "/catalogue/package",
+        "components": [
+          {
+            "kind": "connection",
+            "name": "superhuman-mail",
+            "url": "https://mcp.mail.superhuman.com/mcp",
+            "description": "Find messages and check your calendar in Superhuman Mail."
+          }
+        ],
+        "unsupported": [],
+        "installable": true
+      },
+      "source_url": "https://github.com/MiroAtDavid/kejtu-packages/tree/08d767ce062a0e637ab9d908242c78127adb8173/packages/superhuman-mail",
+      "digest": "2a2e05a8d229e1a29bbdc6e8aa5dc099dc393fe9fc16cf8c057c2065d2bff279"
+    },
+    {
+      "id": "cal-com",
+      "title": "Cal.com",
+      "publisher": "Kejtu · Cal.com service",
+      "category": "Mail & calendar",
+      "summary": "Check availability and manage bookings in Cal.com.",
+      "requirements": "Browser sign-in to Cal.com. Its account and service limits apply.",
+      "icon": "calendar-days",
+      "repository": "https://github.com/MiroAtDavid/kejtu-packages",
+      "commit": "08d767ce062a0e637ab9d908242c78127adb8173",
+      "path": "packages/cal-com",
+      "license": "MIT",
+      "license_files": [
+        "packages/LICENSE"
+      ],
+      "files": [
+        {
+          "path": "packages/LICENSE",
+          "bytes": 1075,
+          "sha256": "099fd686248deaf88862fbc8af65a178cbcbd022061c50ab7a8c3c94b70ced68",
+          "git_blob": "d851a9221aa4f4beb77a586306677e6474e4ef44",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/cal-com/README.md",
+          "bytes": 369,
+          "sha256": "a45d9461e545e5a6b23979c4f294648508f7faf7beac1108cc9d040641cd73b7",
+          "git_blob": "28e4cff2dbb333ae61f5db359a4b0906876214e1",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/cal-com/mcp.json",
+          "bytes": 185,
+          "sha256": "f533dd20102448af246de2bb402b2428f2bcd19d3a8be898a3405e7cc9160b9a",
+          "git_blob": "8219756d2e06dcc761e403c7ab601cd14995b64c",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/cal-com/plugin.json",
+          "bytes": 218,
+          "sha256": "b414062cab916a84fd6d684f9b3eedd404ab0d3eed5baf7fa50a961e3670d802",
+          "git_blob": "3026a127e1ac26d5a3872e305233af444b8f4ee8",
+          "mode": "100644"
+        }
+      ],
+      "bytes": 1847,
+      "package": {
+        "format": "agent-plugins",
+        "name": "kejtu-cal-com",
+        "version": "1.0.0",
+        "description": "Check availability and manage bookings in Cal.com.",
+        "directory": "/catalogue/package",
+        "components": [
+          {
+            "kind": "connection",
+            "name": "cal-com",
+            "url": "https://mcp.cal.com/mcp",
+            "description": "Check availability and manage bookings in Cal.com."
+          }
+        ],
+        "unsupported": [],
+        "installable": true
+      },
+      "source_url": "https://github.com/MiroAtDavid/kejtu-packages/tree/08d767ce062a0e637ab9d908242c78127adb8173/packages/cal-com",
+      "digest": "2dad1147708ca586f4d81ef5ff09d780903301e391f5777cdfb21d7e5e985932"
+    },
+    {
+      "id": "ticktick",
+      "title": "TickTick",
+      "publisher": "Kejtu · TickTick service",
+      "category": "Work & notes",
+      "summary": "Find, create and organise tasks in TickTick.",
+      "requirements": "Browser sign-in to TickTick. Its account and service limits apply.",
+      "icon": "list-checks",
+      "repository": "https://github.com/MiroAtDavid/kejtu-packages",
+      "commit": "08d767ce062a0e637ab9d908242c78127adb8173",
+      "path": "packages/ticktick",
+      "license": "MIT",
+      "license_files": [
+        "packages/LICENSE"
+      ],
+      "files": [
+        {
+          "path": "packages/LICENSE",
+          "bytes": 1075,
+          "sha256": "099fd686248deaf88862fbc8af65a178cbcbd022061c50ab7a8c3c94b70ced68",
+          "git_blob": "d851a9221aa4f4beb77a586306677e6474e4ef44",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/ticktick/README.md",
+          "bytes": 398,
+          "sha256": "deec129d31c5a42bd3a8f957415ce62396c55c80f68f8c1af6289a87c7bb8347",
+          "git_blob": "86e4fcb392e4a45d26cdc70e09cb40c2851b6404",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/ticktick/mcp.json",
+          "bytes": 181,
+          "sha256": "69975a457ad32e208625582ac41d5bbe7da126d7190eb66977f0d40b26943699",
+          "git_blob": "ea56c141010e8968e738dd8a76b8baf2660ad0da",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/ticktick/plugin.json",
+          "bytes": 213,
+          "sha256": "8383341d973c56f2ccada8386ba10b9f0080c041346656c6b7af6e41f4f4d81c",
+          "git_blob": "eab366481933fdaa1a2312a4cde061f480b7e37a",
+          "mode": "100644"
+        }
+      ],
+      "bytes": 1867,
+      "package": {
+        "format": "agent-plugins",
+        "name": "kejtu-ticktick",
+        "version": "1.0.0",
+        "description": "Find, create and organise tasks in TickTick.",
+        "directory": "/catalogue/package",
+        "components": [
+          {
+            "kind": "connection",
+            "name": "ticktick",
+            "url": "https://mcp.ticktick.com",
+            "description": "Find, create and organise tasks in TickTick."
+          }
+        ],
+        "unsupported": [],
+        "installable": true
+      },
+      "source_url": "https://github.com/MiroAtDavid/kejtu-packages/tree/08d767ce062a0e637ab9d908242c78127adb8173/packages/ticktick",
+      "digest": "e62aa7976d6f4b04215d832a77497f27f585d2bc18c68130aec9ccaf5ae77db6"
+    },
+    {
+      "id": "airtable",
+      "title": "Airtable",
+      "publisher": "Kejtu · Airtable service",
+      "category": "Work & notes",
+      "summary": "Find and update records in your Airtable bases.",
+      "requirements": "Browser sign-in to Airtable. Access depends on the bases you approve and your role in them.",
+      "icon": "database",
+      "repository": "https://github.com/MiroAtDavid/kejtu-packages",
+      "commit": "08d767ce062a0e637ab9d908242c78127adb8173",
+      "path": "packages/airtable",
+      "license": "MIT",
+      "license_files": [
+        "packages/LICENSE"
+      ],
+      "files": [
+        {
+          "path": "packages/LICENSE",
+          "bytes": 1075,
+          "sha256": "099fd686248deaf88862fbc8af65a178cbcbd022061c50ab7a8c3c94b70ced68",
+          "git_blob": "d851a9221aa4f4beb77a586306677e6474e4ef44",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/airtable/README.md",
+          "bytes": 450,
+          "sha256": "005031ba685b25115303cc52264ed77e9c51a61728a59f01dcd0f75c41465eb7",
+          "git_blob": "9793eeddde6cdf6a36a94c4fd519c32d0f404bca",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/airtable/mcp.json",
+          "bytes": 188,
+          "sha256": "2cca77cef0e9649f9b4ffe7259e3daec5855dacd90d8f8b40d89a6b5126d1fc4",
+          "git_blob": "ad993f67be2917ab6ba549a16e1506343c1211d1",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/airtable/plugin.json",
+          "bytes": 216,
+          "sha256": "5c7b11bccdbe54f1ef60f69037730fb09b3e2da97dc2e957bf3d68873e3b4580",
+          "git_blob": "65f7846626ece407b24e171887702f6fdbc204d8",
+          "mode": "100644"
+        }
+      ],
+      "bytes": 1929,
+      "package": {
+        "format": "agent-plugins",
+        "name": "kejtu-airtable",
+        "version": "1.0.0",
+        "description": "Find and update records in your Airtable bases.",
+        "directory": "/catalogue/package",
+        "components": [
+          {
+            "kind": "connection",
+            "name": "airtable",
+            "url": "https://mcp.airtable.com/mcp",
+            "description": "Find and update records in your Airtable bases."
+          }
+        ],
+        "unsupported": [],
+        "installable": true
+      },
+      "source_url": "https://github.com/MiroAtDavid/kejtu-packages/tree/08d767ce062a0e637ab9d908242c78127adb8173/packages/airtable",
+      "digest": "c9899d9f75e9489b3f5cb6203ce3fd001a272dbdd1487c952280fa3fc3fde7a2"
+    },
+    {
+      "id": "atlassian",
+      "title": "Atlassian",
+      "publisher": "Kejtu · Atlassian service",
+      "category": "Work & notes",
+      "summary": "Work with Jira issues and Confluence pages.",
+      "requirements": "Browser sign-in to Atlassian. Your site’s policy can restrict which apps connect.",
+      "icon": "layers",
+      "repository": "https://github.com/MiroAtDavid/kejtu-packages",
+      "commit": "08d767ce062a0e637ab9d908242c78127adb8173",
+      "path": "packages/atlassian",
+      "license": "MIT",
+      "license_files": [
+        "packages/LICENSE"
+      ],
+      "files": [
+        {
+          "path": "packages/LICENSE",
+          "bytes": 1075,
+          "sha256": "099fd686248deaf88862fbc8af65a178cbcbd022061c50ab7a8c3c94b70ced68",
+          "git_blob": "d851a9221aa4f4beb77a586306677e6474e4ef44",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/atlassian/README.md",
+          "bytes": 435,
+          "sha256": "93615b6c0affaa31f96b5198eb615d5e89a672ffc10cdb6b27c20a4cb5a37286",
+          "git_blob": "8615f6d2777d39fb1d43d89a26c6b309d080319b",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/atlassian/mcp.json",
+          "bytes": 189,
+          "sha256": "4075a30b5e6b7f767915bc68c4495df054a6d0b421b3e6af9d9d860e20afc239",
+          "git_blob": "163693da88be4a26d81b3a6a348b638a6d765bbf",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/atlassian/plugin.json",
+          "bytes": 213,
+          "sha256": "3f5d8e96b6c5fcdb69174dead001510c1e94e9badcc1e686f75ee74f78f13059",
+          "git_blob": "9a4ccd54576ac2f30f125673bafaedb021d71147",
+          "mode": "100644"
+        }
+      ],
+      "bytes": 1912,
+      "package": {
+        "format": "agent-plugins",
+        "name": "kejtu-atlassian",
+        "version": "1.0.0",
+        "description": "Work with Jira issues and Confluence pages.",
+        "directory": "/catalogue/package",
+        "components": [
+          {
+            "kind": "connection",
+            "name": "atlassian",
+            "url": "https://mcp.atlassian.com/v2/mcp",
+            "description": "Work with Jira issues and Confluence pages."
+          }
+        ],
+        "unsupported": [],
+        "installable": true
+      },
+      "source_url": "https://github.com/MiroAtDavid/kejtu-packages/tree/08d767ce062a0e637ab9d908242c78127adb8173/packages/atlassian",
+      "digest": "922f2d715ff19aae2923f6460879c85c4befae935749491c28073d2de2d97027"
+    },
+    {
+      "id": "monday",
+      "title": "monday.com",
+      "publisher": "Kejtu · monday.com service",
+      "category": "Work & notes",
+      "summary": "Work with boards and projects in monday.com.",
+      "requirements": "Browser sign-in to monday.com. An account admin may need to approve Kejtu first.",
+      "icon": "panels-top-left",
+      "repository": "https://github.com/MiroAtDavid/kejtu-packages",
+      "commit": "08d767ce062a0e637ab9d908242c78127adb8173",
+      "path": "packages/monday",
+      "license": "MIT",
+      "license_files": [
+        "packages/LICENSE"
+      ],
+      "files": [
+        {
+          "path": "packages/LICENSE",
+          "bytes": 1075,
+          "sha256": "099fd686248deaf88862fbc8af65a178cbcbd022061c50ab7a8c3c94b70ced68",
+          "git_blob": "d851a9221aa4f4beb77a586306677e6474e4ef44",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/monday/README.md",
+          "bytes": 436,
+          "sha256": "1d4b3fad90bfc1ad43a8ed2f1d244bccbd5db01b72adea430c0d1873b2ec0c92",
+          "git_blob": "1fd8bf20c3ec52ca91bc10fb0967566fa7f343d4",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/monday/mcp.json",
+          "bytes": 181,
+          "sha256": "2d2ea1c10a574bf47d4af39e3c63db013a70d3e21d17163df004e325822c3fec",
+          "git_blob": "5132c608b554bb12c56b98469eddd2aea6c4440e",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/monday/plugin.json",
+          "bytes": 211,
+          "sha256": "09e7987be3681a07efca0cc964328fedbc58068b9b1fbf74145f55753b5bebe6",
+          "git_blob": "782b16fbd20e4e131e0026631e82d9aa149a4ca5",
+          "mode": "100644"
+        }
+      ],
+      "bytes": 1903,
+      "package": {
+        "format": "agent-plugins",
+        "name": "kejtu-monday",
+        "version": "1.0.0",
+        "description": "Work with boards and projects in monday.com.",
+        "directory": "/catalogue/package",
+        "components": [
+          {
+            "kind": "connection",
+            "name": "monday",
+            "url": "https://mcp.monday.com/mcp",
+            "description": "Work with boards and projects in monday.com."
+          }
+        ],
+        "unsupported": [],
+        "installable": true
+      },
+      "source_url": "https://github.com/MiroAtDavid/kejtu-packages/tree/08d767ce062a0e637ab9d908242c78127adb8173/packages/monday",
+      "digest": "15a087db0dfe073fe47f24beb0a90de47afd827337b419b7b33447356c11a6da"
+    },
+    {
+      "id": "clickup",
+      "title": "ClickUp",
+      "publisher": "Kejtu · ClickUp service",
+      "category": "Work & notes",
+      "summary": "Find and manage tasks and documents in ClickUp.",
+      "requirements": "Browser sign-in to ClickUp. Its account and service limits apply.",
+      "icon": "list-checks",
+      "repository": "https://github.com/MiroAtDavid/kejtu-packages",
+      "commit": "08d767ce062a0e637ab9d908242c78127adb8173",
+      "path": "packages/clickup",
+      "license": "MIT",
+      "license_files": [
+        "packages/LICENSE"
+      ],
+      "files": [
+        {
+          "path": "packages/LICENSE",
+          "bytes": 1075,
+          "sha256": "099fd686248deaf88862fbc8af65a178cbcbd022061c50ab7a8c3c94b70ced68",
+          "git_blob": "d851a9221aa4f4beb77a586306677e6474e4ef44",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/clickup/README.md",
+          "bytes": 423,
+          "sha256": "c8de55ac222d8ed53a74b6c779fa12710bc0b031e0abb53c412b424d1baa4aff",
+          "git_blob": "516a38e4cbd9d59f500cb0797423c4197e44b60f",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/clickup/mcp.json",
+          "bytes": 186,
+          "sha256": "4b7f31a720c12bcbbc90f0a2f78c15f00ce79822f358ab54bebe90c3a348a323",
+          "git_blob": "2a6d4834acf5079c13682ab4f37d5e4d7e33c68f",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/clickup/plugin.json",
+          "bytes": 215,
+          "sha256": "3a10e4a7f361323bb213cb3bab1a3b67fe70c2699c8f165b58bd915a7d269d86",
+          "git_blob": "33a8e3829dd58ff0ced15f87df331712fd21148a",
+          "mode": "100644"
+        }
+      ],
+      "bytes": 1899,
+      "package": {
+        "format": "agent-plugins",
+        "name": "kejtu-clickup",
+        "version": "1.0.0",
+        "description": "Find and manage tasks and documents in ClickUp.",
+        "directory": "/catalogue/package",
+        "components": [
+          {
+            "kind": "connection",
+            "name": "clickup",
+            "url": "https://mcp.clickup.com/mcp",
+            "description": "Find and manage tasks and documents in ClickUp."
+          }
+        ],
+        "unsupported": [],
+        "installable": true
+      },
+      "source_url": "https://github.com/MiroAtDavid/kejtu-packages/tree/08d767ce062a0e637ab9d908242c78127adb8173/packages/clickup",
+      "digest": "615ffcf525889bc8fcc25abd74fa5eccfb8ae4d5c076ddc400e0ea3385a970b1"
+    },
+    {
+      "id": "typeform",
+      "title": "Typeform",
+      "publisher": "Kejtu · Typeform service",
+      "category": "Work & notes",
+      "summary": "Create forms and read their responses in Typeform.",
+      "requirements": "Browser sign-in to Typeform. Accounts in its EU data centre use a separate address, added by hand in Connections.",
+      "icon": "messages-square",
+      "repository": "https://github.com/MiroAtDavid/kejtu-packages",
+      "commit": "08d767ce062a0e637ab9d908242c78127adb8173",
+      "path": "packages/typeform",
+      "license": "MIT",
+      "license_files": [
+        "packages/LICENSE"
+      ],
+      "files": [
+        {
+          "path": "packages/LICENSE",
+          "bytes": 1075,
+          "sha256": "099fd686248deaf88862fbc8af65a178cbcbd022061c50ab7a8c3c94b70ced68",
+          "git_blob": "d851a9221aa4f4beb77a586306677e6474e4ef44",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/typeform/README.md",
+          "bytes": 512,
+          "sha256": "2264f37fc33bdd28aa9587669217dfe3d62cc1455d05211f3fd83953f4a949b9",
+          "git_blob": "dbf3aeddcec5a35d1b66dcbb0abbd35c941aaa17",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/typeform/mcp.json",
+          "bytes": 191,
+          "sha256": "f50d57ce23525398eb589538ef7d0eebbef06bc2129a004f3fdc843030d1f6b1",
+          "git_blob": "89e64252dee8d7add6dab9bf0f8732ba07ef8677",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/typeform/plugin.json",
+          "bytes": 219,
+          "sha256": "75fca5139522768def11a2d6b7bf3a12a615e459504d732ee2d715690837d353",
+          "git_blob": "0978547278dc753355715e92102849da0c4ee320",
+          "mode": "100644"
+        }
+      ],
+      "bytes": 1997,
+      "package": {
+        "format": "agent-plugins",
+        "name": "kejtu-typeform",
+        "version": "1.0.0",
+        "description": "Create forms and read their responses in Typeform.",
+        "directory": "/catalogue/package",
+        "components": [
+          {
+            "kind": "connection",
+            "name": "typeform",
+            "url": "https://api.typeform.com/mcp",
+            "description": "Create forms and read their responses in Typeform."
+          }
+        ],
+        "unsupported": [],
+        "installable": true
+      },
+      "source_url": "https://github.com/MiroAtDavid/kejtu-packages/tree/08d767ce062a0e637ab9d908242c78127adb8173/packages/typeform",
+      "digest": "ba3dabc04e5acee321d81e8c06e65ab73fc2767ace805f2173e90eabba29a428"
+    },
+    {
+      "id": "otter",
+      "title": "Otter.ai",
+      "publisher": "Kejtu · Otter.ai service",
+      "category": "Work & notes",
+      "summary": "Find meeting transcripts and notes in Otter.ai.",
+      "requirements": "Browser sign-in to Otter.ai. Its account and service limits apply.",
+      "icon": "mic",
+      "repository": "https://github.com/MiroAtDavid/kejtu-packages",
+      "commit": "08d767ce062a0e637ab9d908242c78127adb8173",
+      "path": "packages/otter",
+      "license": "MIT",
+      "license_files": [
+        "packages/LICENSE"
+      ],
+      "files": [
+        {
+          "path": "packages/LICENSE",
+          "bytes": 1075,
+          "sha256": "099fd686248deaf88862fbc8af65a178cbcbd022061c50ab7a8c3c94b70ced68",
+          "git_blob": "d851a9221aa4f4beb77a586306677e6474e4ef44",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/otter/README.md",
+          "bytes": 418,
+          "sha256": "cae75bb4c708eee6eab7957fa25c94167fa2722ce8a4249c0ad098e632239e09",
+          "git_blob": "86747e0309fd7c239a24a597c9b77ad954eda5a3",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/otter/mcp.json",
+          "bytes": 181,
+          "sha256": "6f461a00a0263163df1cd54ea949486f279092143286a1dc1ac8cc3c429b330c",
+          "git_blob": "56501ff7efcf5775bb0dd7ef1a740af8255ce998",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/otter/plugin.json",
+          "bytes": 213,
+          "sha256": "066645d71d7ab25c5e6d07ed98ecb90d03d291511d6d28dd4b050a3db7029670",
+          "git_blob": "8b4a43b9a2d571bba62853e9689287a9129af22a",
+          "mode": "100644"
+        }
+      ],
+      "bytes": 1887,
+      "package": {
+        "format": "agent-plugins",
+        "name": "kejtu-otter",
+        "version": "1.0.0",
+        "description": "Find meeting transcripts and notes in Otter.ai.",
+        "directory": "/catalogue/package",
+        "components": [
+          {
+            "kind": "connection",
+            "name": "otter",
+            "url": "https://mcp.otter.ai/mcp",
+            "description": "Find meeting transcripts and notes in Otter.ai."
+          }
+        ],
+        "unsupported": [],
+        "installable": true
+      },
+      "source_url": "https://github.com/MiroAtDavid/kejtu-packages/tree/08d767ce062a0e637ab9d908242c78127adb8173/packages/otter",
+      "digest": "6e13793cf172383f7e71f1a0a10d4de2915635d04cc5c58d6a15db2346e6e4f1"
+    },
+    {
+      "id": "fireflies",
+      "title": "Fireflies.ai",
+      "publisher": "Kejtu · Fireflies.ai service",
+      "category": "Work & notes",
+      "summary": "Search meeting notes, transcripts and decisions in Fireflies.ai.",
+      "requirements": "Browser sign-in to Fireflies.ai. Its account and service limits apply.",
+      "icon": "mic",
+      "repository": "https://github.com/MiroAtDavid/kejtu-packages",
+      "commit": "08d767ce062a0e637ab9d908242c78127adb8173",
+      "path": "packages/fireflies",
+      "license": "MIT",
+      "license_files": [
+        "packages/LICENSE"
+      ],
+      "files": [
+        {
+          "path": "packages/LICENSE",
+          "bytes": 1075,
+          "sha256": "099fd686248deaf88862fbc8af65a178cbcbd022061c50ab7a8c3c94b70ced68",
+          "git_blob": "d851a9221aa4f4beb77a586306677e6474e4ef44",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/fireflies/README.md",
+          "bytes": 492,
+          "sha256": "0dd1fd8d6e63ca8e42efd1332a7761695818bcfddef218b770a60d7b1f8ed5bb",
+          "git_blob": "736894036075e8cbab1f3f895e4ad660b0b05cfd",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/fireflies/mcp.json",
+          "bytes": 206,
+          "sha256": "0722562d7a03f3033a3737c21501671626294c8515ad2659da43d15b07dcdcfc",
+          "git_blob": "c474e996890c591f2638a7616cf0f7fb332add07",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/fireflies/plugin.json",
+          "bytes": 234,
+          "sha256": "3783ff1cfbc9539e603324e77221891152e817851c2cce6caa7043d759313632",
+          "git_blob": "e8b3cc45ce8a66237feaf914dc1e66f18d4ac140",
+          "mode": "100644"
+        }
+      ],
+      "bytes": 2007,
+      "package": {
+        "format": "agent-plugins",
+        "name": "kejtu-fireflies",
+        "version": "1.0.0",
+        "description": "Search meeting notes, transcripts and decisions in Fireflies.ai.",
+        "directory": "/catalogue/package",
+        "components": [
+          {
+            "kind": "connection",
+            "name": "fireflies",
+            "url": "https://api.fireflies.ai/mcp",
+            "description": "Search meeting notes, transcripts and decisions in Fireflies.ai."
+          }
+        ],
+        "unsupported": [],
+        "installable": true
+      },
+      "source_url": "https://github.com/MiroAtDavid/kejtu-packages/tree/08d767ce062a0e637ab9d908242c78127adb8173/packages/fireflies",
+      "digest": "1d101f2e3b99fe4ae3888c32bbee2b3edd4372aeca9b98908b5fb9b36621d494"
+    },
+    {
+      "id": "raindrop",
+      "title": "Raindrop.io",
+      "publisher": "Kejtu · Raindrop.io service",
+      "category": "Research & learning",
+      "summary": "Search and organise your Raindrop.io bookmarks.",
+      "requirements": "Browser sign-in to Raindrop.io. Needs a Pro plan. The service is in beta.",
+      "icon": "bookmark",
+      "repository": "https://github.com/MiroAtDavid/kejtu-packages",
+      "commit": "08d767ce062a0e637ab9d908242c78127adb8173",
+      "path": "packages/raindrop",
+      "license": "MIT",
+      "license_files": [
+        "packages/LICENSE"
+      ],
+      "files": [
+        {
+          "path": "packages/LICENSE",
+          "bytes": 1075,
+          "sha256": "099fd686248deaf88862fbc8af65a178cbcbd022061c50ab7a8c3c94b70ced68",
+          "git_blob": "d851a9221aa4f4beb77a586306677e6474e4ef44",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/raindrop/README.md",
+          "bytes": 403,
+          "sha256": "dd87130b2a806769927d17c2fb3e18e2eec7d9d782764b270679ee19ef9a1ec5",
+          "git_blob": "883fc8abca1a795821f68b66d4f1fc4a69be9a2b",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/raindrop/mcp.json",
+          "bytes": 198,
+          "sha256": "85045856d925f5cf1e0f4f2ae2d11d6ec522a18a76e4bc76ec6d4d135e2fb003",
+          "git_blob": "96ec1b9d945df8a8a35b26db2cc89689480f6d00",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/raindrop/plugin.json",
+          "bytes": 216,
+          "sha256": "81ceca14013677e7f143ecf9d0323c1c581d91195e60eb4e3e24fb129081b77c",
+          "git_blob": "db31123e750ae6670ce10357ef7392dbc73f6256",
+          "mode": "100644"
+        }
+      ],
+      "bytes": 1892,
+      "package": {
+        "format": "agent-plugins",
+        "name": "kejtu-raindrop",
+        "version": "1.0.0",
+        "description": "Search and organise your Raindrop.io bookmarks.",
+        "directory": "/catalogue/package",
+        "components": [
+          {
+            "kind": "connection",
+            "name": "raindrop",
+            "url": "https://api.raindrop.io/rest/v2/ai/mcp",
+            "description": "Search and organise your Raindrop.io bookmarks."
+          }
+        ],
+        "unsupported": [],
+        "installable": true
+      },
+      "source_url": "https://github.com/MiroAtDavid/kejtu-packages/tree/08d767ce062a0e637ab9d908242c78127adb8173/packages/raindrop",
+      "digest": "946c0321f11cac9e3a4673f7e80929355147026931b9292f1342f4597ff1d49e"
+    },
+    {
+      "id": "readwise",
+      "title": "Readwise & Reader",
+      "publisher": "Kejtu · Readwise service",
+      "category": "Research & learning",
+      "summary": "Bring your saved articles and highlights into research.",
+      "requirements": "Browser sign-in to Readwise. Its account and service limits apply.",
+      "icon": "book-open",
+      "repository": "https://github.com/MiroAtDavid/kejtu-packages",
+      "commit": "08d767ce062a0e637ab9d908242c78127adb8173",
+      "path": "packages/readwise",
+      "license": "MIT",
+      "license_files": [
+        "packages/LICENSE"
+      ],
+      "files": [
+        {
+          "path": "packages/LICENSE",
+          "bytes": 1075,
+          "sha256": "099fd686248deaf88862fbc8af65a178cbcbd022061c50ab7a8c3c94b70ced68",
+          "git_blob": "d851a9221aa4f4beb77a586306677e6474e4ef44",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/readwise/README.md",
+          "bytes": 398,
+          "sha256": "b3876cd72ca55b47d081d5628d1edd316ef98eb359f5dbe6c2ea7b48d5768f08",
+          "git_blob": "38dce7dbdbd9e37d10e1b15dcaaf813466a306b5",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/readwise/mcp.json",
+          "bytes": 196,
+          "sha256": "263bd96c6b74e112a7ee2b6e4fac714c0727f7bfe43d0f4b592967f0473d05f0",
+          "git_blob": "610a32adde17f99434009e198e22d9cd1c704329",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/readwise/plugin.json",
+          "bytes": 224,
+          "sha256": "c4d4525e987378d464fb298627c0898d514b1b858d2381b89d040334f82c43b1",
+          "git_blob": "9137ac89849a53d1d4f1e52e2bac13c9d2ac642f",
+          "mode": "100644"
+        }
+      ],
+      "bytes": 1893,
+      "package": {
+        "format": "agent-plugins",
+        "name": "kejtu-readwise",
+        "version": "1.0.0",
+        "description": "Bring your saved articles and highlights into research.",
+        "directory": "/catalogue/package",
+        "components": [
+          {
+            "kind": "connection",
+            "name": "readwise",
+            "url": "https://mcp2.readwise.io/mcp",
+            "description": "Bring your saved articles and highlights into research."
+          }
+        ],
+        "unsupported": [],
+        "installable": true
+      },
+      "source_url": "https://github.com/MiroAtDavid/kejtu-packages/tree/08d767ce062a0e637ab9d908242c78127adb8173/packages/readwise",
+      "digest": "2b70b9246af9512a71313b5523db367224f24daccff83db706110d24ea9e6983"
+    },
+    {
+      "id": "consensus",
+      "title": "Consensus",
+      "publisher": "Kejtu · Consensus service",
+      "category": "Research & learning",
+      "summary": "Search research papers by question or topic.",
+      "requirements": "Browser sign-in to Consensus, with a guest option. Guest and free accounts have different limits.",
+      "icon": "newspaper",
+      "repository": "https://github.com/MiroAtDavid/kejtu-packages",
+      "commit": "08d767ce062a0e637ab9d908242c78127adb8173",
+      "path": "packages/consensus",
+      "license": "MIT",
+      "license_files": [
+        "packages/LICENSE"
+      ],
+      "files": [
+        {
+          "path": "packages/LICENSE",
+          "bytes": 1075,
+          "sha256": "099fd686248deaf88862fbc8af65a178cbcbd022061c50ab7a8c3c94b70ced68",
+          "git_blob": "d851a9221aa4f4beb77a586306677e6474e4ef44",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/consensus/README.md",
+          "bytes": 419,
+          "sha256": "2eca8261996b723b847b2679f25efdbb4c2871a8c04e7cce2bdd98614da673ca",
+          "git_blob": "9308b1004c0672b37c91fab70d154fc6e885d654",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/consensus/mcp.json",
+          "bytes": 187,
+          "sha256": "778049011ab40551bd41be41f1838fc9318c5e152a7b951b1854af46bb0e8611",
+          "git_blob": "f8249210d68f88f7cbdf6b2807e442cbec7996a2",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/consensus/plugin.json",
+          "bytes": 214,
+          "sha256": "a95ef3339daaa478433a8e8cc9da94b13f8147e9889084a3c2628bcb060b82dd",
+          "git_blob": "b7cb246eedadd2d85818a3860851cf33ddbc758a",
+          "mode": "100644"
+        }
+      ],
+      "bytes": 1895,
+      "package": {
+        "format": "agent-plugins",
+        "name": "kejtu-consensus",
+        "version": "1.0.0",
+        "description": "Search research papers by question or topic.",
+        "directory": "/catalogue/package",
+        "components": [
+          {
+            "kind": "connection",
+            "name": "consensus",
+            "url": "https://mcp.consensus.app/mcp",
+            "description": "Search research papers by question or topic."
+          }
+        ],
+        "unsupported": [],
+        "installable": true
+      },
+      "source_url": "https://github.com/MiroAtDavid/kejtu-packages/tree/08d767ce062a0e637ab9d908242c78127adb8173/packages/consensus",
+      "digest": "82343647948a26f7d128d4b9d8d582bd029a45fdb3844bad3d274e431f640316"
+    },
+    {
+      "id": "scite",
+      "title": "Scite",
+      "publisher": "Kejtu · Scite service",
+      "category": "Research & learning",
+      "summary": "Check citations and find evidence for or against a claim.",
+      "requirements": "Browser sign-in to Scite. Needs a paid plan or a trial.",
+      "icon": "newspaper",
+      "repository": "https://github.com/MiroAtDavid/kejtu-packages",
+      "commit": "08d767ce062a0e637ab9d908242c78127adb8173",
+      "path": "packages/scite",
+      "license": "MIT",
+      "license_files": [
+        "packages/LICENSE"
+      ],
+      "files": [
+        {
+          "path": "packages/LICENSE",
+          "bytes": 1075,
+          "sha256": "099fd686248deaf88862fbc8af65a178cbcbd022061c50ab7a8c3c94b70ced68",
+          "git_blob": "d851a9221aa4f4beb77a586306677e6474e4ef44",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/scite/README.md",
+          "bytes": 354,
+          "sha256": "510bf96dd142811f4f3f845b061ffab453655c542ba8e30c34852bcc2391a3e6",
+          "git_blob": "9675ad8809331d641fbeab113e203d61a402557a",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/scite/mcp.json",
+          "bytes": 191,
+          "sha256": "9d4c667123fb0364dc8b7ac90d0cc02018037c57897f50d6503778bb78da2a02",
+          "git_blob": "ee65aafd7a9ee36ce8d53827491d0e65cd9895d9",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/scite/plugin.json",
+          "bytes": 223,
+          "sha256": "d80c0dd13cf8a82ad155084a3166ca15e0a8aa6f0f96a7aa264c4acadc7edc51",
+          "git_blob": "4a45fb4ae6ae61bdfe359b393a40894f11636de2",
+          "mode": "100644"
+        }
+      ],
+      "bytes": 1843,
+      "package": {
+        "format": "agent-plugins",
+        "name": "kejtu-scite",
+        "version": "1.0.0",
+        "description": "Check citations and find evidence for or against a claim.",
+        "directory": "/catalogue/package",
+        "components": [
+          {
+            "kind": "connection",
+            "name": "scite",
+            "url": "https://api.scite.ai/mcp",
+            "description": "Check citations and find evidence for or against a claim."
+          }
+        ],
+        "unsupported": [],
+        "installable": true
+      },
+      "source_url": "https://github.com/MiroAtDavid/kejtu-packages/tree/08d767ce062a0e637ab9d908242c78127adb8173/packages/scite",
+      "digest": "d6b481baa80fd482fff7e8f2eac1b829d91b692f9c7cd7b0a115e9dad4c13af0"
+    },
+    {
+      "id": "lucid",
+      "title": "Lucid",
+      "publisher": "Kejtu · Lucid service",
+      "category": "Design & writing",
+      "summary": "Search and view your Lucid diagrams.",
+      "requirements": "Browser sign-in to Lucid. Uses the read-only address, so diagrams cannot be edited here.",
+      "icon": "route",
+      "repository": "https://github.com/MiroAtDavid/kejtu-packages",
+      "commit": "08d767ce062a0e637ab9d908242c78127adb8173",
+      "path": "packages/lucid",
+      "license": "MIT",
+      "license_files": [
+        "packages/LICENSE"
+      ],
+      "files": [
+        {
+          "path": "packages/LICENSE",
+          "bytes": 1075,
+          "sha256": "099fd686248deaf88862fbc8af65a178cbcbd022061c50ab7a8c3c94b70ced68",
+          "git_blob": "d851a9221aa4f4beb77a586306677e6474e4ef44",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/lucid/README.md",
+          "bytes": 457,
+          "sha256": "684c5745b1e046eab65fd424e0b0d926899a3f3bf079f76fa00e2b7cbe336067",
+          "git_blob": "a5d130f24af8fb898c2984734c12a3f915ae4a01",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/lucid/mcp.json",
+          "bytes": 180,
+          "sha256": "c66aa899190c9bb2de722f281c24a9eb2776a82114bc656c18f1fbee5462d98c",
+          "git_blob": "738c91500c7884a3d5868c091a566b3da8a0bfc0",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/lucid/plugin.json",
+          "bytes": 202,
+          "sha256": "90608669d0896597194680c87a114f2fa6afce3a2ed31f702189a326ce97b004",
+          "git_blob": "1ced48a775a9a41c81f62eae09593bdfc9acfbda",
+          "mode": "100644"
+        }
+      ],
+      "bytes": 1914,
+      "package": {
+        "format": "agent-plugins",
+        "name": "kejtu-lucid",
+        "version": "1.0.0",
+        "description": "Search and view your Lucid diagrams.",
+        "directory": "/catalogue/package",
+        "components": [
+          {
+            "kind": "connection",
+            "name": "lucid",
+            "url": "https://mcp.lucid.app/mcp/readonly",
+            "description": "Search and view your Lucid diagrams."
+          }
+        ],
+        "unsupported": [],
+        "installable": true
+      },
+      "source_url": "https://github.com/MiroAtDavid/kejtu-packages/tree/08d767ce062a0e637ab9d908242c78127adb8173/packages/lucid",
+      "digest": "7d3e7dde31b2c0e0520f2efb988371ebf84c62d7e1593a1f9c778210f4216753"
+    },
+    {
+      "id": "descript",
+      "title": "Descript",
+      "publisher": "Kejtu · Descript service",
+      "category": "Design & writing",
+      "summary": "Work with transcripts and video projects in Descript.",
+      "requirements": "Browser sign-in to Descript. Its usage costs and account limits apply.",
+      "icon": "clapperboard",
+      "repository": "https://github.com/MiroAtDavid/kejtu-packages",
+      "commit": "08d767ce062a0e637ab9d908242c78127adb8173",
+      "path": "packages/descript",
+      "license": "MIT",
+      "license_files": [
+        "packages/LICENSE"
+      ],
+      "files": [
+        {
+          "path": "packages/LICENSE",
+          "bytes": 1075,
+          "sha256": "099fd686248deaf88862fbc8af65a178cbcbd022061c50ab7a8c3c94b70ced68",
+          "git_blob": "d851a9221aa4f4beb77a586306677e6474e4ef44",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/descript/README.md",
+          "bytes": 385,
+          "sha256": "b6c848f35fe2d7a056eda8df48591c421de953d595281a95fca1cd9ad13ce454",
+          "git_blob": "b47cdd9f2878bb376fe987178f312f63864f5a47",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/descript/mcp.json",
+          "bytes": 197,
+          "sha256": "052072289b8cae1f155751900ac0404d4f5afd92881201c0c3443fe0b742d3e7",
+          "git_blob": "e2db2e5b6dbacbd3a68a679ea710d479294c49f0",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/descript/plugin.json",
+          "bytes": 222,
+          "sha256": "baa98acd919266921bf7ae5da1c1c4cc180b7b3c6ab4b35fd5a1c25526cd2d64",
+          "git_blob": "8052c608716393573e96f0336152cdfa24d5042d",
+          "mode": "100644"
+        }
+      ],
+      "bytes": 1879,
+      "package": {
+        "format": "agent-plugins",
+        "name": "kejtu-descript",
+        "version": "1.0.0",
+        "description": "Work with transcripts and video projects in Descript.",
+        "directory": "/catalogue/package",
+        "components": [
+          {
+            "kind": "connection",
+            "name": "descript",
+            "url": "https://api.descript.com/v2/mcp",
+            "description": "Work with transcripts and video projects in Descript."
+          }
+        ],
+        "unsupported": [],
+        "installable": true
+      },
+      "source_url": "https://github.com/MiroAtDavid/kejtu-packages/tree/08d767ce062a0e637ab9d908242c78127adb8173/packages/descript",
+      "digest": "808b44fc9226d40438865585ab2027b67c9631e95fb94dfae7d6e795f415de0a"
+    },
+    {
+      "id": "mapbox",
+      "title": "Mapbox",
+      "publisher": "Kejtu · Mapbox service",
+      "category": "Travel & shopping",
+      "summary": "Find places, get directions and compare routes.",
+      "requirements": "Browser sign-in to Mapbox. Its usage terms and account limits apply.",
+      "icon": "map-pin",
+      "repository": "https://github.com/MiroAtDavid/kejtu-packages",
+      "commit": "08d767ce062a0e637ab9d908242c78127adb8173",
+      "path": "packages/mapbox",
+      "license": "MIT",
+      "license_files": [
+        "packages/LICENSE"
+      ],
+      "files": [
+        {
+          "path": "packages/LICENSE",
+          "bytes": 1075,
+          "sha256": "099fd686248deaf88862fbc8af65a178cbcbd022061c50ab7a8c3c94b70ced68",
+          "git_blob": "d851a9221aa4f4beb77a586306677e6474e4ef44",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/mapbox/README.md",
+          "bytes": 400,
+          "sha256": "dd88f6118c261b3567dc44755a9bb7e0a9247cb19e04bd004e04aa0ab889104d",
+          "git_blob": "26d8dcd750a5ef468c3b30ac1f87822e6f1cd894",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/mapbox/mcp.json",
+          "bytes": 184,
+          "sha256": "5358ed54c5c19c126e4aa656a800217e968db851060c23663d067e9c1bfd2541",
+          "git_blob": "6b498b2fb6aefa43c6e74912b1c6410dff1399e4",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/mapbox/plugin.json",
+          "bytes": 214,
+          "sha256": "c002a2631372f8efc049f64c1af9db515d35112d83f4bf9fe3337ffd7c077a84",
+          "git_blob": "9a7d014b271fb41b90f5e7a3cc2c764b5d9600d7",
+          "mode": "100644"
+        }
+      ],
+      "bytes": 1873,
+      "package": {
+        "format": "agent-plugins",
+        "name": "kejtu-mapbox",
+        "version": "1.0.0",
+        "description": "Find places, get directions and compare routes.",
+        "directory": "/catalogue/package",
+        "components": [
+          {
+            "kind": "connection",
+            "name": "mapbox",
+            "url": "https://mcp.mapbox.com/mcp",
+            "description": "Find places, get directions and compare routes."
+          }
+        ],
+        "unsupported": [],
+        "installable": true
+      },
+      "source_url": "https://github.com/MiroAtDavid/kejtu-packages/tree/08d767ce062a0e637ab9d908242c78127adb8173/packages/mapbox",
+      "digest": "2725464b382df0026b12d3cfa5af01f892655b848c434281a04889e6924e8572"
+    },
+    {
+      "id": "travel-code",
+      "title": "Travel Code",
+      "publisher": "Kejtu · Travel Code service",
+      "category": "Travel & shopping",
+      "summary": "Search flights and hotels and manage business trips.",
+      "requirements": "Browser sign-in to Travel Code, a business travel platform. Your account’s role decides what you can book.",
+      "icon": "briefcase",
+      "repository": "https://github.com/MiroAtDavid/kejtu-packages",
+      "commit": "08d767ce062a0e637ab9d908242c78127adb8173",
+      "path": "packages/travel-code",
+      "license": "MIT",
+      "license_files": [
+        "packages/LICENSE"
+      ],
+      "files": [
+        {
+          "path": "packages/LICENSE",
+          "bytes": 1075,
+          "sha256": "099fd686248deaf88862fbc8af65a178cbcbd022061c50ab7a8c3c94b70ced68",
+          "git_blob": "d851a9221aa4f4beb77a586306677e6474e4ef44",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/travel-code/README.md",
+          "bytes": 438,
+          "sha256": "eef8b39cea4e890652d058d6e51a741bad8aa1ca8e80f1e83c11be324964f48b",
+          "git_blob": "403234f3eb13a78c506fc00359b0c9f7c7de00df",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/travel-code/mcp.json",
+          "bytes": 199,
+          "sha256": "23a2b6ed0bc5613cd655e10dbd2f3849d3643bef278032110e36dc98c2c91203",
+          "git_blob": "6a5556e088170487267dfcdd0ff387055b9d8d68",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/travel-code/plugin.json",
+          "bytes": 224,
+          "sha256": "97ea7429730dcf7da4b75a3342ccd91e39172834fb08b871038f04009859dff8",
+          "git_blob": "023ceb1f49fbbfb69d827c3814cda633e0b5e262",
+          "mode": "100644"
+        }
+      ],
+      "bytes": 1936,
+      "package": {
+        "format": "agent-plugins",
+        "name": "kejtu-travel-code",
+        "version": "1.0.0",
+        "description": "Search flights and hotels and manage business trips.",
+        "directory": "/catalogue/package",
+        "components": [
+          {
+            "kind": "connection",
+            "name": "travel-code",
+            "url": "https://mcp.travel-code.com/mcp",
+            "description": "Search flights and hotels and manage business trips."
+          }
+        ],
+        "unsupported": [],
+        "installable": true
+      },
+      "source_url": "https://github.com/MiroAtDavid/kejtu-packages/tree/08d767ce062a0e637ab9d908242c78127adb8173/packages/travel-code",
+      "digest": "f49ddbc93b67663ecdbc55b3abcd3bf5a0bda0b4f6c6c91e7aa4ba06c2be037b"
+    },
+    {
+      "id": "stripe",
+      "title": "Stripe",
+      "publisher": "Kejtu · Stripe service",
+      "category": "Work & notes",
+      "summary": "Look up customers, payments and invoices in Stripe.",
+      "requirements": "Browser sign-in to a Stripe merchant account. Its permissions decide what the tools can change.",
+      "icon": "credit-card",
+      "repository": "https://github.com/MiroAtDavid/kejtu-packages",
+      "commit": "08d767ce062a0e637ab9d908242c78127adb8173",
+      "path": "packages/stripe",
+      "license": "MIT",
+      "license_files": [
+        "packages/LICENSE"
+      ],
+      "files": [
+        {
+          "path": "packages/LICENSE",
+          "bytes": 1075,
+          "sha256": "099fd686248deaf88862fbc8af65a178cbcbd022061c50ab7a8c3c94b70ced68",
+          "git_blob": "d851a9221aa4f4beb77a586306677e6474e4ef44",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/stripe/README.md",
+          "bytes": 399,
+          "sha256": "fdc07fc29eb2772d63ef1b4afa16020ad0e1e8711c99c052e0e3dc93475403b5",
+          "git_blob": "cbb997e263828427e0b23c018810d2afcfd7f028",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/stripe/mcp.json",
+          "bytes": 184,
+          "sha256": "f6286bacc4ada35d0a3525af45a61119a60f98191aafdc63434feec375193ca9",
+          "git_blob": "a5482d495df609c4fb044eea8d6cf3492089b294",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/stripe/plugin.json",
+          "bytes": 218,
+          "sha256": "5f834242217b9cf1f22bb5cbf33e206b5797611a3eeaceaa585fc13d7e5d1692",
+          "git_blob": "511fba9c42762df1f8f2b6d4c1933f6ab56ee3ac",
+          "mode": "100644"
+        }
+      ],
+      "bytes": 1876,
+      "package": {
+        "format": "agent-plugins",
+        "name": "kejtu-stripe",
+        "version": "1.0.0",
+        "description": "Look up customers, payments and invoices in Stripe.",
+        "directory": "/catalogue/package",
+        "components": [
+          {
+            "kind": "connection",
+            "name": "stripe",
+            "url": "https://mcp.stripe.com",
+            "description": "Look up customers, payments and invoices in Stripe."
+          }
+        ],
+        "unsupported": [],
+        "installable": true
+      },
+      "source_url": "https://github.com/MiroAtDavid/kejtu-packages/tree/08d767ce062a0e637ab9d908242c78127adb8173/packages/stripe",
+      "digest": "a48216551f82ae3531b7e374a7fecc02d9525e5aaab42fe424d3b039e776311c"
+    },
+    {
+      "id": "vercel",
+      "title": "Vercel",
+      "publisher": "Kejtu · Vercel service",
+      "category": "Work & notes",
+      "summary": "Check projects, deployments and logs in Vercel.",
+      "requirements": "Browser sign-in to Vercel. Its account and service limits apply.",
+      "icon": "rocket",
+      "repository": "https://github.com/MiroAtDavid/kejtu-packages",
+      "commit": "08d767ce062a0e637ab9d908242c78127adb8173",
+      "path": "packages/vercel",
+      "license": "MIT",
+      "license_files": [
+        "packages/LICENSE"
+      ],
+      "files": [
+        {
+          "path": "packages/LICENSE",
+          "bytes": 1075,
+          "sha256": "099fd686248deaf88862fbc8af65a178cbcbd022061c50ab7a8c3c94b70ced68",
+          "git_blob": "d851a9221aa4f4beb77a586306677e6474e4ef44",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/vercel/README.md",
+          "bytes": 375,
+          "sha256": "d0b48b109e841bb2610c0787b871c9190b9bb78885c0d174a371f0470ed9a085",
+          "git_blob": "5fec2f0a4fd92383c0d07de204d9d22c944ee0c4",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/vercel/mcp.json",
+          "bytes": 180,
+          "sha256": "2e81300f150dbd8c7a79616ad2a577f7dffc8d22b23f0d1eec9cc2e623c1bd19",
+          "git_blob": "8ce24e3f160cd4bb21ea25825b55e6a9c97dd29f",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/vercel/plugin.json",
+          "bytes": 214,
+          "sha256": "1a5a0236de8bd611fc4bf96c8a0ffdd0c61c2fbc28dd3c5a06680e9a31ee28ee",
+          "git_blob": "c5f5b40c17155d3b6c59b292ad8f3e275576de24",
+          "mode": "100644"
+        }
+      ],
+      "bytes": 1844,
+      "package": {
+        "format": "agent-plugins",
+        "name": "kejtu-vercel",
+        "version": "1.0.0",
+        "description": "Check projects, deployments and logs in Vercel.",
+        "directory": "/catalogue/package",
+        "components": [
+          {
+            "kind": "connection",
+            "name": "vercel",
+            "url": "https://mcp.vercel.com",
+            "description": "Check projects, deployments and logs in Vercel."
+          }
+        ],
+        "unsupported": [],
+        "installable": true
+      },
+      "source_url": "https://github.com/MiroAtDavid/kejtu-packages/tree/08d767ce062a0e637ab9d908242c78127adb8173/packages/vercel",
+      "digest": "2cfaa410173fb8262281a6b77d0284ab3a31be6b03838a3e95efcf65f836e886"
+    },
+    {
+      "id": "kiwi",
+      "title": "Kiwi.com",
+      "publisher": "Kejtu · Kiwi.com service",
+      "category": "Travel & shopping",
+      "summary": "Search flights by route, date and price.",
+      "requirements": "Works without signing in. You book on Kiwi.com.",
+      "icon": "plane",
+      "repository": "https://github.com/MiroAtDavid/kejtu-packages",
+      "commit": "08d767ce062a0e637ab9d908242c78127adb8173",
+      "path": "packages/kiwi",
+      "license": "MIT",
+      "license_files": [
+        "packages/LICENSE"
+      ],
+      "files": [
+        {
+          "path": "packages/LICENSE",
+          "bytes": 1075,
+          "sha256": "099fd686248deaf88862fbc8af65a178cbcbd022061c50ab7a8c3c94b70ced68",
+          "git_blob": "d851a9221aa4f4beb77a586306677e6474e4ef44",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/kiwi/README.md",
+          "bytes": 369,
+          "sha256": "4ca2802ca6dbee15a3ac9f029118460be3d6028ee5e039df903b22bba97e1e34",
+          "git_blob": "f9ce5dd8ef80da41a1bf546a7292f1103f476f40",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/kiwi/mcp.json",
+          "bytes": 170,
+          "sha256": "5ca94addba70466400c877e260886cf3feb39b5e5454f225a71cea842356cc5c",
+          "git_blob": "27f97a75dcbb4ca0ddc57e7c3b5e3ab8947dbd17",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/kiwi/plugin.json",
+          "bytes": 205,
+          "sha256": "1f817880971ab852db113a9a86593fd99497cb95a6561a122a0f1c0748a85494",
+          "git_blob": "a5a018a29e1856c50924bceb392edc729d538397",
+          "mode": "100644"
+        }
+      ],
+      "bytes": 1819,
+      "package": {
+        "format": "agent-plugins",
+        "name": "kejtu-kiwi",
+        "version": "1.0.0",
+        "description": "Search flights by route, date and price.",
+        "directory": "/catalogue/package",
+        "components": [
+          {
+            "kind": "connection",
+            "name": "kiwi",
+            "url": "https://mcp.kiwi.com/",
+            "description": "Search flights by route, date and price."
+          }
+        ],
+        "unsupported": [],
+        "installable": true
+      },
+      "source_url": "https://github.com/MiroAtDavid/kejtu-packages/tree/08d767ce062a0e637ab9d908242c78127adb8173/packages/kiwi",
+      "digest": "443623ddd71ab35a165269e85996558ec1c196edf5f862e42b25aa61c922cf8b"
+    },
+    {
+      "id": "wego",
+      "title": "Wego",
+      "publisher": "Kejtu · Wego service",
+      "category": "Travel & shopping",
+      "summary": "Compare flights and hotels.",
+      "requirements": "Works without signing in. You book on Wego or with the travel provider.",
+      "icon": "plane",
+      "repository": "https://github.com/MiroAtDavid/kejtu-packages",
+      "commit": "08d767ce062a0e637ab9d908242c78127adb8173",
+      "path": "packages/wego",
+      "license": "MIT",
+      "license_files": [
+        "packages/LICENSE"
+      ],
+      "files": [
+        {
+          "path": "packages/LICENSE",
+          "bytes": 1075,
+          "sha256": "099fd686248deaf88862fbc8af65a178cbcbd022061c50ab7a8c3c94b70ced68",
+          "git_blob": "d851a9221aa4f4beb77a586306677e6474e4ef44",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/wego/README.md",
+          "bytes": 343,
+          "sha256": "3cb7ceacdc497e050f8d8a4c657cb25a5d8994f43a4b6359b8d9623cd9e933f1",
+          "git_blob": "9ba70f8f3d784c9e17a3e17b48134452c72d09ed",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/wego/mcp.json",
+          "bytes": 174,
+          "sha256": "8fd941ff93dcecf131e5ace59d5da7b259cb74d91878c4cc85ca1ea5f980ac3d",
+          "git_blob": "8571f3c0b0fe523fa131c80f60e98e4a72443d0f",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/wego/plugin.json",
+          "bytes": 192,
+          "sha256": "b1b93f3beaef8e2af50dd0f840a5a0d65fab4b7954089a3d63936708261a300d",
+          "git_blob": "67db495d70ad95b344d5637e0a4f60fb354616a1",
+          "mode": "100644"
+        }
+      ],
+      "bytes": 1784,
+      "package": {
+        "format": "agent-plugins",
+        "name": "kejtu-wego",
+        "version": "1.0.0",
+        "description": "Compare flights and hotels.",
+        "directory": "/catalogue/package",
+        "components": [
+          {
+            "kind": "connection",
+            "name": "wego",
+            "url": "https://mcp.wego.com/public-app/v1/mcp",
+            "description": "Compare flights and hotels."
+          }
+        ],
+        "unsupported": [],
+        "installable": true
+      },
+      "source_url": "https://github.com/MiroAtDavid/kejtu-packages/tree/08d767ce062a0e637ab9d908242c78127adb8173/packages/wego",
+      "digest": "5949f6d9c357512717ff962796b94365591cab0ab3b15966adb4ed80a0710a61"
+    },
+    {
+      "id": "ryanair",
+      "title": "Ryanair",
+      "publisher": "Kejtu · Ryanair service",
+      "category": "Travel & shopping",
+      "summary": "Look up the airports and routes Ryanair serves.",
+      "requirements": "Works without signing in. Fares and booking are on Ryanair’s website.",
+      "icon": "plane",
+      "repository": "https://github.com/MiroAtDavid/kejtu-packages",
+      "commit": "08d767ce062a0e637ab9d908242c78127adb8173",
+      "path": "packages/ryanair",
+      "license": "MIT",
+      "license_files": [
+        "packages/LICENSE"
+      ],
+      "files": [
+        {
+          "path": "packages/LICENSE",
+          "bytes": 1075,
+          "sha256": "099fd686248deaf88862fbc8af65a178cbcbd022061c50ab7a8c3c94b70ced68",
+          "git_blob": "d851a9221aa4f4beb77a586306677e6474e4ef44",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/ryanair/README.md",
+          "bytes": 396,
+          "sha256": "a8eedb4d353ab0c7a5c1ea5134f1f1cf18992613806e0a0e6e48292e00c8c150",
+          "git_blob": "5a7e57b3a4fd80ce43fc36418c2f3fe96b8f933d",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/ryanair/mcp.json",
+          "bytes": 206,
+          "sha256": "e65a0ba12df230d8df0790df6a2a5f022a0d692c23f21f585b103aff9b532d07",
+          "git_blob": "dc93a90333307e9a045cf8dc507a57ed7bbba5d3",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/ryanair/plugin.json",
+          "bytes": 215,
+          "sha256": "f2f68be140153beff854e9798478e6308bebeec17738aa109a7dc9ddfb2466e1",
+          "git_blob": "5faf1198a08660943a17365f0d50123fc6a6a3d1",
+          "mode": "100644"
+        }
+      ],
+      "bytes": 1892,
+      "package": {
+        "format": "agent-plugins",
+        "name": "kejtu-ryanair",
+        "version": "1.0.0",
+        "description": "Look up the airports and routes Ryanair serves.",
+        "directory": "/catalogue/package",
+        "components": [
+          {
+            "kind": "connection",
+            "name": "ryanair",
+            "url": "https://services-api.ryanair.com/mcp-server/mcp",
+            "description": "Look up the airports and routes Ryanair serves."
+          }
+        ],
+        "unsupported": [],
+        "installable": true
+      },
+      "source_url": "https://github.com/MiroAtDavid/kejtu-packages/tree/08d767ce062a0e637ab9d908242c78127adb8173/packages/ryanair",
+      "digest": "aac925f3b1d7867b7e289236b0c6e486a44c4207ef98a8c5ca389abed663c884"
+    },
+    {
+      "id": "trivago",
+      "title": "trivago",
+      "publisher": "Kejtu · trivago service",
+      "category": "Travel & shopping",
+      "summary": "Compare hotel and holiday home prices.",
+      "requirements": "Works without signing in. You book with the provider trivago links to.",
+      "icon": "bed-double",
+      "repository": "https://github.com/MiroAtDavid/kejtu-packages",
+      "commit": "08d767ce062a0e637ab9d908242c78127adb8173",
+      "path": "packages/trivago",
+      "license": "MIT",
+      "license_files": [
+        "packages/LICENSE"
+      ],
+      "files": [
+        {
+          "path": "packages/LICENSE",
+          "bytes": 1075,
+          "sha256": "099fd686248deaf88862fbc8af65a178cbcbd022061c50ab7a8c3c94b70ced68",
+          "git_blob": "d851a9221aa4f4beb77a586306677e6474e4ef44",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/trivago/README.md",
+          "bytes": 366,
+          "sha256": "b8ca72efb476a64f61bd60392a69e682329dee946a2309e96549ca11d9bf49cc",
+          "git_blob": "559f2c6e188b5146406e8685a1019af2eb474e71",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/trivago/mcp.json",
+          "bytes": 177,
+          "sha256": "e7d519618f87a824f76a2fa22d406341080692dba51b409414d751f1b1936b17",
+          "git_blob": "26f37c16d66a91c8b270d62e2d0efc30555c7ea5",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/trivago/plugin.json",
+          "bytes": 206,
+          "sha256": "d0b7c7161cb3a24c7df6629e611f2b7dee9367d0faa481311da4f59d089fbe12",
+          "git_blob": "2b93c53a9be601876a7a74cbd8eade9e621efdcb",
+          "mode": "100644"
+        }
+      ],
+      "bytes": 1824,
+      "package": {
+        "format": "agent-plugins",
+        "name": "kejtu-trivago",
+        "version": "1.0.0",
+        "description": "Compare hotel and holiday home prices.",
+        "directory": "/catalogue/package",
+        "components": [
+          {
+            "kind": "connection",
+            "name": "trivago",
+            "url": "https://mcp.trivago.com/mcp",
+            "description": "Compare hotel and holiday home prices."
+          }
+        ],
+        "unsupported": [],
+        "installable": true
+      },
+      "source_url": "https://github.com/MiroAtDavid/kejtu-packages/tree/08d767ce062a0e637ab9d908242c78127adb8173/packages/trivago",
+      "digest": "17d20b52d675719e3d1c8aa5e31b68f2552e012a3b9a9ec4d7666082dac10c6a"
+    },
+    {
+      "id": "viator",
+      "title": "Viator",
+      "publisher": "Kejtu · Viator service",
+      "category": "Travel & shopping",
+      "summary": "Find tours, activities and tickets.",
+      "requirements": "Works without signing in. You book on Viator.",
+      "icon": "ticket",
+      "repository": "https://github.com/MiroAtDavid/kejtu-packages",
+      "commit": "08d767ce062a0e637ab9d908242c78127adb8173",
+      "path": "packages/viator",
+      "license": "MIT",
+      "license_files": [
+        "packages/LICENSE"
+      ],
+      "files": [
+        {
+          "path": "packages/LICENSE",
+          "bytes": 1075,
+          "sha256": "099fd686248deaf88862fbc8af65a178cbcbd022061c50ab7a8c3c94b70ced68",
+          "git_blob": "d851a9221aa4f4beb77a586306677e6474e4ef44",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/viator/README.md",
+          "bytes": 346,
+          "sha256": "b6486b41a7cf3eaba4fadde5633db511e72a23a2534d0fe95892e9de46eed809",
+          "git_blob": "1a3eb694d244aa302c340788a3916a9bb54d5371",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/viator/mcp.json",
+          "bytes": 188,
+          "sha256": "4c5ca9671b385a799f5bebb040c09cf5e1b9fd41b3f4cceaaab2a6b0fad1312c",
+          "git_blob": "e48e4f959970a3baa222cda601da7a05e36f5129",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/viator/plugin.json",
+          "bytes": 202,
+          "sha256": "88fb598f2e3e8eb6f2f1e41e5c9cd8ba131bda28f8f104676a84d0dbfcbdca73",
+          "git_blob": "be5167c19b802612b1300eccd15d0e5d833d08ed",
+          "mode": "100644"
+        }
+      ],
+      "bytes": 1811,
+      "package": {
+        "format": "agent-plugins",
+        "name": "kejtu-viator",
+        "version": "1.0.0",
+        "description": "Find tours, activities and tickets.",
+        "directory": "/catalogue/package",
+        "components": [
+          {
+            "kind": "connection",
+            "name": "viator",
+            "url": "https://exp-app-mcp.prod.ep.viator.com/mcp",
+            "description": "Find tours, activities and tickets."
+          }
+        ],
+        "unsupported": [],
+        "installable": true
+      },
+      "source_url": "https://github.com/MiroAtDavid/kejtu-packages/tree/08d767ce062a0e637ab9d908242c78127adb8173/packages/viator",
+      "digest": "be9d0fe6bd3f49199737d3892bc38c75b1b8cd016bc7b69656ec8045e3d5a845"
+    },
+    {
+      "id": "carjet",
+      "title": "CarJet",
+      "publisher": "Kejtu · CarJet service",
+      "category": "Travel & shopping",
+      "summary": "Compare car hire prices for a place and dates.",
+      "requirements": "Works without signing in. You book on CarJet.",
+      "icon": "car",
+      "repository": "https://github.com/MiroAtDavid/kejtu-packages",
+      "commit": "08d767ce062a0e637ab9d908242c78127adb8173",
+      "path": "packages/carjet",
+      "license": "MIT",
+      "license_files": [
+        "packages/LICENSE"
+      ],
+      "files": [
+        {
+          "path": "packages/LICENSE",
+          "bytes": 1075,
+          "sha256": "099fd686248deaf88862fbc8af65a178cbcbd022061c50ab7a8c3c94b70ced68",
+          "git_blob": "d851a9221aa4f4beb77a586306677e6474e4ef44",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/carjet/README.md",
+          "bytes": 354,
+          "sha256": "5a1e9735634243a0ecf1189225d9b094b7cd15f4e5a06bc8d83971e7c62b4503",
+          "git_blob": "34167611eb3fffe22a87f201b287a5748eff4e7a",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/carjet/mcp.json",
+          "bytes": 187,
+          "sha256": "f431cfeeb46bed0881bab769c558646de7514409e73b5c9e2e547dee9450e4b7",
+          "git_blob": "2928d29f21ce1a085241d45bd2ca3aefc068a58c",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/carjet/plugin.json",
+          "bytes": 213,
+          "sha256": "e6c5f5c9226eb744230285fbe60fbb5f1e579dd952098b2fcc2b55401726281f",
+          "git_blob": "6461470f2d194e18de693dc3fe2f0ac23fce5892",
+          "mode": "100644"
+        }
+      ],
+      "bytes": 1829,
+      "package": {
+        "format": "agent-plugins",
+        "name": "kejtu-carjet",
+        "version": "1.0.0",
+        "description": "Compare car hire prices for a place and dates.",
+        "directory": "/catalogue/package",
+        "components": [
+          {
+            "kind": "connection",
+            "name": "carjet",
+            "url": "https://www.carjet.com/dot/mcp",
+            "description": "Compare car hire prices for a place and dates."
+          }
+        ],
+        "unsupported": [],
+        "installable": true
+      },
+      "source_url": "https://github.com/MiroAtDavid/kejtu-packages/tree/08d767ce062a0e637ab9d908242c78127adb8173/packages/carjet",
+      "digest": "5ea0864950cfc9e995d71b2ef4b8d3299de948ea510eca3100e333794986a8f6"
+    },
+    {
+      "id": "shop",
+      "title": "Shop",
+      "publisher": "Kejtu · Shopify service",
+      "category": "Travel & shopping",
+      "summary": "Search products across online shops.",
+      "requirements": "Product search works without signing in. You buy on the shop’s own site.",
+      "icon": "shopping-bag",
+      "repository": "https://github.com/MiroAtDavid/kejtu-packages",
+      "commit": "08d767ce062a0e637ab9d908242c78127adb8173",
+      "path": "packages/shop",
+      "license": "MIT",
+      "license_files": [
+        "packages/LICENSE"
+      ],
+      "files": [
+        {
+          "path": "packages/LICENSE",
+          "bytes": 1075,
+          "sha256": "099fd686248deaf88862fbc8af65a178cbcbd022061c50ab7a8c3c94b70ced68",
+          "git_blob": "d851a9221aa4f4beb77a586306677e6474e4ef44",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/shop/README.md",
+          "bytes": 377,
+          "sha256": "8b344adf02a6c05cbe2091ccff023d6fc35c3fbad8f4a894cd7a1fb4c75a5318",
+          "git_blob": "adad2c0a1473d4bad12a2914cb84bed2cdc5c4da",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/shop/mcp.json",
+          "bytes": 166,
+          "sha256": "52a9cfd1c8a0a702be524cc1ee84225210948df6c766d84cffd1faae327f26b6",
+          "git_blob": "2d29af96b3698f45893ff9426f3f860178584a05",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/shop/plugin.json",
+          "bytes": 201,
+          "sha256": "04d63f399e3bb619b8e0c4d7bbad8af673544ebcad343f1029a72e317f7d68e8",
+          "git_blob": "e643f4f2fdea344dd39abe8812d86dd33e84af48",
+          "mode": "100644"
+        }
+      ],
+      "bytes": 1819,
+      "package": {
+        "format": "agent-plugins",
+        "name": "kejtu-shop",
+        "version": "1.0.0",
+        "description": "Search products across online shops.",
+        "directory": "/catalogue/package",
+        "components": [
+          {
+            "kind": "connection",
+            "name": "shop",
+            "url": "https://mcp.shop.com/",
+            "description": "Search products across online shops."
+          }
+        ],
+        "unsupported": [],
+        "installable": true
+      },
+      "source_url": "https://github.com/MiroAtDavid/kejtu-packages/tree/08d767ce062a0e637ab9d908242c78127adb8173/packages/shop",
+      "digest": "a60f6a486db4fbdc821ae46cb98b8713eb95fd97c74fe067414c330c00829348"
+    },
+    {
+      "id": "google-workspace",
+      "title": "Google Workspace",
+      "publisher": "Kejtu · Google services",
+      "category": "Work & notes",
+      "summary": "Read Calendar, Gmail, Drive, Docs, Sheets, Slides, Chat, Tasks and Contacts. Choose each service separately.",
+      "requirements": "One Google desktop client for your own account. Approve only the services you want. Managed accounts may have restrictions.",
+      "icon": "layers",
+      "repository": "https://github.com/MiroAtDavid/kejtu-packages",
+      "commit": "794eba86d75eb0c255a6fee585450daaf7f8baa9",
+      "path": "packages/google-workspace",
+      "license": "MIT",
+      "license_files": [
+        "packages/LICENSE"
+      ],
+      "files": [
+        {
+          "path": "packages/LICENSE",
+          "bytes": 1075,
+          "sha256": "099fd686248deaf88862fbc8af65a178cbcbd022061c50ab7a8c3c94b70ced68",
+          "git_blob": "d851a9221aa4f4beb77a586306677e6474e4ef44",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/google-workspace/README.md",
+          "bytes": 1375,
+          "sha256": "975337a6b71196a4c1ada455eddbd94cb7a1926ed5e8fc7fe9aa9e93cd1ff287",
+          "git_blob": "3972dd9d0c0e31be268b654a26bb3d9b0541f0a0",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/google-workspace/mcp.json",
+          "bytes": 1774,
+          "sha256": "fa12c6c6926d28cf57ed0fc04311da7e62b9451320d521fa85b0eab854ada3b8",
+          "git_blob": "c015abb14d2a14cf0d3131098e02d71764eccd79",
+          "mode": "100644"
+        },
+        {
+          "path": "packages/google-workspace/plugin.json",
+          "bytes": 245,
+          "sha256": "054d38a995be5e943ae19848b0e66e0f95ccb95d01e344fde5f98a20735a71be",
+          "git_blob": "f0febba9ba83d7e270d114ea315839732d8228ef",
+          "mode": "100644"
+        }
+      ],
+      "bytes": 4469,
+      "package": {
+        "format": "agent-plugins",
+        "name": "kejtu-google-workspace",
+        "version": "1.0.0",
+        "description": "Connect Google Workspace services individually for read-only access.",
+        "directory": "/catalogue/package",
+        "components": [
+          {
+            "kind": "connection",
+            "name": "google-calendar",
+            "url": "https://calendarmcp.googleapis.com/mcp/v1self",
+            "description": "Calendar. Google grants event access across calendars. Kejtu lists your primary calendar, up to seven days at a time."
+          },
+          {
+            "kind": "connection",
+            "name": "google-gmail",
+            "url": "https://gmailmcp.googleapis.com/mcp/v1self",
+            "description": "Gmail. Search and read messages and threads in your mailbox."
+          },
+          {
+            "kind": "connection",
+            "name": "google-drive",
+            "url": "https://drivemcp.googleapis.com/mcp/v1self",
+            "description": "Drive. Search and read files accessible in Drive, including Docs, Sheets and Slides."
+          },
+          {
+            "kind": "connection",
+            "name": "google-docs",
+            "url": "https://docsmcp.googleapis.com/mcp/v1self",
+            "description": "Docs. Read Google documents by ID."
+          },
+          {
+            "kind": "connection",
+            "name": "google-sheets",
+            "url": "https://sheetsmcp.googleapis.com/mcp/v1self",
+            "description": "Sheets. Read spreadsheets and cell ranges by ID."
+          },
+          {
+            "kind": "connection",
+            "name": "google-slides",
+            "url": "https://slidesmcp.googleapis.com/mcp/v1self",
+            "description": "Slides. Read presentations and individual slides by ID."
+          },
+          {
+            "kind": "connection",
+            "name": "google-chat",
+            "url": "https://chatmcp.googleapis.com/mcp/v1self",
+            "description": "Chat. Find conversations and read messages in your spaces."
+          },
+          {
+            "kind": "connection",
+            "name": "google-tasks",
+            "url": "https://tasksmcp.googleapis.com/mcp/v1self",
+            "description": "Tasks. Read task lists and individual tasks."
+          },
+          {
+            "kind": "connection",
+            "name": "google-contacts",
+            "url": "https://people.googleapis.com/mcp/v1",
+            "description": "Contacts. Search your personal contacts."
+          }
+        ],
+        "unsupported": [],
+        "installable": true
+      },
+      "source_url": "https://github.com/MiroAtDavid/kejtu-packages/tree/794eba86d75eb0c255a6fee585450daaf7f8baa9/packages/google-workspace",
+      "digest": "43ab7514dc8b48d49870bbcc571f7b1e22c42f2b434f63f93ae67e0e37628109"
     }
   ]
 }

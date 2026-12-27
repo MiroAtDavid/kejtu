@@ -35,7 +35,7 @@ Custom browser selections are preserved; setup grants no policy to arbitrary bro
 
 Files, page reading, the temporary browser and document tools are included in
 setup. Page reading and the temporary browser share one Chromium download and run in separate sessions.
-Linux setup also includes Quick Terminal and Terminal Use. Turn on each one separately in
+Linux setup also includes Quick Terminal and Terminal Use, both switched off. Turn on each one separately in
 **Shelf → Installed → Connections**. Quick Terminal uses Kejtu’s Python. Terminal Use
 uses system Node.js 22.12 or newer. The document tools download separately.
 No model weights or API account are included. Your provider may charge for requests.

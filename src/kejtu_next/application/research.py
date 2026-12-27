@@ -125,7 +125,8 @@ class ResearchRun(OperationLoop):
         self.tasks=self.memory=self.notes=None
         if store is not None:
             self.memory=ResearchMemory(store.memory,conversation,ledger) if ledger.with_memory else None
-            self.tasks=TaskSession(store.personal_tasks,conversation.id,ident,ledger) if ledger.with_tasks else None
+            self.tasks=TaskSession(store.personal_tasks,conversation.id,ident,ledger,
+                                   defer_snapshot=True) if ledger.with_tasks else None
             self.research=ResearchSession(store.research,conversation.id,ident,ledger) if ledger.with_tasks else None
             self.people=PeopleSession(store.people,conversation.id,ident,ledger) if ledger.with_people else None
             self.reminders=ReminderSession(store.reminders.model,conversation.id,ident,ledger,job_run_id=ident) if ledger.with_reminders else None

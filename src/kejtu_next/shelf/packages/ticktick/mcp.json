@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "ticktick": {
+      "type": "http",
+      "url": "https://mcp.ticktick.com",
+      "description": "Find, create and organise tasks in TickTick."
+    }
+  }
+}

@@ -1,7 +1,10 @@
 """One browser sign-in owner for remote MCP connections.
 
-Only an explicit Settings action opens authorization. Registration and tokens
-live in the existing connection keyring; settings hold an opaque reference.
+Only an explicit Settings action opens authorization. A service that reads client
+documents knows Kejtu by its public one. Google Workspace uses the user's
+desktop client. Other services use dynamic registration. A saved
+registration stays in use. Client identity and tokens live in the existing
+connection keyring; settings hold an opaque reference.
 Refresh retires the old token durably before sending, as model sign-in does.
 No tool action is replayed after an authentication failure.
 """
@@ -13,8 +16,9 @@ import time
 from urllib.parse import urlencode, urlsplit
 
 from ..authorization import callback_arguments, challenge, joined_io
+from ...core import google_workspace
 from ...core.records import Failure
-from .oauth_http import OAuthHTTP
+from .oauth_http import CLIENT_DOCUMENT, RETURN_PATH, RETURN_PORTS, OAuthHTTP, google_client, google_metadata
 from .secrets import credential_value
 
 
@@ -56,8 +60,14 @@ class RemoteSignIn:
             record = json.loads(raw)
             if record['server'] != row['url'] or record['version'] != 1:
                 raise ValueError
+            if google_workspace.service(row):
+                if record['metadata'] != google_metadata(row['url']):
+                    raise ValueError
+                google_client(record['client'], record['google_secret'])
+            elif 'google_secret' in record:
+                raise ValueError
             return record
-        except (ValueError, KeyError, TypeError):
+        except (ValueError, KeyError, TypeError, Failure):
             raise Failure('mcp_sign_in_required', 'This connection’s saved sign-in is missing or belongs to a different service. Connect the account again.') from None
 
     async def _write(self, row, record):
@@ -75,7 +85,23 @@ class RemoteSignIn:
             raise Failure('mcp_conflict', 'The connection changed during sign-in. Start a new sign-in from its current settings.')
         return value, row
 
-    async def begin(self, name, revision, before_save=lambda: None):
+    async def _google_registration(self, value, row, supplied):
+        # The client is shared only inside this installation. Every service
+        # gets a fresh grant. Never copy a sibling's access or refresh token.
+        saved = google_workspace.registrations(value['servers'], row)
+        if supplied is not None:
+            if saved:
+                raise Failure('mcp_sign_in', 'A desktop client is already in use. Disconnect all Google services before changing it.')
+            client, secret = google_client(*supplied)
+        elif saved:
+            source = await self._read(saved[0])
+            client, secret = source['client'], source['google_secret']
+        else:
+            raise Failure('mcp_sign_in', 'Enter your Google desktop client details first.')
+        return dict(version=1, server=row['url'], client=client, google_secret=secret,
+                    metadata=google_metadata(row['url']), tokens=None)
+
+    async def begin(self, name, revision, before_save=lambda: None, *, google=None):
         async with self.lock, self.host.lock, self.refresh_lock:
             await self._cancel()
             value, row = self.row(name)
@@ -83,13 +109,21 @@ class RemoteSignIn:
                 raise Failure('mcp_conflict', 'Connections changed. Refresh before signing in.')
             if row.get('headers') or row.get('secrets'):
                 raise Failure('mcp_sign_in', 'This connection already uses manually configured headers. Add a separate connection for browser sign-in.')
+            workspace = google_workspace.service(row)
+            if google is not None and not workspace:
+                raise Failure('mcp_sign_in', 'Choose a Google Workspace service from the Shelf.')
             self.host._keyring()
             # Verify keyring availability before creating a remote registration.
             # Only this explicit user action may initiate account setup.
             await self.host.secrets.usable(secrets.token_hex(16))
             old = row.get('oauth', {}).get('secret')
             record = None
-            if old:
+            if workspace:
+                record = await self._google_registration(value, row, google)
+                before_save()
+                if self.row(name)[0]['revision'] != revision:
+                    raise Failure('mcp_conflict', 'Connections changed during Google setup.')
+            elif old:
                 try:
                     record = await self._read(row)
                 except Failure as error:
@@ -97,16 +131,18 @@ class RemoteSignIn:
                         raise
                     # Restored settings intentionally have no portable keyring data.
                     # Explicit reconnection can register this computer again.
-            port = urlsplit(record['redirect']).port if record else 0
+            if (not workspace and record and not record['tokens'] and not row['oauth']['connected']
+                    and 'client_document' not in record['metadata']):
+                # Registered before Kejtu had a client document and never signed in:
+                # the service may be one that turns such registrations away.
+                record = None
             try:
-                self.server = await asyncio.start_server(self._callback, '127.0.0.1', port, limit=12288)
-            except OSError:
-                raise Failure('mcp_sign_in', 'The local sign-in return address is busy. Close the other sign-in and try again.') from None
-            redirect = f'http://127.0.0.1:{self.server.sockets[0].getsockname()[1]}/auth/callback'
-            try:
+                metadata = record['metadata'] if record else await joined_io(self.http.discover, row['url'])
+                document = metadata.get('client_document', False)
+                port = urlsplit(record['redirect']).port if record and not workspace else 0
+                redirect = await self._listen(RETURN_PORTS if document else (port,))
                 if record is None:
-                    metadata = await joined_io(self.http.discover, row['url'])
-                    client = await joined_io(self.http.register, metadata, redirect)
+                    client = CLIENT_DOCUMENT if document else await joined_io(self.http.register, metadata, redirect)
                     record = dict(version=1, server=row['url'], metadata=metadata,
                                   client=client, redirect=redirect, tokens=None)
                     # Keep this registration across cancellation, reopen and reauthorization.
@@ -126,10 +162,17 @@ class RemoteSignIn:
                         raise
                     if old:
                         await self.host._forget_unreferenced([old])
+                elif document or workspace:
+                    record = dict(record, redirect=redirect)
                 state, verifier = secrets.token_urlsafe(48), secrets.token_urlsafe(48)
                 params = dict(response_type='code', client_id=record['client'], redirect_uri=redirect,
-                    state=state, code_challenge=challenge(verifier), code_challenge_method='S256',
-                    resource=record['metadata']['resource'])
+                    state=state, code_challenge=challenge(verifier), code_challenge_method='S256')
+                if workspace:
+                    params.update(access_type='offline', prompt='consent')
+                else:
+                    params['resource'] = metadata['resource']
+                if metadata.get('scope'):
+                    params['scope'] = metadata['scope']
                 address = record['metadata']['authorization_endpoint']
                 self.pending = dict(name=name, row=deepcopy(row), record=record, state=state, verifier=verifier,
                     redirect=redirect, expires=time.monotonic()+600,
@@ -143,6 +186,16 @@ class RemoteSignIn:
             except BaseException:
                 await self._cancel()
                 raise
+
+    async def _listen(self, ports):
+        """Open the first free local return address of these, and give its full spelling."""
+        for port in ports:
+            try:
+                self.server = await asyncio.start_server(self._callback, '127.0.0.1', port, limit=12288)
+            except OSError:
+                continue
+            return f'http://127.0.0.1:{self.server.sockets[0].getsockname()[1]}{RETURN_PATH}'
+        raise Failure('mcp_sign_in', 'The local sign-in return address is busy. Close the other sign-in and try again.')
 
     async def _callback(self, reader, writer):
         task = asyncio.current_task()
@@ -193,7 +246,9 @@ class RemoteSignIn:
             self._same(pending)
             stored = await self.host.secrets.store(name, {'account sign-in': json.dumps(pending['candidate'], separators=(',', ':'))})
             identity = stored['account sign-in']
-            old = pending['row']['oauth']['secret']
+            # The first Google sign-in saves nothing before successful consent.
+            old = pending['row'].get('oauth', {}).get('secret')
+            retired = [old] if old else []
             try:
                 before_save()
                 value, row = self._same(pending)
@@ -204,11 +259,11 @@ class RemoteSignIn:
                 self.host.inspections.pop(name, None)
                 self.host.catalogues.pop(name, None)
             except BaseException:
-                await self.host._forget_unreferenced([identity, old], quiet=True)
+                await self.host._forget_unreferenced([identity, *retired], quiet=True)
                 await self._cancel()
                 raise
             await self._cancel()
-            await self.host._forget_unreferenced([old])
+            await self.host._forget_unreferenced(retired)
             return self.status(name)
 
     async def disconnect(self, name, revision, before_save=lambda: None):

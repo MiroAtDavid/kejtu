@@ -30,6 +30,7 @@ from .history import HISTORY_SCHEMA, HistoryStore
 from .command_history import maintain_commands
 from .image_views import ImageViews
 from .reply_images import ReplyImages
+from .pictures import PictureStore, PICTURE_SCHEMA
 from .memory import MEMORY_SCHEMA, MemoryStore
 from .notes import NOTES_SCHEMA, NoteStore
 from .note_removal import REMOVAL_SCHEMA, NoteRemovalStore
@@ -62,7 +63,7 @@ from .conversation_import import IMPORT_SCHEMA, imported, require_writable
 from .historical_notes import HISTORICAL_NOTES_SCHEMA, HistoricalNotes
 
 APPLICATION_ID = 0x4B4A5232
-SCHEMA_VERSION = 46
+SCHEMA_VERSION = 47
 
 ATTEMPT_CACHE_SCHEMA = '''
 CREATE TABLE model_attempt_cache(turn_id TEXT NOT NULL, ordinal INTEGER NOT NULL,
@@ -106,7 +107,7 @@ CREATE TABLE provider_states(turn_id TEXT PRIMARY KEY REFERENCES turns(id),
  format TEXT NOT NULL, binding_sha256 TEXT NOT NULL);
 CREATE INDEX unfinished_attempts ON model_attempts(state) WHERE state='reserved';
 CREATE INDEX unfinished_reference_reads ON reference_reads(state) WHERE state='started';
-''' + HISTORY_SCHEMA + MEMORY_SCHEMA + NOTES_SCHEMA + REMOVAL_SCHEMA + RECALL_SCHEMA + NOTE_METADATA_SCHEMA + TASK_SCHEMA + TASK_ACCESS_SCHEMA + JOB_SCHEMA + REMINDER_SCHEMA + REMINDER_ACCESS_SCHEMA + DELIVERY_SCHEMA + PEOPLE_SCHEMA + TITLE_SCHEMA + EXCHANGE_SCHEMA + WEB_SCHEMA + WEB_USAGE_SCHEMA + IMPORT_SCHEMA + EXECUTION_SCHEMA + HISTORICAL_NOTES_SCHEMA + MCP_SCHEMA + SKILL_SCHEMA + CARE_SCHEMA + RESEARCH_SCHEMA + BACKGROUND_MCP_SCHEMA + PLANNER_SCHEMA + INTEREST_SCHEMA + REMINDER_CHAT_SCHEMA + REMINDER_ATTENTION_SCHEMA + SKILL_REMOVAL_SCHEMA + SHELF_SCHEMA + ATTEMPT_CACHE_SCHEMA + attachments.IMAGE_SCHEMA
+''' + HISTORY_SCHEMA + MEMORY_SCHEMA + NOTES_SCHEMA + REMOVAL_SCHEMA + RECALL_SCHEMA + NOTE_METADATA_SCHEMA + TASK_SCHEMA + TASK_ACCESS_SCHEMA + JOB_SCHEMA + REMINDER_SCHEMA + REMINDER_ACCESS_SCHEMA + DELIVERY_SCHEMA + PEOPLE_SCHEMA + TITLE_SCHEMA + EXCHANGE_SCHEMA + WEB_SCHEMA + WEB_USAGE_SCHEMA + IMPORT_SCHEMA + EXECUTION_SCHEMA + HISTORICAL_NOTES_SCHEMA + MCP_SCHEMA + SKILL_SCHEMA + CARE_SCHEMA + RESEARCH_SCHEMA + BACKGROUND_MCP_SCHEMA + PLANNER_SCHEMA + INTEREST_SCHEMA + REMINDER_CHAT_SCHEMA + REMINDER_ATTENTION_SCHEMA + SKILL_REMOVAL_SCHEMA + SHELF_SCHEMA + ATTEMPT_CACHE_SCHEMA + attachments.IMAGE_SCHEMA + PICTURE_SCHEMA
 
 
 def stamp() -> str:
@@ -184,6 +185,7 @@ class SqliteStore:
             self._history = HistoryStore(self)
             self._images = ImageViews(self)
             self._reply_images = ReplyImages(self)
+            self.pictures = PictureStore(self)
             self.memory = MemoryStore(self)
             self.historical_notes = HistoricalNotes(self)
             self.recall = RecallStore(self)
@@ -224,6 +226,7 @@ class SqliteStore:
                 self.interests.recover()
                 self.reminder_attention.recover()
                 self.shelf.recover()
+                self.pictures.recover()
         except Exception:
             self.close()
             raise

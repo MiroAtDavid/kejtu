@@ -1,0 +1,7 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "kejtu-kiwi",
+  "version": "1.0.0",
+  "description": "Search flights by route, date and price.",
+  "license": "MIT"
+}

@@ -1,4 +1,11 @@
 <script lang="ts">
+  import { getContext } from "svelte";
+  import { readable } from "svelte/store";
+  import { PICTURE_CHAT, type PictureChat } from "../pictures/chat-pictures";
+  import PictureActions from "../pictures/PictureActions.svelte";
+  import PictureChoice from "../pictures/PictureChoice.svelte";
+  const pictureChat = getContext<PictureChat | undefined>(PICTURE_CHAT);
+  const picturesAvailable = pictureChat?.available ?? readable(false);
   import StudyRequestCard from "./StudyRequestCard.svelte";
   import {
     draftStudyRequests,
@@ -560,8 +567,25 @@
   on:submit|preventDefault={submit}
   aria-label="Message composer"
 >
-  <div class="composer-box">
+  <div
+    class="composer-box"
+    class:with-add={!documentMode && $picturesAvailable}
+  >
+    {#if !documentMode && $picturesAvailable && pictureChat}
+      <PictureActions
+        chat={pictureChat}
+        attach={openImagePicker}
+        disabled={disabled ||
+          readOnly ||
+          sending ||
+          readingImage ||
+          readingClipboard}
+      />
+    {/if}
     <div class="composer-body">
+      {#if !documentMode && $picturesAvailable && pictureChat}
+        <PictureChoice chat={pictureChat} disabled={sending} />
+      {/if}
       {#if !showRequestText}
         {#each studyDraft.requests as study, index}
           <StudyRequestCard
@@ -707,16 +731,16 @@
           hidden
           on:change={pickImages}
         />
-        <button
-          type="button"
-          class="attach-images"
-          on:click={openImagePicker}
-          disabled={disabled ||
-            readOnly ||
-            sending ||
-            readingImage ||
-            readingClipboard}>Attach images</button
-        >
+        {#if !$picturesAvailable}<button
+            type="button"
+            class="attach-images"
+            on:click={openImagePicker}
+            disabled={disabled ||
+              readOnly ||
+              sending ||
+              readingImage ||
+              readingClipboard}>Attach images</button
+          >{/if}
       {/if}
       {#if tools}{@render tools()}{/if}
       {#if !documentMode}<SkillChooser
@@ -801,6 +825,10 @@
   }
   /* The field is a soft tint without an outline. It holds only the draft and
      Send, so it is one line tall when empty; Send stays on the last line. */
+  .composer-box.with-add {
+    padding-left: var(--ke-space-2);
+    gap: var(--ke-space-1);
+  }
   .composer-box {
     display: flex;
     align-items: flex-end;

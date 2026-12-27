@@ -3,6 +3,7 @@ import type { PreviewLink } from "./html-preview";
 import type { GalleryLink } from "../chat/images";
 
 export type ChatPane =
+  | { kind: "pictures" }
   | { kind: "images"; gallery: GalleryLink }
   | { kind: "browser"; visit?: { url: string } };
 

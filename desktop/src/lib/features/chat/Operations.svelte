@@ -32,6 +32,8 @@
   export let showAccess = 0;
   export let showHelp = 0;
   export let showModels = 0;
+  export let offerPictures = false;
+  export let showPictures = 0;
   export let showFiles = 0;
   export let canAskHelp = false;
   export let onAskHelp: (text: string) => void = () => {};
@@ -99,11 +101,12 @@
   $: if (panel === "conversation") notebookStale = false;
   let inspectSection: HTMLElement;
   let diagnosticSection: HTMLElement;
-  let profileBusy = false,
+  let pictureBusy = false,
+    profileBusy = false,
     limitsBusy = false,
     filesBusy = false;
   // Profile and limit reads start together. Each editor releases only its own lock.
-  $: modelsBusy = profileBusy || limitsBusy || filesBusy;
+  $: modelsBusy = pictureBusy || profileBusy || limitsBusy || filesBusy;
   $: otherLocks =
     reminderLock ||
     notebookLock ||
@@ -376,6 +379,9 @@
       {#if visited.has("models")}
         <div class="settings-page" hidden={panel !== "models"}>
           <Models
+            {offerPictures}
+            {showPictures}
+            bind:pictureBusy
             ownerBusy={ownerBusy || limitsBusy}
             bind:busy={profileBusy}
             onChanged={onModelsChanged}

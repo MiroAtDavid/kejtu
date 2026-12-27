@@ -23,7 +23,8 @@ IMAGE_TOKENS = 1024 + 64  # DeepSeek's documented image ceiling plus framing.
 ENCODING = 'MCP visual result v1'
 HOST_IMAGE = 'Host image v1'
 UNSUPPORTED_IMAGE_MODEL = ('Image input is unavailable for this model. '
-                           'Choose Kimi K3, DeepSeek Flash or a supported Claude or OpenAI model.')
+                           'Choose a vision model such as DeepSeek Flash, Kimi K3, a supported Claude or OpenAI model, '
+                           'or Gemini 4 Carbon or Mistral 5 Flash on OpenRouter.')
 DATA_URL = re.compile(r'(?m)^data:(image/(?:png|jpeg));base64,([A-Za-z0-9+/=]+)[ \t]*\r?$')
 IMAGE_LINE = re.compile(r'(?m)^data:image/[^\r\n]*\r?$')
 SUPPORTED_MODELS = frozenset(('deepseek-flash', 'deepseek-v4-flash', 'deepseek-v4-flash-vision-exp'))
@@ -43,10 +44,16 @@ def search_text(text):
     return DATA_URL.sub(omit, text) if 'data:image/' in text else text
 
 
+# Explicit chat models with an image input contract. A router slug or the
+# choice of a separate image generator alone is not a vision capability.
+OPENROUTER_VISION = frozenset(('google/gemini-4-carbon', 'mistralai/mistral-5-flash'))
+
+
 def supported(provider, model):
     return (provider == 'deepseek' and model in SUPPORTED_MODELS
             or provider == 'kimi' and model in KIMI_K3
             or provider in ('openai', 'chatgpt') and model in OPENAI_MODELS
+            or provider == 'openrouter' and model in OPENROUTER_VISION
             or provider == 'anthropic' and model in ANTHROPIC_MODELS)
 
 
@@ -60,7 +67,7 @@ def image_token_bound(image, provider=None):
     if provider == 'anthropic':
         # Unresized 28px patches plus framing: a bound, not provider billing.
         return ((image['width'] + 27) // 28) * ((image['height'] + 27) // 28) + 64
-    if provider not in ('openai', 'chatgpt'):
+    if provider not in ('openai', 'chatgpt', 'openrouter'):
         return IMAGE_TOKENS
     # A development bound, not billing: count unresized 32px patches with a
     # conservative 3x allowance and framing. Do not reuse DeepSeek's 1024-token
@@ -71,15 +78,15 @@ def image_token_bound(image, provider=None):
     return max(IMAGE_TOKENS, patches * 3 + 64)
 
 
-def inspect_image(mime, data):
+def inspect_image(mime, data, *, maximum=MAX_IMAGE_BYTES, side=MAX_SIDE):
     """Validate bounded encoding/container identity; never decode raster pixels."""
-    if mime not in ('image/png', 'image/jpeg') or not isinstance(data, str) or len(data) > 4*((MAX_IMAGE_BYTES+2)//3):
+    if mime not in ('image/png', 'image/jpeg') or not isinstance(data, str) or len(data) > 4*((maximum+2)//3):
         raise ValueError('Use a PNG or JPEG image within the inline image size limit.')
     try:
         raw = base64.b64decode(data, validate=True)
     except (ValueError, TypeError):
         raise ValueError('The image is not valid Base64.') from None
-    if not raw or len(raw) > MAX_IMAGE_BYTES or base64.b64encode(raw).decode() != data:
+    if not raw or len(raw) > maximum or base64.b64encode(raw).decode() != data:
         raise ValueError('The image encoding or size is invalid.')
     width = height = 0
     if mime == 'image/png':
@@ -120,7 +127,7 @@ def inspect_image(mime, data):
             if marker in (0xc0,0xc1,0xc2,0xc3,0xc5,0xc6,0xc7,0xc9,0xca,0xcb,0xcd,0xce,0xcf) and size >= 8:
                 height,width=struct.unpack('>HH',raw[offset+3:offset+7]); break
             offset=end
-    if not (0 < width <= MAX_SIDE and 0 < height <= MAX_SIDE):
+    if not (0 < width <= side and 0 < height <= side):
         raise ValueError('Image dimensions are unsupported or its header is invalid.')
     return dict(mime_type=mime, data=data, width=width, height=height,
                 sha256=hashlib.sha256(raw).hexdigest(), bytes=len(raw))
@@ -193,7 +200,8 @@ def _legacy_mcp_view(result, images, source_digest):
     return _project_mirrors(result, refs, ordered_mirror=verified)
 
 
-VISUAL_TOOLS = {'read_memory': ('attachment', 'Conversation image v1'), 'mcp_call': ('mcp', ENCODING), 'mcp_read': ('mcp', ENCODING),
+VISUAL_TOOLS = {'read_picture': ('picture', 'Generated picture v1'),
+                'read_memory': ('attachment', 'Conversation image v1'), 'mcp_call': ('mcp', ENCODING), 'mcp_read': ('mcp', ENCODING),
                  'university': ('workspace', 'Workspace visual result v1'), 'get_media': ('host', HOST_IMAGE)}
 
 

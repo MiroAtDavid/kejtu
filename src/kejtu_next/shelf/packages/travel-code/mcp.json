@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "travel-code": {
+      "type": "http",
+      "url": "https://mcp.travel-code.com/mcp",
+      "description": "Search flights and hotels and manage business trips."
+    }
+  }
+}

@@ -35,8 +35,8 @@ pub async fn exchange(port: u16, token: &str, request: &Value) -> Result<Value, 
         .redirect(Policy::none())
         .no_proxy()
         .timeout(Duration::from_secs(match request["operation"].as_str() {
-            Some("models.key") => 30,    // Desktop keyring may request an unlock.
-            Some("skills.import") => 40, // Import IO is bounded to 35 seconds.
+            Some("models.key" | "pictures.key") => 45, // Desktop keyring may request an unlock.
+            Some("skills.import") => 40,               // Import IO is bounded to 35 seconds.
             // A package may download a pinned program within its 240-second allowance.
             Some("shelf.install") | Some("shelf.update") => 300,
             Some("shelf.repair") if request["arguments"]["reinstall"] == true => 300,

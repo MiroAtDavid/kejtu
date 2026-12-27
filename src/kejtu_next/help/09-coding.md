@@ -47,9 +47,9 @@ receives the code, images and command output you send.
 
 ## Fix a bug and test it
 
-Suppose the filter leaves out the 20-minute article. Give Kejtu write access
-to the project, enable a terminal and save any edits you want the tests to
-use. Ask for a test that fails before the fix and passes afterwards.
+Suppose the filter leaves out the 20-minute article. Turn on **Host commands**
+in this chat and save any edits you want the tests to use. Ask for a test that
+fails before the fix and passes afterwards.
 
 > In my reading list project, the 20-minute article disappears when I have
 > exactly 20 minutes. Check the branch and my pending changes. Add a test
@@ -59,30 +59,42 @@ use. Ask for a test that fails before the fix and passes afterwards.
 ## Choose how Kejtu can work
 
 Use **Settings → Files** to share a folder. Choose **Read only** for a review
-or **Read & write** for edits. Choose a terminal separately when you want
-Kejtu to run commands.
+or **Read & write** for edits. To run commands and tests, turn on **Host
+commands** in the chat.
 
-- **Quick Terminal** runs one Bash command per request. Pair it with
-  **Automatic** for a quick check. It uses the Python that comes with Kejtu.
-- **Terminal Use** also supports interactive sessions and reading long logs
-  one page at a time. It uses system Node.js 22.12 or newer.
+## Turn on Host commands
 
-Both terminals in the Linux packages start in separate sandboxes with
-networking off. Use a project with its test tools installed.
+**Host commands** (Host Shell) gives one conversation direct Bash access as your
+desktop user, along with Kejtu’s built-in coding tools. It comes with the Linux
+app and is off in every chat until you turn it on.
 
-1. In **Shelf → Installed → Connections**, set up and enable the terminal.
-2. In **Settings → Files**, choose the project folder and its access level.
-   Some tests need to write temporary files.
-3. Expand **Tools using these folders**, select the terminal and choose
-   **Save changes**. Check the folders it can use before running a command.
+**Use this only with work you trust.** Commands have your account’s file and
+network access, including outside the starting folder. The folder choices in
+Files do not restrict them. There is no separate approval for each command.
+Source text, command output and images sent to an online model leave your
+computer.
+
+1. Open a saved, writable conversation and wait for any reply to finish.
+   The switch is absent on a blank draft and in imported conversations.
+2. Press the `>_` switch **Host commands** under Send. Check the chat and
+   starting folder, then choose **Allow host commands**. The switch lights up.
+3. Name your project folder in the request. In the installed app commands start
+   in your home folder.
+4. Press the switch again to end access and stop its commands. **Stop** on a
+   running reply also ends access. Switching chats leaves the grant with the
+   original chat. Restarting Kejtu clears it.
+
+One chat can have Host commands at a time. Adding a Shelf connection, selecting
+a skill or asking in chat cannot enable it. A package update waits up to two
+minutes for a running command, then stops it. A source checkout needs a starting
+folder in its launch settings before it shows the switch.
 
 ## Use the Development skill
 
 Type **/** and choose **Development** to guide Kejtu through reading, editing
-and testing code. You control access separately. In a regular chat in the
-Linux packages, this skill uses **Terminal Use** with the run, output and
-cancel tools enabled. For Quick Terminal or advice alone, click the skill
-below the message box and choose **Automatic**.
+and testing code. Turn on Host commands first. Without it, Kejtu stops before
+contacting the model and points you to the switch. For advice alone, click the
+skill below the message box and choose **Automatic**.
 
 ## Watch a command or check a result
 
@@ -102,37 +114,7 @@ Check the files, Git diff and any saved logs before repeating work. Stopping a
 reply leaves completed edits in place. If the model printed tool instructions,
 those instructions did not run. Earlier steps may already have finished.
 
-## Turn Host commands on or off
-
-Specially configured Linux development builds offer **Host commands**
-(Host Shell). The switch gives one conversation direct Bash access as your
-desktop user, along with Kejtu’s built-in coding tools. The Linux downloads
-use the two Shelf terminals described above.
-
-<details>
-<summary>Start and end a Host commands session</summary>
-
-**Use this only with work you trust.** Commands have your account’s file and
-network access, including outside the starting folder. The folder choices in
-Files do not restrict them. There is no separate approval for each command.
-Source text, command output and images sent to an online model leave your
-computer.
-
-1. Open a saved, writable conversation and wait for any reply to finish.
-   The switch is absent on a blank draft and in imported conversations.
-2. Press the `>_` switch **Host commands** under Send. Check the chat and
-   starting folder, then choose **Allow host commands**. The switch lights up.
-3. Press the switch again to end access and stop its commands. **Stop** on a
-   running reply also ends access. Switching chats leaves the grant with the
-   original chat. Restarting Kejtu clears it.
-
-If the switch is missing, check the type of installation and conversation.
-Adding a Shelf connection, selecting a skill or asking in chat cannot enable it.
-
-With the switch off, choosing Development in a regular chat requires
-Terminal Use. A dedicated coding profile can use its available tools directly.
-
-</details>
+## More about Host commands
 
 <details>
 <summary>Work in the right checkout</summary>
@@ -218,5 +200,25 @@ Changes to the profile’s standing instructions apply to new conversations.
 Existing chats keep the instructions they started with. Dedicated coding
 profiles and some everyday installations load detailed tool guides as needed.
 Reading a guide never turns on a tool.
+
+</details>
+
+<details>
+<summary>Use a sandboxed terminal instead</summary>
+
+Two Linux terminals also come with Kejtu and are switched off. Each runs in
+its own sandbox with networking off and reaches only the folders you choose.
+
+- **Quick Terminal** runs one Bash command per request. It uses the Python that
+  comes with Kejtu.
+- **Terminal Use** also supports interactive sessions and reading long logs one
+  page at a time. It uses system Node.js 22.12 or newer. When it is on, the
+  Development skill can use it without Host commands.
+
+1. In **Shelf → Installed → Connections**, turn on the terminal.
+2. In **Settings → Files**, choose the project folder and its access level.
+   Some tests need to write temporary files.
+3. Expand **Tools using these folders**, select the terminal and choose
+   **Save changes**.
 
 </details>

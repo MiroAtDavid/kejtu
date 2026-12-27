@@ -311,7 +311,7 @@ class RecallStore:
                 JOIN recall_turns t ON t.id=o.turn_id JOIN memory_grants g ON g.conversation_id=t.conversation_id
                 WHERE o.turn_id=? AND o.ordinal=? AND t.status!='running' AND g.bank_id=? AND g.enabled=1''',
                 (parts[0],int(parts[1]),snapshot.bank_id)).fetchone()
-            if row is None or row['name'] in ('exec','process'): return None
+            if row is None or row['name'] in ('exec','process','list_pictures','read_picture'): return None
             body=encoded(dict(row))
             return dict(kind=kind,source_id=ident,record_id=ident,bank_id=None,conversation_id=row['conversation_id'],
                 source_hash=hashlib.sha256(body.encode()).hexdigest(),role='tool',created_at=row['created_at'],
@@ -537,7 +537,7 @@ class RecallStore:
             # idle sweep. Exclude them before ranking and result limits.
             history_where += """ AND (s.kind!='operation' OR EXISTS (
                 SELECT 1 FROM history_operations o WHERE o.turn_id=substr(s.source_id,1,32)
-                AND o.ordinal=CAST(substr(s.source_id,34) AS INTEGER) AND o.name NOT IN ('exec','process')))"""
+                AND o.ordinal=CAST(substr(s.source_id,34) AS INTEGER) AND o.name NOT IN ('exec','process','list_pictures','read_picture')))"""
             if scope=='tools':
                 history_where += " AND s.kind='operation'"
         if args['mode']=='current' and not (args.get('include_rejected',False) or args.get('flag')=='user-rejected'):

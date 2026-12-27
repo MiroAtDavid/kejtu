@@ -1,0 +1,7 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "kejtu-fireflies",
+  "version": "1.0.0",
+  "description": "Search meeting notes, transcripts and decisions in Fireflies.ai.",
+  "license": "MIT"
+}

@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "clickup": {
+      "type": "http",
+      "url": "https://mcp.clickup.com/mcp",
+      "description": "Find and manage tasks and documents in ClickUp."
+    }
+  }
+}

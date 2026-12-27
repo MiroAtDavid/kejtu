@@ -4,6 +4,7 @@ No IO or secrets live here. Saved profiles remain the only budget/settings owner
 New suppliers register here and implement a transport dialect when needed.
 """
 from dataclasses import dataclass
+import re
 from types import MappingProxyType
 from urllib.parse import urlsplit
 
@@ -24,6 +25,17 @@ EFFORT = ThinkingPolicy('effort', ('low', 'high', 'max'), 'high')
 GREENPT_GLM = ThinkingPolicy('effort', (False, 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'), 'medium')
 ALWAYS = ThinkingPolicy('always', (True,), True)
 PRESERVED = ThinkingPolicy('preserved', (True, False), True)
+OPENROUTER = ThinkingPolicy('openrouter', (True, False, 'minimal', 'low', 'medium', 'high', 'xhigh'), True)
+
+
+def openrouter_slug(model):
+    # Keep one named model for the entire conversation, including tool results.
+    # OpenRouter's automatic routers can select a different model every turn.
+    return (isinstance(model, str) and len(model) <= 256
+            and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._+-]*(?::[A-Za-z0-9._-]+)?', model) is not None
+            and not model.startswith('openrouter/'))
+
+
 KIMI_K3 = ('kimi-k3.1-pro', 'kimi-k3.1-pro-highspeed', 'kimi-k3')
 KIMI_K2 = (('kimi-k2.7-code', ALWAYS), ('kimi-k2.7-code-highspeed', ALWAYS), ('kimi-k2.6', PRESERVED))
 OPENAI = ThinkingPolicy('responses', ('low', 'medium', 'high', 'xhigh', 'max'), 'medium')
@@ -81,6 +93,8 @@ class Provider:
         return self.transport in ('chat_completions', 'responses', 'anthropic')
 
     def thinking_for(self, model):
+        if self.id == 'openrouter' and not openrouter_slug(model):
+            raise ValueError('Choose a named OpenRouter model using its publisher/model slug.')
         if not self.models:
             return self.thinking
         for name, policy in self.models:
@@ -139,6 +153,10 @@ PROVIDERS = MappingProxyType({p.id: p for p in (
              'glm-5.3-flash', 65536, 16384, GREENPT_GLM,
              models=(('glm-5.3-flash', GREENPT_GLM), ('glm-5.3', GREENPT_GLM)),
              preserve_reasoning=True, rejects_context_overflow=True),
+    Provider('openrouter', 'OpenRouter', 'https://openrouter.ai/api/v1', 'chat_completions',
+             'nvidia/nemotron-3.5-lightning:free', 65536, 8192, OPENROUTER,
+             preserve_reasoning=True, rejects_context_overflow=True,
+             reasoning_state_format='openrouter_chat_v1', uses_cache_scope=True),
     Provider('openai', 'OpenAI', 'https://api.openai.com/v1', 'responses',
              'gpt-6.1-sol', 65536, 16384, OPENAI,
              models=RESPONSES_MODELS,

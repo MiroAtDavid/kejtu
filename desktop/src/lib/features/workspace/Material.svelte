@@ -1,5 +1,17 @@
 <script lang="ts">
-  import { tick } from "svelte";
+  import { tick, getContext } from "svelte";
+  import { PICTURE_CHAT, type PictureChat } from "../pictures/chat-pictures";
+  const pictureChat = getContext<PictureChat | undefined>(PICTURE_CHAT);
+  // A single Gallery (including an unsent draft) survives tab switches.
+  function pictureDock(node: HTMLElement, visible: boolean) {
+    function show(value: boolean) {
+      pictureChat?.dock.update((current) =>
+        value ? node : current === node ? null : current,
+      );
+    }
+    show(visible);
+    return { update: show, destroy: () => show(false) };
+  }
   import Icon from "$lib/design/Icon.svelte";
   import MaterialReader from "./MaterialReader.svelte";
   import MarkdownEditor from "./MarkdownEditor.svelte";
@@ -179,7 +191,12 @@
           ...pane,
           file: "",
           chat: conversationId,
-          label: pane.kind === "browser" ? "Browser" : "Images",
+          label:
+            pane.kind === "browser"
+              ? "Browser"
+              : pane.kind === "pictures"
+                ? "Gallery"
+                : "Images",
         },
         pane.kind === "browser" && !!pane.visit,
       );
@@ -494,9 +511,11 @@
             <Icon
               name={doc.kind === "browser"
                 ? "globe"
-                : doc.kind === "images"
-                  ? "image"
-                  : "file"}
+                : doc.kind === "pictures"
+                  ? "gallery"
+                  : doc.kind === "images"
+                    ? "image"
+                    : "file"}
               size={14}
             /><span
               >{doc.label ||
@@ -539,7 +558,9 @@
         aria-labelledby={`document-tab-${courseId}-${doc.id}`}
         hidden={!visible}
       >
-        {#if doc.gallery}
+        {#if doc.kind === "pictures"}
+          <div class="picture-dock" use:pictureDock={visible && active}></div>
+        {:else if doc.gallery}
           {#key doc.gallery}
             <GalleryPane
               gallery={doc.gallery}
@@ -635,6 +656,13 @@
 </div>
 
 <style>
+  .picture-dock {
+    height: 100%;
+    min-width: 0;
+    flex: 1;
+    overflow: auto;
+    container-type: inline-size;
+  }
   .workspace {
     min-width: 0;
     /* The reader owns scrolling; its viewport is fitted to these dock bounds. */

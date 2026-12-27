@@ -174,8 +174,7 @@
 <p class="cp-hint shelf-note">
   Choose a package, then install and enable it in one place. Sign in if needed;
   individual skill and tool choices are available under Advanced. Packages are
-  optional and include original publisher packages and a bundled Kejtu
-  adaptation.
+  optional and come from their original publishers or from Kejtu.
 </p>
 
 <style>

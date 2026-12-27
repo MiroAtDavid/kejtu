@@ -22,12 +22,13 @@ from .job_controls import JobControls
 from .reminder_controls import ReminderControls
 from .delivery_controls import DeliveryControls
 from .model_controls import ModelControls
+from .pictures import Pictures
 from ..core.search_providers import PROVIDERS as SEARCH_PROVIDERS
 from .conversation_titles import TitleRunner
 from .streaming import ForegroundStream
 from .skills import SkillControls
 from .shelf import ShelfControls
-from .installed_update import InstalledUpdate
+from .installed_update import InstalledUpdate, REFUSAL
 
 
 def canonical_digest(value) -> str:
@@ -39,7 +40,7 @@ STARTING = 'Kejtu is still starting.'
 
 
 class NativeApplication:
-    host_development = None  # Set only by the opted-in source development launcher.
+    host_development = None  # Set by the installed Linux app and the opted-in source launcher.
     worker_smoke_id = None
 
     def __init__(self, store, model, *, launch_profile: Profile, history=True,
@@ -47,7 +48,7 @@ class NativeApplication:
                  bounds: dict, id_pattern: str, build_fingerprint: str = '0' * 64,
                  provider_mode: str = 'development_fake', standing_profile: str = '', hybrid_memory=False, task_tools=False,
                  saved_models=None, web_backends=None, mcp_host=None, skill_importer=None,workspace_factory=None, shelf_catalogue=None,
-                 project_coding=False, on_demand_guides=False):
+                 project_coding=False, on_demand_guides=False, picture_backend=None):
         if (provider_mode not in ('development_fake', *PROVIDERS)
                 or launch_profile.provider != ('ollama' if provider_mode == 'development_fake' else provider_mode)):
             raise Failure('native_profile', 'Unsupported native provider selection.')
@@ -67,6 +68,8 @@ class NativeApplication:
                                    reminders=store.reminders.model, people=store.people, progress=self.streams, web_backends=web_backends,
                                    reply_guide=REPLY_GUIDE, mcp_host=mcp_host, project_coding=project_coding,
                                    on_demand_guides=on_demand_guides)
+        self.pictures = Pictures(self, *picture_backend) if picture_backend and self.model_controls else None
+        self.service.pictures = self.pictures
         self.memory = memory and self.service.archive_access
         self.hybrid_memory = hybrid_memory and self.service.archive_access
         self.notes_write = notes_write and self.service.archive_access
@@ -163,6 +166,8 @@ class NativeApplication:
         elif needed(self.model_restore):
             async def restore_models():
                 await self.model_controls.session.restore()
+                if self.pictures and self.pictures.store.settings()['provider']=='google':
+                    await self.pictures.restore()
                 self.background.start()
             self.model_restore = asyncio.create_task(restore_models(), name='restore-model-credential')
 
@@ -289,6 +294,9 @@ class NativeApplication:
                 'recall_excluded': bool(flags and all(flags)) or self.store.db.execute('SELECT 1 FROM exchange_exclusions WHERE turn_id=?', (row['id'],)).fetchone() is not None,
                 'partial_recall_excluded': bool(flags and any(flags) and not all(flags)),
                 'has_activity': self.store.has_activity(row['id'], include_shell=self._host_session(row) is not None),
+                **({'picture_id': row['id']} if self.pictures and self.store.db.execute(
+                    "SELECT 1 FROM pictures WHERE id=? AND turn_id=? AND status!='deleted'",
+                    (row['id'],row['id'])).fetchone() else {}),
                 'context_usage': self.store.context_usage(row['id']) if row['status'] != 'running' else None}
 
     def _drop_task(self, turn_id, task):
@@ -340,6 +348,10 @@ class NativeApplication:
                 self.update.working -= 1
 
     async def _dispatch(self, operation: str, args: dict) -> dict:
+        if operation.startswith('pictures.'):
+            if not self.pictures:
+                raise Failure('picture_unavailable', 'Picture generation requires desktop model settings.')
+            return await self.pictures.dispatch(operation, args)
         if operation == 'host.development':
             host = self.host_development
             if host is None:
@@ -359,6 +371,8 @@ class NativeApplication:
                     commands = session.inspect_output(self._id(args['turn_id']), args['numbers'])
                     return dict(enabled=True, folder=str(host.root), revision=host.revision, commands=commands)
                 if action == 'enable':
+                    if self.update.holding:
+                        raise Failure('updating', REFUSAL)
                     if self.tasks or self.store.active_turn_id():
                         raise Failure('native_busy', 'Finish the current reply before enabling host access.')
                     host.enable(cid)
@@ -523,6 +537,9 @@ class NativeApplication:
                 return await self.mcp_host.import_configuration(args['configuration'], args['expected_revision'],
                                                                 before_save=recheck)
             if operation == 'mcp.sign_in':
+                if args['action'] == 'start_google':
+                    return await self.mcp_host.oauth.begin(args['server'], args['expected_revision'], recheck,
+                        google=(args['client_id'], args['client_secret']))
                 if args['action'] == 'start':
                     return await self.mcp_host.oauth.begin(args['server'], args['expected_revision'], recheck)
                 if args['action'] == 'finish':
@@ -642,6 +659,7 @@ class NativeApplication:
                 'maximum_message_bytes': message_byte_limit(self.profile.context_limit),
                 'capabilities': {'history': self.history, 'memory': self.memory,
                                  'notes_write': self.notes_write,
+                                 **({'pictures': True} if self.pictures else {}),
                                  **({'sidebar_browser': True} if getattr(self.workspace_controls, 'browser', None) else {}),
                                  **({'host_development': True} if self.host_development is not None else {}),
                                  'streaming': getattr(self.service.model, 'supports_streaming', False) is True},
@@ -699,9 +717,16 @@ class NativeApplication:
             intent_data={'conversation_id':conversation_id,'expected_previous_turn_id':previous,'text':text}
             selected_skill=args.get('skill')
             if selected_skill:intent_data['skill']=selected_skill
+            picture = args.get('picture')
+            if picture is not None:
+                if not self.pictures:
+                    raise Failure('picture_disabled', 'Pictures are unavailable in this session.')
+                intent_data['picture'] = picture
             intent=canonical_digest(intent_data)
             await self.titles.cancel()
             await self.background.foreground(chat_provider=conversation_profile.provider)
+            if picture is not None:
+                self.pictures.validate_selection(conversation_id, text, picture)
             admitted = self.service.admit(conversation_id, text, mutation_key=key,
                                           intent_sha256=intent, expected_previous_turn_id=previous, selected_skill=selected_skill)
             if admitted.status == 'running' and admitted.id not in self.tasks:
@@ -711,7 +736,10 @@ class NativeApplication:
                 session = self.host_development.sessions.get(conversation_id) if self.host_development else None
                 if session is not None:
                     session.bind_turn(admitted.id)
-                run = self.service.run(admitted.id, host_session=session) if session else self.service.run(admitted.id)
+                options = {'host_session': session} if session else {}
+                if picture is not None:
+                    options['picture'] = picture
+                run = self.service.run(admitted.id, **options)
                 task = asyncio.create_task(run, name='native-turn-' + admitted.id)
                 self.tasks[admitted.id] = task
                 task.add_done_callback(lambda done, ident=admitted.id: self._drop_task(ident, done))
@@ -899,6 +927,8 @@ class NativeApplication:
             await preview.close()
 
     async def close(self):
+        if self.pictures:
+            await self.pictures.stop()
         if self.host_development is not None:
             await self.host_development.close()
         await self.update.close()

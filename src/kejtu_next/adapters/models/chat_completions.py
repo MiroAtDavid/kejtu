@@ -1,6 +1,7 @@
 """Shared bounded Chat Completions dialect; supplier policy comes from the registry."""
 import asyncio
 import hashlib
+import hmac
 import json
 import re
 import sys
@@ -10,6 +11,7 @@ from urllib.request import ProxyHandler, Request as HttpRequest, build_opener
 from ...core.records import Failure, ModelProgress, Profile, Reply, Request
 from ...core.reference import tool_schema
 from ...core.tools import schemas
+from . import _openrouter
 from ._transport import NoRedirect, measure_wire, request_bytes, worker as transport_worker
 from ._tools import decode_calls, wire_messages
 from ._streaming import chat_completion_stream
@@ -20,17 +22,23 @@ from ...core.providers import provider
 def decode_reply(body: bytes, *, allow_tools: bool = False, names=('read_reference',), maximum=1, provider_id='deepseek') -> Reply:
     try:
         result = json.loads(body)
+        if provider_id == 'openrouter':
+            _openrouter.check_event(result)
         if not isinstance(result, dict) or result.get('object') != 'chat.completion':
             raise ValueError('missing completion envelope')
         choices = result['choices']
         if not isinstance(choices, list) or len(choices) != 1 or not isinstance(choices[0], dict):
             raise ValueError('one choice required')
         choice = choices[0]
+        if provider_id == 'openrouter':
+            _openrouter.check_event(choice)
         if type(choice.get('index')) is not int or choice['index'] != 0:
             raise ValueError('invalid choice index')
         message = choice['message']
         if not isinstance(message, dict) or message.get('role') != 'assistant':
             raise ValueError('missing assistant message')
+        if provider_id == 'openrouter':
+            _openrouter.check_chat_output(message)
         finish = choice.get('finish_reason')
         if message.get('function_call') or (finish == 'tool_calls' and not allow_tools):
             raise Failure('unsupported_tool', 'Provider returned a tool request; no tool was executed.')
@@ -44,7 +52,8 @@ def decode_reply(body: bytes, *, allow_tools: bool = False, names=('read_referen
         if finish not in ('stop', 'length', 'tool_calls'):
             raise ValueError('unknown finish reason')
         # Nullable content is valid for reasoning-only exhaustion, not an empty success.
-        text, reasoning = message.get('content'), message.get('reasoning_content')
+        text = message.get('content')
+        reasoning = _openrouter.state(message) if provider_id == 'openrouter' else message.get('reasoning_content')
         if any(v is not None and not isinstance(v, str) for v in (text, reasoning)):
             raise ValueError('invalid text')
         usage = result.get('usage')
@@ -72,11 +81,11 @@ def decode_reply(body: bytes, *, allow_tools: bool = False, names=('read_referen
             cached = input_details.get('cached_tokens')
         if type(cached) is not int or counts[0] is None or not 0 <= cached <= counts[0]:
             cached = None
-        # Kimi reports disjoint reads, writes and ordinary input. A missing
+        # Kimi and OpenRouter report disjoint reads, writes and ordinary input. A missing
         # breakdown is unknown, even when the total is known. Discard impossible
         # optional counters without losing a valid completion or retrying it.
         written = None
-        if provider_id == 'kimi' and isinstance(input_details, dict):
+        if provider_id in ('kimi', 'openrouter') and isinstance(input_details, dict):
             written = input_details.get('cache_write_tokens')
             if type(written) is not int or counts[0] is None or not 0 <= written <= counts[0]:
                 written = None
@@ -115,10 +124,23 @@ class ChatCompletions:
             # digest crosses the worker boundary, never the local conversation ID.
             scope = request.cache_scope.encode('utf-8')
             extra = {'prompt_cache_key': hashlib.sha256(b'kejtu:kimi:prompt-cache:v1\0' + scope).hexdigest()}
-        body = await request_bytes(request, 'kejtu_next.adapters.models.chat_completions', self.spec.label,
-                                   spawn=self.spawn, api_key=self._api_key, progress=progress, extra=extra)
+        elif self.spec.id == 'openrouter' and request.cache_scope:
+            # Group the same chat across restarts without sharing its local ID.
+            # Rotating the credential starts a separate OpenRouter session.
+            scope = b'kejtu:openrouter:session:v1\0' + request.cache_scope.encode('utf-8')
+            extra = {'session_id': hmac.digest(self._api_key.encode('ascii'), scope, 'sha256').hex()}
+        try:
+            body = await request_bytes(request, 'kejtu_next.adapters.models.chat_completions', self.spec.label,
+                                       spawn=self.spawn, api_key=self._api_key, progress=progress, extra=extra)
+        except Failure as error:
+            if (self.spec.id == 'openrouter' and error.code == 'response_size'
+                    and ('nano-banana' in request.profile.model or '-image' in request.profile.model)):
+                raise Failure(error.code, 'This chat reply was too large. For pictures, use a chat model and '
+                              'select the image model under Settings → Models → Image generation. '
+                              'Check provider activity before trying again.') from None
+            raise
         names = tuple(s['function']['name'] for s in schemas(history=True, reference=request.reference, memory=request.memory,
-                      notes=request.notes, notes_write=request.notes_write,hybrid=request.hybrid_memory,tasks=request.tasks,notebook_only=request.notebook_only,web_only=request.web_only,reminders=request.reminders,people=request.people,people_write=request.people_write,web=request.web,web_provider=request.web_provider,mcp=request.mcp,skills=request.skills,workspace=request.workspace,host_development=request.host_development)) if request.history else ('read_reference',)
+                      notes=request.notes, notes_write=request.notes_write,hybrid=request.hybrid_memory,tasks=request.tasks,notebook_only=request.notebook_only,web_only=request.web_only,reminders=request.reminders,people=request.people,people_write=request.people_write,web=request.web,web_provider=request.web_provider,mcp=request.mcp,skills=request.skills,workspace=request.workspace,pictures=request.pictures,host_development=request.host_development)) if request.history else ('read_reference',)
         reply = decode_reply(body, allow_tools=request.allow_tool_calls, names=names, maximum=request.operation_limit, provider_id=self.spec.id)
         # JSON wire escapes are already decoded. Also check one layer of supported
         # literal escapes in each field; arbitrary encoded secrets are not covered.
@@ -131,6 +153,8 @@ class ChatCompletions:
 def thinking_parameters(profile):
     policy = provider(profile.provider).thinking_for(profile.model)
     level = profile.thinking_level
+    if policy.dialect == 'openrouter':
+        return _openrouter.parameters(profile)
     if policy.dialect == 'deepseek':
         result = {'thinking': {'type': 'disabled' if level is False else 'enabled'}}
         if level is not False:
@@ -158,11 +182,16 @@ def exchange(packet: dict, *, opener=None, progress=None) -> bytes:
     cache_key = packet.get('prompt_cache_key')
     if profile.provider == 'kimi' and isinstance(cache_key, str) and re.fullmatch('[0-9a-f]{64}', cache_key):
         payload['prompt_cache_key'] = cache_key
+    session_id = packet.get('session_id')
+    if profile.provider == 'openrouter' and isinstance(session_id, str) and re.fullmatch('[0-9a-f]{64}', session_id):
+        payload['session_id'] = session_id
     if progress is not None:
-        payload.update(stream=True, stream_options={'include_usage': True})
+        payload['stream'] = True
+        if profile.provider != 'openrouter':
+            payload['stream_options'] = {'include_usage': True}
     if packet.get('tools'):
         payload['tools'] = schemas(history=True, reference=packet.get('reference', False), memory=packet.get('memory', False),
-                                  notes=packet.get('notes', False), notes_write=packet.get('notes_write', False),hybrid=packet.get('hybrid_memory',False),tasks=packet.get('tasks',False),notebook_only=packet.get('notebook_only',False),web_only=packet.get('web_only',False),reminders=packet.get('reminders',False),people=packet.get('people',False),people_write=packet.get('people_write',False),web=packet.get('web',False),web_provider=packet.get('web_provider','searxng'),mcp=packet.get('mcp',False),skills=packet.get('skills',False),workspace=packet.get('workspace',False),host_development=packet.get('host_development',False)) if packet.get('history') else [tool_schema()]
+                                  notes=packet.get('notes', False), notes_write=packet.get('notes_write', False),hybrid=packet.get('hybrid_memory',False),tasks=packet.get('tasks',False),notebook_only=packet.get('notebook_only',False),web_only=packet.get('web_only',False),reminders=packet.get('reminders',False),people=packet.get('people',False),people_write=packet.get('people_write',False),web=packet.get('web',False),web_provider=packet.get('web_provider','searxng'),mcp=packet.get('mcp',False),skills=packet.get('skills',False),workspace=packet.get('workspace',False),pictures=packet.get('pictures',False),host_development=packet.get('host_development',False)) if packet.get('history') else [tool_schema()]
         payload['tool_choice'] = 'auto' if packet.get('allow_tool_calls') else 'none'
     encoded = json.dumps(payload, ensure_ascii=False).encode('utf-8')
     if len(encoded) > 48 * 1024 * 1024:
@@ -172,6 +201,10 @@ def exchange(packet: dict, *, opener=None, progress=None) -> bytes:
         data=encoded,
         headers={'Content-Type': 'application/json', 'Accept-Encoding': 'identity',
                  'Authorization': 'Bearer ' + api_key}, method='POST')
+    if profile.provider == 'openrouter':
+        for name, value in _openrouter.APP_HEADERS.items():
+            request.add_header(name, value)
+        request.add_header('X-OpenRouter-Metadata', 'enabled')
     # urllib's default HTTPS handler verifies certificate/hostname. Do not supply
     # an unverified TLS context, discover ambient proxies or follow any redirect.
     opener = opener or build_opener(ProxyHandler({}), NoRedirect())
@@ -207,7 +240,7 @@ def exchange(packet: dict, *, opener=None, progress=None) -> bytes:
         status = error.code
         context_overflow = False
         filtered = False
-        if status == 400:
+        if status == 400 or (profile.provider == 'openrouter' and status in (413, 422)):
             try:
                 raw = error.read(8193)
                 envelope = json.loads(raw) if len(raw) <= 8192 else {}
@@ -215,7 +248,8 @@ def exchange(packet: dict, *, opener=None, progress=None) -> bytes:
                 if isinstance(detail, dict):
                     filtered = detail.get('type') == 'content_filter'
                     message = detail.get('message', '')
-                    context_overflow = (detail.get('code') == 'context_length_exceeded' or
+                    context_overflow = (profile.provider == 'openrouter' and _openrouter.overflow(detail) or
+                        detail.get('code') == 'context_length_exceeded' or
                         isinstance(message, str) and (
                             'maximum context length' in message.lower() or
                             'context length exceeded' in message.lower() or
@@ -230,6 +264,8 @@ def exchange(packet: dict, *, opener=None, progress=None) -> bytes:
             raise Failure('provider_filtered', 'The provider filtered this request.') from None
         if context_overflow:
             raise Failure('provider_context_limit', 'The provider explicitly rejected oversized input.') from None
+        if profile.provider == 'openrouter' and status == 404:
+            raise Failure('openrouter_route', 'No matching OpenRouter endpoint was available.') from None
         reason = {401: 'provider_auth', 403: 'provider_auth', 402: 'provider_balance', 429: 'provider_rate_limit'}.get(status, 'provider_http')
         raise Failure(reason, 'The provider returned an HTTP error; no retry was sent.') from None
     except (URLError, TimeoutError, OSError):

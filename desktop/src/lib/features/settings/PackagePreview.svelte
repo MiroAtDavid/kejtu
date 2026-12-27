@@ -14,6 +14,7 @@
   import { partIcon, partTitle, readableName } from "./shelf-library";
   import ShelfItemHeading from "./ShelfItemHeading.svelte";
   import PackageIcon from "./PackageIcon.svelte";
+  import { firstTool } from "./package-setup";
 
   /**
    * What a package folder holds, before anything is installed: the parts it
@@ -82,6 +83,8 @@
   };
   $: skills = preview.components.filter((part) => part.kind === "skill").length;
   $: tools = preview.components.length - skills;
+  $: searchTool = firstTool(shelfEntry?.id);
+  $: workspace = shelfEntry?.id === "google-workspace";
 </script>
 
 <div class="preview" role="group" aria-label="Package preview">
@@ -106,7 +109,8 @@
         <button
           class="cp-action primary"
           disabled={busy || ownerBusy || blocked}
-          on:click={onInstall}>Install &amp; enable</button
+          on:click={onInstall}
+          >{workspace ? "Install" : "Install & enable"}</button
         >
       {/if}
     </div>
@@ -230,16 +234,22 @@
           </div>
         {:else}
           <p class="cp-hint">
-            Enables the included skills and all available tools. If an account
-            is needed, sign in during setup. You can limit individual tools in
-            Advanced.
+            {#if workspace}All nine services start off. Set up one Google
+              desktop client and choose each read-only connection separately.
+              Drive can also read Docs, Sheets and Slides.{:else if searchTool}Starts
+              with its search tool,
+              <code>{searchTool}</code>. You can allow its other tools in
+              Advanced.{:else}Enables the included skills and all available
+              tools. If an account is needed, sign in during setup. You can
+              limit individual tools in Advanced.{/if}
           </p>
           {#if !shelfEntry}
             <div class="actions">
               <button
                 class="cp-action primary"
                 disabled={busy || ownerBusy || blocked}
-                on:click={onInstall}>Install &amp; enable</button
+                on:click={onInstall}
+                >{workspace ? "Install" : "Install & enable"}</button
               >
               <button disabled={busy} on:click={onDismiss}>Not now</button>
             </div>

@@ -78,6 +78,7 @@ class Ledger:
     with_skills: bool = False
     with_workspace: bool = False
     with_host_development: bool = False
+    with_pictures: bool = False
     coding_compaction: bool = False
     _prefix: tuple[Message, ...] = field(default=(), init=False)
     _settled: int = field(default=0, init=False)
@@ -122,6 +123,9 @@ class Ledger:
             raise ValueError('Skills require the shared execution grant')
         if type(self.with_mcp) is not bool or self.with_mcp and not self.with_history:
             raise ValueError('MCP requires the shared execution grant')
+        if type(self.with_pictures) is not bool or self.with_pictures and (
+                not self.with_history or self.notebook_only or self.web_only or self.execution_limits is not None):
+            raise ValueError('Picture creation requires foreground history execution.')
         if type(self.with_host_development) is not bool or self.with_host_development and (
                 not self.with_history or self.notebook_only or self.web_only or self.execution_limits is not None):
             raise ValueError('Host Development requires foreground history execution.')
@@ -158,7 +162,7 @@ class Ledger:
         if self.with_history:
             return len(json.dumps(schemas(history=True, reference=self.with_reference, memory=self.with_memory,
                                           notes=self.with_notes, notes_write=self.notes_write, hybrid=self.hybrid_memory, tasks=self.with_tasks,
-                                          notebook_only=self.notebook_only, web_only=self.web_only, reminders=self.with_reminders, people=self.with_people, people_write=self.people_write, web=self.with_web, web_provider=self.web_provider, mcp=self.with_mcp, skills=self.with_skills, workspace=self.with_workspace, host_development=self.with_host_development), ensure_ascii=True).encode()) + 32
+                                          notebook_only=self.notebook_only, web_only=self.web_only, reminders=self.with_reminders, people=self.with_people, people_write=self.people_write, web=self.with_web, web_provider=self.web_provider, mcp=self.with_mcp, skills=self.with_skills, workspace=self.with_workspace, pictures=self.with_pictures, host_development=self.with_host_development), ensure_ascii=True).encode()) + 32
         return len(json.dumps(tool_schema(), ensure_ascii=True).encode()) + 32 if self.with_reference else 0
 
     @property
@@ -385,7 +389,7 @@ class Ledger:
                        (self.with_reference or self.with_history) and self.max_operations > 0 and self.max_calls > 1,
                        self.with_history, self.with_reference, self.with_memory, self.max_operations,
                        self.with_notes, self.notes_write, self.hybrid_memory, self.with_tasks,
-                       require_context_rejection=self.require_context_rejection, notebook_only=self.notebook_only, web_only=self.web_only, reminders=self.with_reminders, people=self.with_people, people_write=self.people_write, web=self.with_web, web_provider=self.web_provider, mcp=self.with_mcp, skills=self.with_skills, workspace=self.with_workspace, host_development=self.with_host_development, coding_compaction=self.coding_compaction)
+                       require_context_rejection=self.require_context_rejection, notebook_only=self.notebook_only, web_only=self.web_only, reminders=self.with_reminders, people=self.with_people, people_write=self.people_write, web=self.with_web, web_provider=self.web_provider, mcp=self.with_mcp, skills=self.with_skills, workspace=self.with_workspace, pictures=self.with_pictures, host_development=self.with_host_development, coding_compaction=self.coding_compaction)
 
     def request_cost(self, messages):
         return self.accounting.measure(messages) if self.accounting else self.input_allowance - self.remaining_input(messages)
@@ -456,7 +460,7 @@ class Ledger:
             False if summary else self.with_tasks,
             require_context_rejection=self.require_context_rejection, notebook_only=False if summary else self.notebook_only, web_only=False if summary else self.web_only,
             reminders=False if summary else self.with_reminders,
-            people=False if summary else self.with_people, people_write=False if summary else self.people_write, web=False if summary else self.with_web, web_provider=self.web_provider, mcp=False if summary else self.with_mcp, skills=False if summary else self.with_skills, workspace=False if summary else self.with_workspace, host_development=False if summary else self.with_host_development, coding_compaction=self.coding_compaction and not summary)
+            people=False if summary else self.with_people, people_write=False if summary else self.people_write, web=False if summary else self.with_web, web_provider=self.web_provider, mcp=False if summary else self.with_mcp, skills=False if summary else self.with_skills, workspace=False if summary else self.with_workspace, pictures=False if summary else self.with_pictures, host_development=False if summary else self.with_host_development, coding_compaction=self.coding_compaction and not summary)
 
     def resume_native_context(self, previous, prefix, now):
         """A settled Responses compaction changes input, never operation or generation allowances."""
@@ -584,7 +588,7 @@ class Ledger:
                        not final and self.calls < self.max_calls and self.reads < self.max_operations,
                        True, self.with_reference, self.with_memory, self.max_operations,
                        self.with_notes, self.notes_write, self.hybrid_memory, self.with_tasks,
-                       require_context_rejection=self.require_context_rejection, notebook_only=self.notebook_only, web_only=self.web_only, reminders=self.with_reminders, people=self.with_people, people_write=self.people_write, web=self.with_web, web_provider=self.web_provider, mcp=self.with_mcp, skills=self.with_skills, workspace=self.with_workspace, host_development=self.with_host_development, coding_compaction=self.coding_compaction)
+                       require_context_rejection=self.require_context_rejection, notebook_only=self.notebook_only, web_only=self.web_only, reminders=self.with_reminders, people=self.with_people, people_write=self.people_write, web=self.with_web, web_provider=self.web_provider, mcp=self.with_mcp, skills=self.with_skills, workspace=self.with_workspace, pictures=self.with_pictures, host_development=self.with_host_development, coding_compaction=self.coding_compaction)
 
     def account(self, reply: Reply) -> int:
         if not isinstance(reply, Reply) or self._settled != self.calls - 1:

@@ -5,7 +5,7 @@ from urllib.request import Request as HttpRequest, build_opener, ProxyHandler
 from urllib.error import HTTPError
 
 from ...core.records import Failure
-from ...core.providers import PROVIDERS, provider
+from ...core.providers import PROVIDERS, openrouter_slug, provider
 from .chat_completions import ChatCompletions
 from .openai import OpenAIResponses
 from .anthropic import AnthropicMessages, headers as anthropic_headers
@@ -22,7 +22,7 @@ class ModelSession:
     supports_streaming = True
 
     def __init__(self, keyring, *, key=None, key_provider='deepseek', ollama=None,
-                 deepseek_factory=DeepSeek, factories=None):
+                 deepseek_factory=DeepSeek, factories=None, openrouter_key=None):
         # Factories are injectable for offline controls. Every actual request is
         # routed by its immutable conversation/job profile, never the UI default.
         self.factories = {'ollama': lambda: Ollama(self_test=True), 'chat_completions': ChatCompletions,
@@ -37,6 +37,8 @@ class ModelSession:
         if key is not None:
             self._ring(key_provider)
             self._install(key_provider, validate_key(key), 'session')
+        if openrouter_key and 'openrouter' not in self.keys:
+            self._install('openrouter', validate_key(openrouter_key), 'session')
 
     def _ring(self, provider_id):
         if provider_id not in self.keyrings:
@@ -147,6 +149,11 @@ class ModelSession:
         # embedding, ambient proxies or redirected credentials.
         endpoint = profile.endpoint.rstrip('/') + ('/models' if key is not None else '/api/tags')
         headers = {'Accept': 'application/json', 'Accept-Encoding': 'identity'}
+        router = profile.provider == 'openrouter'
+        if router:
+            # The key-filtered catalogue includes full model cards and pricing.
+            # Only eligible text chat slugs cross the native boundary.
+            endpoint += '/user'
         if profile.provider == 'anthropic':
             headers.update(anthropic_headers(key))
             endpoint += '?limit=1000'
@@ -155,13 +162,20 @@ class ModelSession:
         try:
             opener = build_opener(ProxyHandler({}), NoRedirect())
             with opener.open(HttpRequest(endpoint, headers=headers), timeout=5) as response:
-                raw = response.read(131073)
-                if len(raw) > 131072:
+                limit = 8 * 1024 * 1024 if router else 131072
+                raw = response.read(limit + 1)
+                if len(raw) > limit:
                     raise ValueError
             data = json.loads(raw)
             rows = data['data' if key is not None else 'models']
             if not isinstance(rows, list):
                 raise ValueError
+            if router:
+                rows = [row for row in rows if isinstance(row, dict) and openrouter_slug(row.get('id'))
+                        and isinstance(row.get('architecture'), dict)
+                        and 'text' in row['architecture'].get('input_modalities', [])
+                        and 'text' in row['architecture'].get('output_modalities', [])
+                        and 'tools' in row.get('supported_parameters', [])]
             models = sorted(set(row['id' if key is not None else 'name'] for row in rows))
             if any(not isinstance(name, str) or not name or len(name.encode()) > 1024
                    or key is not None and credential_echo(name, key) for name in models):
@@ -172,11 +186,12 @@ class ModelSession:
             preferred = dict.fromkeys((profile.model, *(name for name, _ in provider(profile.provider).models)))
             displayed = [name for name in preferred if name in models]
             displayed.extend(name for name in models if name not in preferred)
-            return {'models': displayed[:50], 'model_available': profile.model in models,
-                    'has_more': len(models) > 50 or data.get('has_more') is True}
+            page = 1024 if router else 50
+            return {'models': displayed[:page], 'model_available': profile.model in models,
+                    'has_more': len(models) > page or data.get('has_more') is True}
         except HTTPError as error:
             code = 'provider_auth' if error.code in (401, 403) else 'provider_unavailable'
             error.close()
             raise Failure(code, 'The model connection check failed. Check the address and API key.') from None
-        except (OSError, ValueError, KeyError, TypeError):
+        except (OSError, ValueError, KeyError, TypeError, RecursionError):
             raise Failure('provider_unavailable', 'The model list could not be checked. No generation was requested.') from None

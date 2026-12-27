@@ -16,6 +16,9 @@ MAX_FILES = 256
 FEED_BASE = 'https://raw.githubusercontent.com/MiroAtDavid/kejtu-packages/main'
 FEED_URL = FEED_BASE + '/catalogue.json'
 PAGE_SIZE = 24
+MAX_ENTRIES = 64
+# Kejtu's own packages. The app ships a copy of each at the same path below shelf/.
+PACKAGES = 'https://github.com/MiroAtDavid/kejtu-packages'
 
 
 def page(catalogue, offset=0, revision=None, query='', category=None, ids=None):
@@ -120,7 +123,7 @@ def read(snapshot=SNAPSHOT):
     if len(raw) > 1024 * 1024:
         raise ValueError('The Shelf catalogue is too large.')
     value = json.loads(raw)
-    if value['schema'] != 1 or not 1 <= len(value['entries']) <= 32:
+    if value['schema'] != 1 or not 1 <= len(value['entries']) <= MAX_ENTRIES:
         raise ValueError('This Shelf catalogue is not supported.')
     entries, seen = [], set()
     for item in value['entries']:
@@ -129,12 +132,15 @@ def read(snapshot=SNAPSHOT):
             raise ValueError('Duplicate Shelf package identity.')
         seen.add(checked['id'])
         entries.append(checked)
-    return dict(revision=value['revision'], entries=entries)
+    after = value['after_sequence']
+    if type(after) is not int or after < 0:
+        raise ValueError('This Shelf catalogue does not say which published list it follows.')
+    return dict(revision=value['revision'], after_sequence=after, entries=entries)
 
 
 def public():
     value = read()
-    return dict(revision=value['revision'], entries=[{k: e[k] for k in PUBLIC} for e in value['entries']])
+    return dict(value, entries=[{k: e[k] for k in PUBLIC} for e in value['entries']])
 
 
 def selected(identity, expected):

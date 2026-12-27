@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "kiwi": {
+      "type": "http",
+      "url": "https://mcp.kiwi.com/",
+      "description": "Search flights by route, date and price."
+    }
+  }
+}

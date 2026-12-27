@@ -15,7 +15,7 @@
         : undefined,
     tasks: tasksDue ? "Due today or overdue" : undefined,
   };
-  const sections = [
+  const destinations = [
     { id: "overview", label: "Calendar", icon: "calendar" },
     { id: "semesters", label: "Projects", icon: "book" },
     { id: "research", label: "Research", icon: "search" },
@@ -25,7 +25,7 @@
 </script>
 
 <nav class="study-nav" aria-label="Workspace destinations">
-  {#each sections as item}
+  {#each destinations as item}
     {@const notice = notices[item.id]}
     <button
       class="sidebar-menu-row"

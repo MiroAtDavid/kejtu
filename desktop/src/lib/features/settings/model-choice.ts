@@ -1,4 +1,5 @@
 import type {
+  ChatgptStatus,
   ModelSettings,
   Profile,
   Provider,
@@ -12,28 +13,59 @@ export type ModelList = {
   hasMore: boolean;
   choices: { model: string; label: string }[];
 };
-// Every provider is offered, always in this order. A plan comes before the
-// key of the same maker; a provider this list does not know yet goes last.
-const ORDER: Provider[] = [
-  "chatgpt",
-  "openai",
-  "deepseek",
-  "kimi",
-  "greenpt",
-  "anthropic",
-  "ollama",
-];
-export function ordered(providers: ProviderDescriptor[]) {
-  const place = (item: ProviderDescriptor) => {
-    const index = ORDER.indexOf(item.id);
-    return index < 0 ? ORDER.length : index;
-  };
-  return [...providers].sort((a, b) => place(a) - place(b));
+// A provider whose plan and key are separate connections is still one provider
+// to the person choosing. The plan belongs to the entry named here.
+const PLANS: Partial<Record<Provider, { id: Provider; label: string }>> = {
+  chatgpt: { id: "openai", label: "OpenAI" },
+};
+type Named = { id: Provider; label: string };
+export type Entry<T extends Named = Named> = Named & { ways: T[] };
+
+/** The entry a connection is listed under. */
+export function entryOf(id: Provider): Provider {
+  return PLANS[id]?.id ?? id;
+}
+export function isPlan(id: Provider) {
+  return !!PLANS[id];
+}
+/** One entry per provider, from A to Z, with its plan before its key. */
+export function entries<T extends Named>(providers: readonly T[]): Entry<T>[] {
+  const found = new Map<Provider, Entry<T>>();
+  for (const item of providers) {
+    const { id, label } = PLANS[item.id] ?? item;
+    const entry = found.get(id) ?? { id, label, ways: [] };
+    if (isPlan(item.id)) entry.ways.unshift(item);
+    else entry.ways.push(item);
+    found.set(id, entry);
+  }
+  return [...found.values()].sort((a, b) =>
+    a.label.localeCompare(b.label, "en"),
+  );
+}
+/** The rows below a provider that can be used in more than one way, where only
+ * the choice matters and not how each is set up. */
+export function plainWays(entry: Entry | undefined) {
+  if (!entry || entry.ways.length < 2) return [];
+  return entry.ways.map(({ id, label }) =>
+    isPlan(id)
+      ? { id, name: label }
+      : { id, name: "API key", state: "Billed per use" },
+  );
 }
 
 /** Whether the plan is signed in. Read locally after the page; null until
  * that answer is there. */
 export type Connected = boolean | null;
+
+type Account = ChatgptStatus["accounts"][number];
+/** The plan's own row: whose it is, or why it cannot be used. */
+export function planState(account: Account | undefined) {
+  return account?.status === "connected"
+    ? account.label
+    : account?.status === "permission_needed"
+      ? "Plan usage disabled"
+      : "Not signed in";
+}
 
 /** Whether new conversations could run on this supplier now. */
 export function isReady(
@@ -68,6 +100,26 @@ export function missing(
     : status === "unavailable"
       ? `The desktop keyring with the ${descriptor.label} key could not be read.`
       : "";
+}
+
+/** The way a newly picked provider starts with: its plan when that is signed
+ * in or not read yet, otherwise its key when there is one. A key is billed per
+ * use, so it is never what an open question falls back to. */
+export function startWith(
+  entry: Entry<ProviderDescriptor>,
+  saved: ModelSettings,
+  chatgptConnected: Connected,
+) {
+  const own = entry.ways.find((item) => item.id === saved.active);
+  return (
+    own ??
+    entry.ways.find(
+      (item) =>
+        isReady(item, saved, chatgptConnected) ||
+        (isPlan(item.id) && chatgptConnected === null),
+    ) ??
+    entry.ways[0]
+  );
 }
 
 export function thinkingFor(

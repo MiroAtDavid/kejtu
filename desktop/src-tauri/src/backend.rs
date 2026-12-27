@@ -17,7 +17,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use crate::{backend_process::OwnedChild, private_file, transport, wire};
 
 static REQUEST_COUNTER: AtomicU64 = AtomicU64::new(1);
-const STORE_SCHEMA_VERSION: u32 = 46;
+const STORE_SCHEMA_VERSION: u32 = 47;
 
 /// Window title for the development runtime. Owned by the frontend route
 /// (`routes/+page.svelte`); the renderer receipt must echo it exactly.
@@ -246,7 +246,9 @@ impl Backend {
                 Some(&package.profile),
                 NoteSelection::Write,
                 Some(&package.standing),
-                None,
+                // Offers the per-chat switch only. It stays off until the person
+                // confirms it for one chat in the native dialog.
+                crate::package_startup::host_folder(),
                 settings_key,
             )
             .await;
@@ -259,7 +261,8 @@ impl Backend {
         // A host shell is never offered to content served by a development HTTP server,
         // except where the owner's saved launch environment names a folder for this app
         // itself. That separate name keeps this app's own archive; the controller's
-        // name keeps its isolated profile. Neither exists in a release build.
+        // name keeps its isolated profile. A release build reads neither: the
+        // installed Linux app starts in the home folder (package_startup.rs).
         let debug_linux = cfg!(all(target_os = "linux", debug_assertions));
         let app_root = if debug_linux {
             std::env::var_os("KEJTU_HOST_DEVELOPMENT_APP_ROOT").map(PathBuf::from)
@@ -895,6 +898,9 @@ impl Backend {
                     "expected_previous_turn_id":arguments["expected_previous_turn_id"],"text":arguments["text"]});
                 if let Some(skill) = arguments.get("skill").filter(|value| !value.is_null()) {
                     intent["skill"] = skill.clone();
+                }
+                if let Some(picture) = arguments.get("picture") {
+                    intent["picture"] = picture.clone();
                 }
                 sha256_hex(
                     &serde_json::to_vec(&intent)

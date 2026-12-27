@@ -20,6 +20,18 @@ from .memory import CHUNK_BYTES
 from .note_removal import key_digest
 from . import note_metadata
 
+# Past tool names stay valid even after access is revoked or a tool is retired.
+# Recognizing a receipt here grants no authority to read its source or run it again.
+HISTORICAL_TOOLS = frozenset({
+    'write_note', 'note_outcome', 'search_memory', 'read_memory', 'search_history',
+    'read_history', 'read_reference', 'personal_tasks', 'research_tasks', 'reminders',
+    'background_interests', 'people', 'web_search', 'web_read', 'mcp_tools', 'mcp_call',
+    'mcp_read', 'list_skills', 'read_skill', 'skill_files', 'university', 'create_picture',
+    'list_pictures', 'read_picture',
+    'exec', 'process', 'read_source', 'edit_source', 'patch_source', 'get_media',
+    'media', 'coding_worker', 'codex_worker',
+})
+
 NOTES_SCHEMA = '''
 CREATE TABLE note_write_grants(conversation_id TEXT PRIMARY KEY REFERENCES conversations(id),
  bank_id TEXT NOT NULL REFERENCES memory_banks(id), enabled INTEGER NOT NULL CHECK(enabled IN (0,1)),
@@ -396,19 +408,8 @@ class NoteStore:
         delete receipts without a cached history copy resurrecting their IDs.
         Never turn a missing/withheld outcome into a claim that no save happened.
         """
-        # This validates the shared historical operation log, not just note
-        # operations or currently granted tools. Task use must remain a valid
-        # identity on later turns (including after its grant is disabled).
-        # Web actions remain valid history even after web access is switched off.
-        # Task effects/read authority still belong to the task owner; they do
-        # not become note outcomes merely by passing this fixed-name check.
-        # Optional workspace tools remain valid history after access is disabled.
-        # Their effects belong to workspace receipts, never note outcomes.
         # Earlier work keeps its admission-time bounds when current settings change.
         limits = self.store.execution.for_turn(turn_id)
-        names = {'write_note', 'note_outcome', 'search_memory', 'read_memory',
-                 'search_history', 'read_history', 'read_reference', 'personal_tasks', 'research_tasks', 'reminders', 'background_interests', 'people', 'web_search', 'web_read', 'mcp_tools', 'mcp_call', 'mcp_read','list_skills','read_skill','skill_files',
-                 'university', 'media', 'coding_worker', 'codex_worker', 'exec', 'process', 'read_source', 'edit_source', 'patch_source', 'get_media'}
         deliveries = {'started', 'prepared', 'submitted', 'failed', 'interrupted'}
         statuses = {'complete', 'page', 'not_delivered', 'not_executed', 'committed',
                     'unchanged', 'partial', 'unconfirmed', 'rejected', 'unknown', 'not_recorded', 'delivery_unknown', 'preview'}
@@ -428,7 +429,7 @@ class NoteStore:
                 raise Failure('note_outcome_unknown', 'Historical action metadata exceeds its saved execution bound.')
             operations = []
             for row in rows:
-                if (row['name'] not in names or row['state'] not in deliveries
+                if (row['name'] not in HISTORICAL_TOOLS or row['state'] not in deliveries
                         or type(row['ordinal']) is not int or not 1 <= row['ordinal'] <= limits.operations):
                     raise Failure('note_outcome_unknown', 'Historical operation identity is invalid.')
                 # Only fixed application vocabulary enters the system record;

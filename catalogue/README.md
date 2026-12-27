@@ -1,10 +1,13 @@
 # Kejtu's starter Shelf
 
-The app ships an offline catalogue of nine optional upstream packages and two bundled Kejtu adaptations.
+The app ships an offline catalogue of nine optional upstream packages, two bundled Kejtu adaptations
+and 28 connection packages written by Kejtu: 21 services used with an account and seven public searches.
 These optional packages start uninstalled. Projects, Learning & study and
 Development come with Kejtu. Upstream package payloads are downloaded directly
 from their original public GitHub repositories only when someone chooses Install.
 Improve a process and Project risks are bundled with their licences and provenance.
+A connection package holds one hosted service's address, a short description and a
+licence, and no program or instructions. The app ships a copy of these small files.
 There is no catalogue model call, account broker or mirrored package service.
 
 ## Sources and maintenance
@@ -41,6 +44,34 @@ content-addressed manifests available to people who still have an older saved
 list. The app verifies the signature before replacing its local list and
 checks the selected manifest and upstream blobs at install time.
 
+`after_sequence` in `sources.json` is the newest published sequence the app's list
+follows. A list saved by an earlier app, up to that number, is offered together with
+the shipped entries, so new entries appear after an update without a download. A
+later published list replaces both, which is how an entry is withdrawn. It must
+therefore also contain the shipped entries that should stay. Raise `after_sequence`
+when the shipped list is prepared after a newer publication.
+
+### Adding a connection package
+
+Kejtu's own packages live in `MiroAtDavid/kejtu-packages` under `packages/<id>/`
+with `plugin.json`, `mcp.json` and `README.md`; `packages/LICENSE` covers them. The
+app carries the same tree in `src/kejtu_next/shelf/packages/`. Installation reads a
+shipped file only when it equals the entry's pins and otherwise downloads the pinned
+commit. To add or change one:
+
+1. Edit the shipped copy, copy the tree into a clone of the packages repository and
+   commit it there.
+2. Put that commit into the source records in `sources.json`.
+3. Run the builder with `--packages <clone>`. It reads these packages from the clone,
+   checks that the shipped copy is the same, and reads everything else from GitHub.
+4. Push that exact commit before releasing the app or a list that names it. Until
+   then **View source** and older apps cannot find it. After a rebase or squash the
+   commit is a different one: update the records and build again.
+
+A public search service also needs its first tool in `firstTools` in
+`desktop/src/lib/features/settings/package-setup.ts`, otherwise Install & enable
+allows every tool it offers.
+
 ### Adding a bundled skill
 
 Place the verified `SKILL.md`, `LICENSE` and `PROVENANCE.md` in
@@ -61,7 +92,7 @@ retaining the existing remote pins, build each new bundled source with
 results to the existing snapshot in source order, and recompute `revision` as
 the SHA256 of the concatenated entry digests encoded as UTF-8. Confirm every
 reused entry still corresponds exactly to its source record and review that the
-nine existing entries are unchanged. Use the normal builder when refreshing
+existing entries are unchanged. Use the normal builder when refreshing
 remote pins.
 
 Admission here means the original files and supported components are verified;

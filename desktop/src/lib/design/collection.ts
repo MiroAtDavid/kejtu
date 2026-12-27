@@ -4,12 +4,16 @@
  * collection page starts.
  */
 export function toPageTop(node: HTMLElement | undefined) {
-  if (!node) return;
+  pageScroller(node)?.scrollTo?.({ top: 0 });
+}
+/** Whatever scrolls this page. */
+export function pageScroller(node: HTMLElement | undefined): Element | null {
+  if (!node) return null;
   let scroller = node.parentElement;
   while (
     scroller &&
     !/(auto|scroll)/.test(getComputedStyle(scroller).overflowY)
   )
     scroller = scroller.parentElement;
-  (scroller ?? node.ownerDocument.scrollingElement)?.scrollTo?.({ top: 0 });
+  return scroller ?? node.ownerDocument.scrollingElement;
 }

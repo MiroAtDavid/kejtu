@@ -1,4 +1,11 @@
 <script lang="ts">
+  import ChatPictureView from "../pictures/ChatPictureView.svelte";
+  import { PICTURE_CHAT, type PictureChat } from "../pictures/chat-pictures";
+  import { readable } from "svelte/store";
+  const pictureChat = getContext<PictureChat | undefined>(PICTURE_CHAT);
+  const enlarged = pictureChat?.viewer ?? readable(null);
+  import PictureCard from "../pictures/PictureCard.svelte";
+  import { land } from "../pictures/picture-motion";
   import ChatNoticeCard from "./ChatNotice.svelte";
   import type { ChatNotice } from "$lib/features/reminders/messages";
   export let notices: ChatNotice[] = [];
@@ -404,6 +411,7 @@
   /** Called before a page replacement, hiding the reader or leaving a conversation. */
   export function remember(capture = true): ReadingPosition | undefined {
     if (!scroller || !selected) return undefined;
+    if (behindPicture) return behindPicture;
     if (
       !visible ||
       !loaded ||
@@ -423,6 +431,35 @@
     positions.set(selected, position);
     onRemember(selected, position);
     return position;
+  }
+
+  // A large picture takes the transcript's place in the shared scroller.
+  // Keep the reader's line while it is open and return to it afterwards.
+  let behindPicture: ReadingPosition | undefined;
+  let pictureOpen = false;
+  let lastPicture = "";
+  $: if ($enlarged) lastPicture = $enlarged.id;
+  $: if (mounted && !!$enlarged !== pictureOpen) {
+    if (!pictureOpen) behindPicture = remember();
+    pictureOpen = !pictureOpen;
+    if (pictureOpen) stopFollowMotion();
+    else
+      void tick().then(async () => {
+        const position = behindPicture;
+        behindPicture = undefined;
+        // Another conversation may already own the shared scroller.
+        if (!mounted) return void land(lastPicture, null);
+        if (position) await applyPosition(position);
+        settle(true);
+        await tick();
+        // Only now is its card where the reader left it.
+        void land(
+          lastPicture,
+          scroller?.querySelector<HTMLElement>(
+            `[data-picture="${lastPicture}"]`,
+          ),
+        );
+      });
   }
 
   async function applyPosition(position: ReadingPosition) {
@@ -522,6 +559,7 @@
       !visible ||
       !loaded ||
       restorePending ||
+      pictureOpen ||
       !scroller ||
       scroller.clientHeight === 0
     )
@@ -549,6 +587,7 @@
     forcedEntry = "";
     stopFollowMotion();
     anchoredId = "";
+    behindPicture = undefined;
     following = true;
     if (scroller && visible) scroller.scrollTop = scroller.scrollHeight;
     remember();
@@ -622,10 +661,12 @@
   }
 
   function onGesture(event: Event) {
+    // The panel beside the chat shares its scroller, but using it is not
+    // reading back in the conversation.
     if (
       event.target instanceof Element &&
       event.target.closest(
-        "form, textarea, input, .composer, .column-left, dialog",
+        "form, textarea, input, .composer, .column-left, .column-document, .workspace-surface, dialog",
       )
     )
       return;
@@ -634,7 +675,7 @@
     if (
       event.type === "pointerdown" &&
       event.target instanceof Element &&
-      event.target.closest(".image-gallery")
+      event.target.closest(".image-gallery, .picture-card")
     )
       return;
     if (
@@ -766,6 +807,7 @@
     // The coordinator saves before replacing the shared scroll contents. A
     // teardown read would observe a clamped offset from the next conversation.
     if (!scrollElement) remember();
+    mounted = false;
     detach();
     sizeObserver?.disconnect();
     stopFollowMotion();
@@ -789,6 +831,7 @@
 
   <div
     class="turns"
+    class:behind-picture={!!$enlarged}
     role="region"
     aria-label="Conversation transcript"
     bind:this={localScroller}
@@ -1073,6 +1116,11 @@
                       <p class="detail">{view.turn.detail}</p>
                     {/if}
                   {/if}
+                  {#if view.turn.picture_id && !collapsed[view.turn.id]}
+                    {#key view.turn.picture_id}<PictureCard
+                        id={view.turn.picture_id}
+                      />{/key}
+                  {/if}
                   <!-- Wait for the last stream page before showing the footer. -->
                   {#if settled}
                     <ContextLine
@@ -1132,8 +1180,11 @@
     {/if}
   </div>
 
+  {#if $enlarged && pictureChat}
+    <ChatPictureView chat={pictureChat} picture={$enlarged} {visible} />
+  {/if}
   <div class="reply-bar" bind:this={replyBar}>
-    {#if !following && !readingActivityAtEnd && turns.length}
+    {#if !$enlarged && !following && !readingActivityAtEnd && turns.length}
       <div class="latest-rail"><Latest visible onLatest={toLatest} /></div>
     {/if}
     {#if status}<div class="status">{@render status()}</div>{/if}
@@ -1442,6 +1493,9 @@
 
   /* In the desktop shell the workspace scrolls. Keep the bar in flow so
      the last reply can always scroll clear of the field as a draft grows. */
+  .turns.behind-picture {
+    display: none;
+  }
   .external .turns {
     overflow: visible;
     flex: 1 0 auto;

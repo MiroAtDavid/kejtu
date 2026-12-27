@@ -25,7 +25,7 @@ from .research import ResearchSession
 from .reminders import ReminderSession
 from .people import PeopleSession
 from .web import WebSession
-from .mcp import McpSession
+from .mcp import McpSession, TERMINAL_SERVER
 from .skills import SkillSession
 from .workspace_session import WorkspaceSession, enabled as workspace_enabled
 from ..core.workspace import GUIDE as WORKSPACE_GUIDE
@@ -99,6 +99,7 @@ class TurnService:
         self.web_backends = web_backends
         self.mcp_host = mcp_host
         self.reply_guide = reply_guide
+        self.pictures = None
         self.project_coding = bool(project_coding)
         # Guide delivery is independent of the archive, onboarding and skill selection.
         self.on_demand_guides = self.project_coding or on_demand_guides
@@ -106,6 +107,7 @@ class TurnService:
         # checked for every turn when the launcher permits this archive's memory.
         self.archive_access = not project_coding or project_coding == 'memory'
         self.worker_demo = None
+        self.host_commands = False  # This app offers the per-chat switch; it grants nothing here.
         self.research_readers = {}
 
     async def wait_for_research_readers(self):
@@ -279,7 +281,7 @@ class TurnService:
         except ValueError as error:
             raise Failure('image_input_unavailable', str(error)) from None
 
-    async def run(self, turn_id: str, *, include_turns=(), host_session=None) -> Turn:
+    async def run(self, turn_id: str, *, include_turns=(), host_session=None, picture=None) -> Turn:
         admitted = self.store.turn(turn_id)
         if admitted.status != 'running':
             return admitted
@@ -345,13 +347,14 @@ class TurnService:
                             with_mcp=conversation.history_enabled and bool(mcp_manifest['servers']),
                             with_skills=conversation.history_enabled and bool(skills),
                             with_host_development=host_session is not None,
+                            with_pictures=bool(conversation.history_enabled and self.pictures and self.pictures.available()),
                             with_workspace=workspace_access)
             ledger.coding_compaction = (coding_compaction_threshold(conversation.profile) is not None
                 and (host_session is not None or bool(skill_selection and skill_selection['name'] == 'kejtu-development')))
             ledger.accounting = RequestAccounting(conversation.profile, request_schema(
                 history=ledger.with_history, reference=ledger.with_reference, memory=ledger.with_memory,
                 notes=ledger.with_notes, notes_write=ledger.notes_write, hybrid=ledger.hybrid_memory, tasks=ledger.with_tasks,
-                reminders=ledger.with_reminders, people=ledger.with_people, people_write=ledger.people_write, web=ledger.with_web, web_provider=ledger.web_provider, mcp=ledger.with_mcp, skills=ledger.with_skills, workspace=ledger.with_workspace, host_development=ledger.with_host_development),
+                reminders=ledger.with_reminders, people=ledger.with_people, people_write=ledger.people_write, web=ledger.with_web, web_provider=ledger.web_provider, mcp=ledger.with_mcp, skills=ledger.with_skills, workspace=ledger.with_workspace, host_development=ledger.with_host_development, pictures=ledger.with_pictures),
                 counter=getattr(self.model, 'count_request_tokens', None),
                 provider_first=getattr(self.model, 'rejects_context_overflow', False) is True)
             onboarding = '' if self.project_coding else self.store.onboarding.guidance(conversation_id)
@@ -365,7 +368,7 @@ class TurnService:
                             ledger.max_operations, ledger.turn_limits.seconds, mcp_manifest['revision'], skill_revision,
                             json.dumps(skill_selection,sort_keys=True), host_session.epoch if host_session else None,
                             skills.bundle_revision() if skills else None,
-                            self.workspace.store.epoch() if ledger.with_workspace else None))
+                            ledger.with_pictures, self.workspace.store.epoch() if ledger.with_workspace else None))
             async with asyncio.timeout_at(ledger.deadline):
                 # Verification consumes this turn's existing time allowance and is
                 # inside terminal-outcome handling. Never cache a capability across
@@ -386,7 +389,10 @@ class TurnService:
                 mcp = McpSession(self.mcp_host, self.store, conversation_id, turn_id, ledger,
                                  progress=self.progress) if ledger.with_mcp else None
                 workspace=WorkspaceSession(self.workspace,conversation_id,turn_id,ledger,tasks=tasks) if ledger.with_workspace else None
+                picture_history = None
                 def check_access():
+                    if picture_history:
+                        picture_history.check()
                     for session in (memory, tasks, research, reminders, people, host_session, workspace, skills, mcp, web):
                         if session:
                             session.check()
@@ -472,6 +478,9 @@ class TurnService:
                             self.progress.activity(turn_id, 'reading', operation='read_skill', skill=skill_selection['name'])
                         prefix += (skills.explicit(skill_selection),)
                         if skill_selection['name'] == 'kejtu-development' and not host_session and not self.project_coding:
+                            if self.host_commands and not (mcp and mcp.enabled(TERMINAL_SERVER)):
+                                raise Failure('mcp_unavailable', 'Development needs Bash in this chat. Turn on Host commands, '
+                                              'the >_ button under Send, then send your message again. No model call was sent.')
                             if not mcp:
                                 raise Failure('mcp_unavailable', 'Development needs the enabled terminal connection; no model call was sent.')
                             stage = 'terminal_preparation'
@@ -495,6 +504,28 @@ class TurnService:
                 # Dynamic time follows admitted history, outside saved instructions
                 # and working-summary identity. Tool continuations retain it exactly.
                 latest = (time_context.message(), Message('user', user))
+                if picture:
+                    # Only the current request gets the visual copy. Admission,
+                    # history, memory search and the archive retain the typed text.
+                    action = picture['action']
+                    if action == 'create':
+                        guide = ('The user chose Create image for this message. Prepare one self-contained visual '
+                                 'prompt based on their request and discussion. Call create_picture with source new. '
+                                 'Respect the returned approval status. Do not output an image URL.')
+                    else:
+                        self.pictures.selected_original(conversation_id, picture)
+                        guide = ('The last image in this message is a preview of the finished picture selected by '
+                                 'the user. Discuss what you see. Keep its exact version as the edit source. ')
+                        if action == 'edit':
+                            guide += ('The user chose Edit image. Call create_picture with source previous and '
+                                      'the agreed visual changes. The user must review before generation.')
+                        elif ledger.with_pictures:
+                            guide += ('Only if explicitly asked for a new version, propose the edit with '
+                                      'create_picture, source previous. Questions and suggestions are discussion only.')
+                        else:
+                            guide += 'Editing is unavailable in this chat.'
+                    visual = user + '\n' + picture['preview'] if action != 'create' else user
+                    latest = (time_context.message(), Message('system', guide), Message('user', visual))
                 history_turn = (HistoryTurn(self.store, conversation, turn_id, ledger, memory=memory, notes=notes,
                                            working=self.working_context, tasks=tasks, research=research, reminders=reminders, people=people, web=web, mcp=mcp, skills=skills, workspace=workspace, host_session=host_session, progress=self.progress, clock_context=time_context)
                                 if conversation.history_enabled else None)
@@ -502,6 +533,17 @@ class TurnService:
                                                working=self.working_context)
                 if history_turn:
                     history_turn.checkpoint = checkpoint
+                    history_turn.pictures = self.pictures if ledger.with_pictures else None
+                    history_turn.picture_selection = picture
+                    if ledger.with_pictures:
+                        picture_history = self.pictures.history(history_turn.snapshot, ledger)
+                        history_turn.picture_history = picture_history
+                        def with_hint(text):
+                            return latest[:1] + (Message('system', text),) + latest[1:]
+                        hint = picture_history.hint(lambda text: history_turn.recall_allowance(
+                            prefix, with_hint(text), include_turns) >= 2048)
+                        if hint:
+                            latest = with_hint(hint)
                 if memory and memory.snapshot.hybrid:
                     # Optional original excerpts, never summaries or write authority.
                     # Keep the same ledger and working reserve; omit whole recall

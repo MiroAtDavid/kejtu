@@ -283,6 +283,10 @@
       const names = catalogue.map((tool) => tool.name);
       // Re-enabling preserves an existing limited selection. Only the explicit
       // full-suite action (or first setup) grants the current whole catalogue.
+      if (row.workspace && !row.allowed_tools.length && !all)
+        throw new Error(
+          "Choose read-only tools in Advanced or enable this service in Google Workspace.",
+        );
       const grants = all ? names : row.allowed_tools;
       if (grants.some((name) => !names.includes(name)))
         throw new Error(
@@ -678,6 +682,7 @@
           {#key server.id}
             <RemoteSignIn
               server={server.id}
+              workspace={server.workspace}
               revision={saved.revision}
               disabled={ownerBusy || !active}
               bind:busy

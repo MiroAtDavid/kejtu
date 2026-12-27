@@ -2,6 +2,7 @@
 import asyncio
 import time
 
+from ..core import google_workspace
 from ..core.mcp import TOOL, digest
 from ..core.records import Failure
 from ..core.reference import exact_page
@@ -71,7 +72,10 @@ class McpSession:
         await asyncio.gather(*(c.close() for c in connections.values()))
 
     async def close(self, *, retain_terminal=False):
-        self.monitor.cancel()
+        # On revocation the monitor takes ownership of all connections
+        # before awaiting their close. Cancelling it then would abandon them.
+        if self.authority_error is None:
+            self.monitor.cancel()
         await asyncio.gather(self.monitor, return_exceptions=True)
         if (retain_terminal and self.keep_terminal and not self.authority_error
                 and TERMINAL_SERVER not in self.failed
@@ -116,6 +120,9 @@ class McpSession:
                     'Use terminal_output to observe existing commands; never rerun an uncertain action. '
                     'Stop, connection or permission changes, and app shutdown terminate the terminal.')
 
+    def enabled(self, name):
+        return bool(self.settings['servers'].get(name, {}).get('enabled'))
+
     def server(self, name, tool=None):
         self.check()
         row = self.settings['servers'].get(name)
@@ -132,7 +139,8 @@ class McpSession:
 
     def preflight(self, name, args):
         if name == 'mcp_call':
-            self.server(args['server'], args['tool'])
+            row = self.server(args['server'], args['tool'])
+            google_workspace.check_call(row, args['tool'], args['arguments'])
             self.check_terminal_deadline(args['server'])
             # A batch is authored before any of its results are delivered. A
             # discovery earlier in that same batch cannot justify a guessed call.
@@ -181,7 +189,10 @@ class McpSession:
                 self.progress.activity(self.tid, 'connecting',
                     operation='mcp_call' if is_call else 'mcp_tools', connection=name,
                     action=payload['tool'] if is_call else None)
-            return await connection.request(payload, deadline=deadline, check=lambda: self.server(name))
+            value = await connection.request(payload, deadline=deadline, check=lambda: self.server(name))
+            if google_workspace.service(row):
+                google_workspace.screen(value)
+            return value
         except (Failure, TimeoutError) as error:
             if isinstance(error, Failure) and error.code == 'mcp_not_executed':
                 raise
@@ -285,7 +296,7 @@ class McpSession:
                 row = self.server(server)
                 data = await self.request(server, {'action': 'tools'})
                 terms = args.get('search', '').lower().split()
-                tools = [t for t in data['tools'] if t['name'] in row['allowed_tools'] and
+                tools = [t for t in google_workspace.permitted(row, data['tools']) if t['name'] in row['allowed_tools'] and
                     (not terms or any(term in (t['name']+' '+t.get('description', '')).lower() for term in terms))]
                 offset = args.get('offset', 0)
                 if offset > len(tools):
@@ -308,6 +319,7 @@ class McpSession:
                 return result
             server, tool = args['server'], args['tool']
             row = self.server(server, tool)
+            google_workspace.check_call(row, tool, args['arguments'])
             schema = self.known.get((server, tool))
             if not schema:
                 raise Failure('mcp_discovery_required', 'Discover this tool with mcp_tools in this message before calling it.')

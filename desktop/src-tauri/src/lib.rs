@@ -177,6 +177,7 @@ fn native_commands(invoke: tauri::ipc::Invoke<tauri::Wry>) -> bool {
         native_present,
         files::choose_folder,
         pdf_copy::save_pdf_copy,
+        pdf_copy::save_picture_copy,
         pdf_copy::save_docx_copy,
         pdf_copy::save_markdown_copy,
         image_input::read_dropped_image,
@@ -184,6 +185,8 @@ fn native_commands(invoke: tauri::ipc::Invoke<tauri::Wry>) -> bool {
         image_input::read_composer_clipboard,
         #[cfg(target_os = "linux")]
         clipboard::write_clipboard_text,
+        #[cfg(target_os = "linux")]
+        clipboard::write_clipboard_picture,
         #[cfg(target_os = "linux")]
         page_view::page_mount,
         #[cfg(target_os = "linux")]

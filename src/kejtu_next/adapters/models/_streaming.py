@@ -3,6 +3,7 @@ import json
 from time import monotonic
 
 from ...core.records import Failure, ModelProgress
+from . import _openrouter
 
 
 def invalid():
@@ -115,6 +116,7 @@ class Assembly:
 
 def chat_completion_stream(response, packet, progress):
     greenpt = packet['profile']['provider'] == 'greenpt'
+    router = _openrouter.StreamDetails() if packet['profile']['provider'] == 'openrouter' else None
     full_glm = greenpt and packet['profile']['model'] == 'glm-5.3'
     assistant_seen = False
     padding_seen = False
@@ -129,6 +131,8 @@ def chat_completion_stream(response, packet, progress):
             if raw == '[DONE]':
                 break
             event = json.loads(raw)
+            if router:
+                router.observe(event)
             if (not isinstance(event, dict) or event.get('object') != 'chat.completion.chunk'
                     or event.get('error') is not None):
                 raise invalid()
@@ -159,7 +163,13 @@ def chat_completion_stream(response, packet, progress):
             delta = choice.get('delta')
             if not isinstance(delta, dict):
                 raise invalid()
+            if router:
+                _openrouter.check_chat_output(delta)
+            if router and choice.get('error') is not None:
+                _openrouter.check_event(choice)
             if finish is not None:
+                if router and _openrouter.accounting_only(choice, finish, event.get('usage')):
+                    continue
                 # Full GLM sends one all-null choice before usage. Never accept
                 # another finish, data, or tool fragments beyond the boundary.
                 if (full_glm and not padding_seen and choice.get('finish_reason') is None
@@ -180,7 +190,16 @@ def chat_completion_stream(response, packet, progress):
                 raise invalid()
             if tool_chunks:
                 assembly.tool()
-            assembly.append(delta.get('content'), delta.get('reasoning_content'))
+            if router:
+                router.append(delta, assembly)
+                thought = _openrouter.reasoning_text(delta)
+                # A plain reasoning delta can duplicate the signed block.
+                # Only the structured continuation needs to be retained.
+                if router.items:
+                    thought = None
+                assembly.append(delta.get('content'), thought)
+            else:
+                assembly.append(delta.get('content'), delta.get('reasoning_content'))
             for fragment in tool_chunks:
                 if not isinstance(fragment, dict):
                     raise invalid()
@@ -217,6 +236,9 @@ def chat_completion_stream(response, packet, progress):
         raise invalid()
     message = {'role': 'assistant', 'content': ''.join(assembly.text),
                'reasoning_content': ''.join(assembly.reasoning)}
+    if router and router.items:
+        message.pop('reasoning_content')
+        message['reasoning_details'] = router.finish()
     if calls:
         message['tool_calls'] = [calls[index] for index in sorted(calls)]
     return assembly.encoded({'object': 'chat.completion', 'choices': [

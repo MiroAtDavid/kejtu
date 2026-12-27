@@ -19,6 +19,25 @@ export type SetupResult =
       fields: McpInput[];
     };
 
+/** Public services on the Shelf whose search works without an account. Setup
+ * allows that search alone. The other tools they offer, some for carts and
+ * payments, stay a separate choice in Connections. Keyed by catalogue id. */
+const firstTools: Record<string, string> = {
+  kiwi: "search-flight",
+  trivago: "trivago-accommodation-radius-search",
+  wego: "flights_search",
+  viator: "search_experiences",
+  carjet: "cheapest_car",
+  ryanair: "locate-get-routes",
+  shop: "search_catalog",
+};
+
+export function firstTool(catalogueId: string | undefined): string | undefined {
+  return catalogueId && Object.hasOwn(firstTools, catalogueId)
+    ? firstTools[catalogueId]
+    : undefined;
+}
+
 /** One setup action, using the existing owners and their revision checks.
  * Installation alone still grants nothing at the backend boundary. This is
  * called only by Install & enable or the explicit Finish setup action.
@@ -74,6 +93,12 @@ export async function setupPackage(
   }
   for (const part of parts.filter((part) => part.kind === "connection")) {
     const row = connections!.servers.find((server) => server.id === part.name)!;
+    // Workspace has its own explicit per-service consent and enable action,
+    // even for a package imported from a folder. Never grant every account.
+    if (row.workspace)
+      throw new Error(
+        "Choose Google services separately in their connection settings.",
+      );
     const account = () => ({
       kind: "inputs" as const,
       server: row.id,
@@ -118,7 +143,17 @@ export async function setupPackage(
         `${row.id} did not provide any tools. Setup is not complete.`,
       );
     check();
-    const grants = tools.map((tool) => tool.name);
+    let grants = tools.map((tool) => tool.name);
+    const first = firstTool(item.origin.catalogue_id);
+    if (first) {
+      // Switched off and on again: keep the tools chosen before.
+      const chosen = grants.filter((name) => row.allowed_tools.includes(name));
+      if (!chosen.length && !grants.includes(first))
+        throw new Error(
+          `${row.id} no longer offers its search tool. Choose its tools in Connections.`,
+        );
+      grants = chosen.length ? chosen : [first];
+    }
     connections = await request("mcp.update", {
       action: "permissions",
       server: row.id,

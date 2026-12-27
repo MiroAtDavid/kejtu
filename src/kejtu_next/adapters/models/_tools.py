@@ -2,6 +2,7 @@
 import json
 
 from ...core.budget import message_cost
+from . import _openrouter
 from ...core.reference import tool_schema
 from ...core.tools import schemas
 from ...core.providers import provider as provider_spec
@@ -103,7 +104,11 @@ def wire_messages(messages: list[dict], provider: str, *, model=None) -> list[di
         if images > MAX_REQUEST_IMAGES:
             raise Failure('image_input_size', 'This request contains too many images. Continue with fewer pages.')
         row = {'role': message['role'], 'content': content}
-        if 'reasoning' in message:
+        if 'reasoning' in message and provider == 'openrouter':
+            if message['role'] != 'assistant':
+                raise Failure('provider_state_integrity', 'Only assistant messages may carry reasoning.')
+            row.update(_openrouter.replay(message['reasoning']))
+        elif 'reasoning' in message:
             row['reasoning_content' if provider_spec(provider).transport == 'chat_completions' else 'thinking'] = message['reasoning']
         if 'tool_calls' in message:
             if provider_spec(provider).transport == 'chat_completions':
@@ -126,6 +131,6 @@ def tool_specs(values):
         return [tool_schema()]
     flags = {name: values.get(name, False) for name in (
         'reference', 'memory', 'notes', 'notes_write', 'tasks', 'notebook_only',
-        'web_only', 'reminders', 'people', 'people_write', 'web', 'mcp', 'skills', 'workspace', 'host_development')}
+        'web_only', 'reminders', 'people', 'people_write', 'web', 'mcp', 'skills', 'workspace', 'host_development', 'pictures')}
     return schemas(history=True, hybrid=values.get('hybrid_memory', False),
                    web_provider=values.get('web_provider', 'searxng'), **flags)

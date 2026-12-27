@@ -14,6 +14,7 @@ from ..core.vision import MAX_IMAGES, VISUAL_TOOLS, supported as supports_images
 from ..core.context import RequestAccounting, byte_count, digest, message_ids
 from ..core.coding_context import compacted_assistant, retained_inputs
 from ..core.reference import arguments
+from ..core.pictures import TOOLS as PICTURE_TOOLS, arguments as picture_arguments
 from ..core.tools import HistoryArgumentFailure, history_arguments
 from ..core.memory import MemoryArgumentFailure, memory_arguments
 from ..core.notes import NoteArgumentFailure, note_arguments
@@ -37,6 +38,9 @@ PEOPLE_READS = set(PEOPLE_FIELDS) - set(PEOPLE_WRITES)
 
 class OperationLoop:
     history_tools = False
+    pictures = None
+    picture_selection = None
+    picture_history = None
     reference_id = None
     checkpoint = None
     research = None
@@ -138,6 +142,12 @@ class OperationLoop:
                         host_targets[position-1] = self.host_session.preflight(call.name, args, edit_paths=edit_paths)
                         if call.name == 'exec' and 'commands' in args:
                             command_counts[position - 1] = len(args['commands'])
+                    except Failure as error:
+                        preflight_errors[position-1] = dict(status='not_executed', reason=error.code, recovery=error.detail)
+                        args = None
+                elif self.pictures and ledger.with_pictures and call.name in PICTURE_TOOLS:
+                    try:
+                        args = picture_arguments(call)
                     except Failure as error:
                         preflight_errors[position-1] = dict(status='not_executed', reason=error.code, recovery=error.detail)
                         args = None
@@ -444,7 +454,7 @@ class OperationLoop:
                 workspace_tool=call.name in ('university','media')
                 skilled = call.name in SKILL_TOOLS
                 connected = call.name in ('mcp_tools','mcp_call','mcp_read')
-                searching = (call.name in ('search_history', 'search_memory', 'web_search') or connected or skilled
+                searching = (call.name in ('search_history', 'search_memory', 'web_search') or connected or skilled or call.name in PICTURE_TOOLS
                              or call.name in HOST_TOOLS or call.name=='read_memory' and 'image_index' in (args or {}))
                 task = call.name == 'personal_tasks'
                 research = call.name == 'research_tasks'
@@ -520,6 +530,11 @@ class OperationLoop:
                                     raise
                                 finally:
                                     host_timing['duration_ms'] = round((clock() - started) * 1000)
+                            elif self.pictures and call.name == 'create_picture':
+                                result = self.pictures.offer(self.origin_id, args, budget, self.picture_selection,
+                                                             self.picture_history)
+                            elif self.picture_history and call.name in ('list_pictures', 'read_picture'):
+                                result = await self.picture_history.lookup(call.name, args, budget)
                             elif workspace_tool:
                                 result=await self.workspace.operation(call.name,args,allowance,budget)
                             elif skilled:
@@ -581,7 +596,7 @@ class OperationLoop:
                 # Offer only the visual inputs of trusted foreground results.
                 # A reference never widens the existing result/context budget.
                 if (budget and not (ledger.notebook_only or ledger.web_only)
-                        and call.name in VISUAL_TOOLS and call.name != 'read_memory'
+                        and call.name in VISUAL_TOOLS and call.name not in ('read_memory', 'read_picture')
                         and (result.get('domain'), result.get('encoding')) == VISUAL_TOOLS[call.name]
                         and result.get('visual_inputs')):
                     pictures = result['visual_inputs']

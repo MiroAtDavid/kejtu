@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "readwise": {
+      "type": "http",
+      "url": "https://mcp2.readwise.io/mcp",
+      "description": "Bring your saved articles and highlights into research."
+    }
+  }
+}
