@@ -15,11 +15,11 @@
       "sha256": "409583b77b411d32bca7ad1d57f4118a9328be9570f63be66273c17d82b5171f"
     },
     "CHANGELOG.md": {
-      "bytes": 12587,
+      "bytes": 12657,
       "mode": "100644",
-      "sha256": "eb2699681f7cc661ecd56753e6d797cd59fc9dd131d579b9126d73c913ba1e99",
+      "sha256": "e29791d02d305f0352c0ccac2b75b280b8e1d7de3658ff3cd8eff998a2029776",
       "source": "CHANGELOG.md",
-      "source_sha256": "eb2699681f7cc661ecd56753e6d797cd59fc9dd131d579b9126d73c913ba1e99"
+      "source_sha256": "e29791d02d305f0352c0ccac2b75b280b8e1d7de3658ff3cd8eff998a2029776"
     },
     "CREDITS.md": {
       "bytes": 2845,
@@ -3395,6 +3395,13 @@
       "source": "docs/images/kejtu-card.png",
       "source_sha256": "847f2790b1c1311c6b2dcef47d2a3b4cff7453b91e310e7419f7b52a8c5cf8c8"
     },
+    "docs/images/kejtu-picture-in-chat.png": {
+      "bytes": 650570,
+      "mode": "100644",
+      "sha256": "ad478c14733423ed3211f752296342cfd499b6b47c58a5d7ea633df720194c94",
+      "source": "docs/images/kejtu-picture-in-chat.png",
+      "source_sha256": "ad478c14733423ed3211f752296342cfd499b6b47c58a5d7ea633df720194c94"
+    },
     "docs/images/kejtu-project-workspace.png": {
       "bytes": 245339,
       "mode": "100644",
@@ -6231,12 +6238,12 @@
       "source_sha256": "a2f3c7e97a8072d0a64fd6fdf9ba46b9ae2b0a0850732916a6e8d0e2df15bc04"
     }
   },
-  "inclusion_manifest_sha256": "aa7ce6afba3ffce9b2546cd9a7ea710c7724a57e5fa5107e6d3750c681a45222",
+  "inclusion_manifest_sha256": "b677be5e0137521bead9b88505b54ab28fcf4e8a0d69f31cbe04ae8b70700a8e",
   "kind": "linux-source-x86_64",
   "schema": 1,
-  "source_commit": "bf292c2089a236dd3934ea140226c93e64b95d67",
-  "source_date_epoch": 1798403639,
-  "source_tree": "7adde0cb20ca4061911cab0b366bcc6c8f981900",
+  "source_commit": "45b0f517348f5f5e0730610e5af0b3393712e6fe",
+  "source_date_epoch": 1798415176,
+  "source_tree": "7a994e2646f6603abde6003200e98b10e6d99448",
   "transformations": {
     "desktop/package-lock.json": {
       "unreachable_package_entries_removed": 84

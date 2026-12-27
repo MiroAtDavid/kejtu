@@ -4,16 +4,19 @@
 
 ### Make and edit pictures
 
-> Make a poster for opening night. Dark blue background, one lit frame on the wall, no text.
+> Recreate Kejtu in a picture, but give him some swag.
 
-Ask for a picture in chat and it appears below the reply. Your usual chat model writes the instructions and a separate image model makes the picture. Choose that one under **Settings → Models → Image generation**: OpenRouter, OpenAI or Google Gemini, each with its own API key.
+Ask for a picture in chat and it appears below the reply. Your usual chat model writes the instructions and a separate image model makes the picture. Click the picture to enlarge it, save it or open **Gallery**.
 
-- Click a picture to see it large, save it or open **Gallery**.
-- With a picture open, choose **+ → Discuss this image** to ask about it or **+ → Edit this image** to make a new version. The original stays as it was.
-- You can also ask about earlier pictures in the same chat, such as “Was the first poster blue?” With a chat model that can see images, Kejtu looks at that version again.
-- **+ → Gallery** opens beside the chat and keeps your pictures by day, with their versions and instructions. You can search it and make pictures there directly.
+[![Kejtu reading a book, wearing a navy cap and a gold chain](docs/images/kejtu-picture-in-chat.png)](docs/images/kejtu-picture-in-chat.png)
 
-Image generation is off until you set it up. After that, new pictures you ask for start without another question. Edits you ask for in chat wait until you click **Generate**. Your image provider may charge for each picture. The ChatGPT plan does not cover them.
+With the picture open, choose **+ → Discuss this image** to ask about it or **+ → Edit this image** to make a copy with your changes. The original stays in **Gallery**.
+
+If your chat model can see images, you can also ask about pictures you made earlier in the same chat. Open **+ → Gallery** to browse by day, search your pictures or make one directly.
+
+Image generation is off until you set it up. Choose OpenRouter, OpenAI or Google Gemini under **Settings → Models → Image generation**. You need an API key for the provider you choose. Your provider may charge for each picture. The ChatGPT plan does not cover them.
+
+By default, new pictures start automatically once you enable image generation. Choose **Review chat requests before sending** to check the instructions first. Edits you ask for in chat always wait until you click **Generate**.
 
 ### Bash in a chat
 
